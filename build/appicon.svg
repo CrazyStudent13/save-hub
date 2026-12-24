@@ -1,0 +1,63 @@
+<!-- SaveHub 应用图标的源文件：软盘的标签位置是游戏手柄的方向键。
+     改完后渲染成 1024x1024 的 build/appicon.png，再跑 wails3 task common:generate:icons 重新生成各平台图标。 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="120" y1="64" x2="904" y2="960">
+      <stop offset="0" stop-color="#49A8FF"/>
+      <stop offset="0.5" stop-color="#2F63D6"/>
+      <stop offset="1" stop-color="#6D2ED9"/>
+    </linearGradient>
+    <linearGradient id="disk" gradientUnits="userSpaceOnUse" x1="300" y1="240" x2="700" y2="800">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E4EBF9"/>
+    </linearGradient>
+    <linearGradient id="shutter" gradientUnits="userSpaceOnUse" x1="512" y1="228" x2="512" y2="392">
+      <stop offset="0" stop-color="#D7E0F3"/>
+      <stop offset="1" stop-color="#AFBFE1"/>
+    </linearGradient>
+    <linearGradient id="sheen" gradientUnits="userSpaceOnUse" x1="512" y1="0" x2="512" y2="640">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.26"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <!-- 镂空处上缘的暗影：越靠上越暗，做出凹进去的感觉 -->
+    <linearGradient id="dpadDepth" gradientUnits="userSpaceOnUse" x1="512" y1="456" x2="512" y2="620">
+      <stop offset="0" stop-color="#0A1A4E" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#0A1A4E" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="slotDepth" gradientUnits="userSpaceOnUse" x1="584" y1="262" x2="584" y2="352">
+      <stop offset="0" stop-color="#0A1A4E" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#0A1A4E" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="512" cy="512" r="470">
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="0.78" stop-color="#FFFFFF" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="clip">
+      <rect x="0" y="0" width="1024" height="1024" rx="232" ry="232"/>
+    </clipPath>
+    <filter id="shadow" x="-40%" y="-40%" width="180%" height="190%">
+      <feDropShadow dx="0" dy="24" stdDeviation="40" flood-color="#0A1A4E" flood-opacity="0.28"/>
+    </filter>
+    <path id="dpad" d="M455 456 H549 A20 20 0 0 1 569 476 V519 A16 16 0 0 0 585 535 H648 A20 20 0 0 1 668 555 V629 A20 20 0 0 1 648 649 H585 A16 16 0 0 0 569 665 V728 A20 20 0 0 1 549 748 H475 A20 20 0 0 1 455 728 V665 A16 16 0 0 0 439 649 H376 A20 20 0 0 1 356 629 V555 A20 20 0 0 1 376 535 H439 A16 16 0 0 0 455 519 Z"/>
+    <rect id="slot" x="556" y="262" width="56" height="96" rx="12"/>
+  </defs>
+  <g id="art">
+    <rect x="0" y="0" width="1024" height="1024" rx="232" ry="232" fill="url(#bg)"/>
+    <rect x="0" y="0" width="1024" height="1024" rx="232" ry="232" fill="url(#glow)"/>
+    <!-- 顶部高光 -->
+    <g clip-path="url(#clip)">
+      <rect x="0" y="0" width="1024" height="640" fill="url(#sheen)"/>
+    </g>
+    <!-- 软盘机身：右上角切角是软盘的标志 -->
+    <path d="M296 228 H678 L788 338 V736 A60 60 0 0 1 728 796 H296 A60 60 0 0 1 236 736 V288 A60 60 0 0 1 296 228 Z" fill="url(#disk)" filter="url(#shadow)"/>
+    <!-- 顶部的金属滑片 -->
+    <path d="M384 228 H640 V368 A24 24 0 0 1 616 392 H408 A24 24 0 0 1 384 368 Z" fill="url(#shutter)"/>
+    <!-- 滑片上的读写窗口，透出背景 -->
+    <use href="#slot" fill="url(#bg)"/>
+    <use href="#slot" fill="url(#slotDepth)"/>
+    <!-- 方向键，透出背景 -->
+    <use href="#dpad" fill="url(#bg)"/>
+    <use href="#dpad" fill="url(#dpadDepth)"/>
+  </g>
+</svg>

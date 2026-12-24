@@ -1,0 +1,40 @@
+# dependencies
+frontend/node_modules/
+
+# build output
+bin/
+frontend/dist/
+# wails3 build 在 Windows 上会临时生成到仓库根目录
+*.syso
+# wails3 package 会把 WebView2 引导程序下载到这里，是二进制文件
+build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
+# 各平台的图标文件由 build/appicon.png 在构建时生成，只入库源文件
+build/windows/icon.ico
+build/darwin/icons.icns
+
+# 本地工具的缓存和工作目录
+.task/
+.wails/
+
+# Go 本地产物（测试二进制、覆盖率文件）
+*.test
+*.out
+
+# logs
+*.log
+
+# AI tools（本地 AI 助手的工作目录，不入库；.agents/ 里的 skill 要入库）
+.zcode/
+.claude/
+.cursor/
+.copilot/
+.windsurf/
+.trae/
+.codeium/
+.aider*
+.serena/
+
+# os
+.DS_Store
+Thumbs.db
+.workbuddy/
