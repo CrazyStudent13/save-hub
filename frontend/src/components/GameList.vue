@@ -116,9 +116,9 @@ const groups = computed(() => {
     <div v-else class="game-list">
       <section v-for="group in groups" :key="group.name" class="tree-group">
         <button class="tree-head" :title="isOpen(group.name) ? '收起' : '展开'" @click="toggleGroup(group.name)">
-          <span class="tree-chevron" :class="{ open: isOpen(group.name) }">▸</span>
+          <span class="tree-sign">{{ isOpen(group.name) ? '−' : '+' }}</span>
           <span class="tree-name">{{ group.name }}</span>
-          <span class="game-count">{{ group.games.length }}</span>
+          <span class="tree-count">({{ group.games.length }})</span>
         </button>
         <ul v-if="isOpen(group.name)">
           <GameRow
