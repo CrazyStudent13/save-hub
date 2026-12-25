@@ -56,6 +56,7 @@
 - 前端单独做类型检查：在 `frontend/` 里跑 `npx vue-tsc --noEmit`。
 - `go test ./internal/...` 跑 Go 侧的测试；`GOOS=darwin go vet -tags purego . ./internal/...` 顺手确认 Mac 目标也还能编译（Wails 在 Mac 上要求开 CGO 或带 `purego` 标签，所以这里要带上标签）。
 - `SAVEHUB_CONFIG_DIR=<目录>` 把设置文件和默认存储一起指到别的目录，开发和验证时用这个隔离，不会碰用户真实的数据。要写死存储位置（设置里也不能改）用 `SAVEHUB_DATA_DIR=<目录>`。
+- 应用默认是「便携模式」：配置（settings.json）和存档库默认都在 exe 旁边的 `data` 目录里，图标缓存在 `data\icons`。exe 目录写不进去才退回 `Local\SaveHub`。首次用便携目录时会把老位置已有的库复制过来（原件保留），所以开发构建时 `bin\data`、`build\bin\data` 会冒出来，都已 gitignore，别删了用户的库。
 - `SAVEHUB_REAL_SCAN=1 go test ./internal/scan -run RealMachine -v`：在本机实扫一遍并打印结果，用来调整嗅探规则时看效果。结果取决于这台机器装了什么，所以这个测试不做断言。
 - 改了 `build/config.yml` 的 `info` 后，跑 `wails3 task common:update:build-assets`。
 - 应用图标：`build/appicon.svg` 是源文件，用 SVG 渲染器（比如 npm 包 `@resvg/resvg-js`）渲染成 1024×1024 的 `build/appicon.png`。`build/windows/icon.ico` 和 `build/darwin/icons.icns` 由构建任务从它生成，不入库，不要手动改。
@@ -91,4 +92,6 @@
   - **主题**：前端把实际主题写在根元素 `data-theme` 上（`frontend/src/theme.ts`），深色变量只在深色时生效；跟随系统时监听系统的切换。窗口背景色由 Go 侧跟着换。
   - 前端新增：`SettingsDialog`（存储/外观/账号/关于）、`CategoryManager`（管理分类）、`CategoryMenu`（勾选分类的小面板）、`ContextMenu`（右键菜单和「更多」）、`focus.ts`（弹窗内的焦点约束）。
   - 验证情况：`internal/config`、`internal/store`、`internal/service` 的分类/设置/搬迁都有单元测试（游戏名用虚构的）；用 `SAVEHUB_CONFIG_DIR` 隔离跑过真实界面，搬过位置、换过主题、建过分类，都截图核对过。
+- 2026-12-26：便携数据目录和游戏图标。
+  - **便携数据目录**：`internal/config` 的默认位置改为 exe 旁边的 `data`（写不进去退回 `Local\SaveHub`），`SeedPortable` 首次使用时把老位置的库复制过来。图标的来源链在 `internal/service/icons.go`：游戏自带的 InstallDir（Steam 清单、注册表已安装程序，见 `internal/scan/uninstall_windows.go`）→ 按名字在磁盘前三层里猜（`internal/scan/guess_windows.go`，全名相等优先，唯一包含其次，多了不要）。图标提取在 `internal/icon`（SHDefExtractIcon + HICON 转 PNG，只支持 Windows）。缓存在 `<数据目录>\icons\<游戏ID>.png`，经 `main.go` 的资源中间件以 `/icons/<id>.png` 提供给界面；没有图标的游戏 `iconUrl` 为空，界面显示首字占位块。覆盖情况取决于游戏安装目录的名字能否对上存档目录的名字（本机约三分之一），这是已知的诚实限制。
 - 下一步：用户试用这一版，按反馈调整嗅探规则和预设（`internal/scan/` 里的 `noise.go`、`preset.go`）。登录与云备份在这之后。
