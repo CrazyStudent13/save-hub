@@ -257,15 +257,6 @@ input::placeholder {
   border-right: 1px solid var(--border);
 }
 
-.sidebar-search {
-  padding: 8px;
-  border-bottom: 1px solid var(--border);
-}
-
-.sidebar-search input {
-  width: 100%;
-}
-
 /* 分类筛选：自定义下拉加管理入口。 */
 .sidebar-filter {
   display: flex;
@@ -338,24 +329,33 @@ input::placeholder {
   width: 14px;
 }
 
-/* 显示方式切换：平铺 / 分类树。 */
-.sidebar-view {
-  padding: 6px 8px;
+/* 显示方式切换：两个小图标按钮，跟在搜索框右边。 */
+.sidebar-search {
+  display: flex;
+  gap: 6px;
+  padding: 8px;
   border-bottom: 1px solid var(--border);
 }
 
+.sidebar-search input {
+  flex: 1;
+  min-width: 0;
+}
+
 .view-toggle {
+  flex: none;
   display: flex;
 }
 
 .view-toggle button {
-  flex: 1;
-  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border-radius: 0;
-  background: var(--bg);
   color: var(--muted);
-  font-size: 12px;
 }
 
 .view-toggle button + button {
@@ -372,8 +372,7 @@ input::placeholder {
 
 .view-toggle button.active {
   background: var(--selected);
-  color: var(--text);
-  font-weight: 600;
+  color: var(--accent);
 }
 
 /* 分类树：组头可以点着展开收起。 */

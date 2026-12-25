@@ -67,16 +67,35 @@ const groups = computed(() => {
   <aside class="sidebar">
     <div class="sidebar-search">
       <input id="game-search" v-model="query" type="search" placeholder="搜索游戏、路径或分类" aria-label="搜索游戏" />
+      <div class="view-toggle" role="group" aria-label="列表显示方式">
+        <button
+          :class="{ active: view === 'flat' }"
+          title="平铺显示"
+          aria-label="平铺显示"
+          @click="setView('flat')"
+        >
+          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <path d="M5.5 4.5h8M5.5 8h8M5.5 11.5h8M2.5 4.5h.01M2.5 8h.01M2.5 11.5h.01" />
+          </svg>
+        </button>
+        <button
+          :class="{ active: view === 'tree' }"
+          title="按分类树显示"
+          aria-label="按分类树显示"
+          @click="setView('tree')"
+        >
+          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round">
+            <rect x="5.5" y="1.5" width="5" height="3" rx="0.5" />
+            <rect x="1.5" y="11.5" width="5" height="3" rx="0.5" />
+            <rect x="9.5" y="11.5" width="5" height="3" rx="0.5" />
+            <path d="M8 4.5v2M4 11.5v-3h8v3" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
     </div>
     <div class="sidebar-filter">
       <FilterDropdown v-model="filter" :options="filterOptions" />
       <button class="mini" title="新建、改名、删除分类或调整顺序" @click="$emit('manageCategories')">管理分类</button>
-    </div>
-    <div class="sidebar-view">
-      <div class="view-toggle" role="group" aria-label="列表显示方式">
-        <button :class="{ active: view === 'flat' }" @click="setView('flat')">平铺</button>
-        <button :class="{ active: view === 'tree' }" @click="setView('tree')">分类树</button>
-      </div>
     </div>
 
     <ul v-if="view === 'flat'" class="game-list">
