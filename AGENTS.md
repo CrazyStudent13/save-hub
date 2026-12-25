@@ -58,6 +58,7 @@
 - `SAVEHUB_DATA_DIR=<目录>` 把应用的存储指到别处。开发和验证时一定要设它，免得碰用户真实的数据。
 - `SAVEHUB_REAL_SCAN=1 go test ./internal/scan -run RealMachine -v`：在本机实扫一遍并打印结果，用来调整嗅探规则时看效果。结果取决于这台机器装了什么，所以这个测试不做断言。
 - 改了 `build/config.yml` 的 `info` 后，跑 `wails3 task common:update:build-assets`。
+- 应用图标：`build/appicon.svg` 是源文件，用 SVG 渲染器（比如 npm 包 `@resvg/resvg-js`）渲染成 1024×1024 的 `build/appicon.png`。`build/windows/icon.ico` 和 `build/darwin/icons.icns` 由构建任务从它生成，不入库，不要手动改。
 
 ## 约定
 
@@ -75,10 +76,11 @@
   - Go 侧在 `internal/`，按职责分包：`archive`（目录打包、解包、校验）、`store`（索引和快照存储）、`scan`（嗅探：规则、噪音名单、预设、Steam 清单、各平台目录）、`gameproc`（运行检测）、`service`（给前端的操作，绑定的入口）。前端入口是 `frontend/src/App.vue`，经 `frontend/src/api.ts` 调用绑定。
   - 应用存储默认在 `%LOCALAPPDATA%\SaveHub`：一个 `library.json` 加 `snapshots\` 下成对的 `<id>.zip` 和 `<id>.json`。
   - 验证情况：五个包都有单元测试；用隔离数据目录和一个假游戏做过端到端验证，没有碰过真实存档。
-  - 还没做的：Mac 只是保证能编译，没有实际支持；应用图标还是 Wails 模板自带的；深色主题的样式写了，但没实际看过效果；每次刷新都全量统计每个存档目录的大小，特别大的目录会慢。
+  - 还没做的：Mac 只是保证能编译，没有实际支持；深色主题的样式写了，但没实际看过效果；每次刷新都全量统计每个存档目录的大小，特别大的目录会慢。
 - 2026-12-26：仓库整理，为首次推送做准备。
-  - 清掉了 Wails 模板里用不到的东西：Android、iOS、Linux、Docker 的构建脚手架和对应任务，约 5 MB 的模板图标与 DMG 素材。`build/` 下只留 Windows 的构建配置，以及以后做 Mac 用的 `darwin/` 配置；图标只由 `build/appicon.png` 生成 Windows 和 Mac 两种，别再把那几套脚手架加回来。
+  - 清掉了 Wails 模板里用不到的东西：Android、iOS、Linux、Docker 的构建脚手架和对应任务，约 5 MB 的模板图标与 DMG 素材。`build/` 下只留 Windows 的构建配置，以及以后做 Mac 用的 `darwin/` 配置；别再把那几套脚手架加回来。
   - `darwin/` 的 DMG 打包任务还引用着已删除的三张美术图，做 Mac 版时要换成自己的素材。
+  - 换上了自己的应用图标：软盘的标签位置是游戏手柄的方向键。
   - 加入提交信息校验钩子 `.githooks/commit-msg`。
   - 已关联远端 `origin`（GitHub 上的 CrazyStudent13/save-hub）。还没有推送，推送要用户发话。
 - 下一步：用户试用第一版，按反馈调整嗅探规则和预设（`internal/scan/` 里的 `noise.go`、`preset.go`）。登录与云备份在这之后。
