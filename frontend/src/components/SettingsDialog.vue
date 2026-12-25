@@ -1,12 +1,12 @@
 <script setup lang="ts">
 // 设置窗口：左边选页，右边是内容。「账号」和「设置」两个入口打开的都是它，只是落在不同的页上。
 // 更改存放位置的整个过程都做在「存储」页里：选文件夹、检查、问清楚、换，不再叠一层弹窗。
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import icon from '../../../build/appicon.svg'
 import { MODE_MIGRATE, MODE_SWITCH, Service, errText, formatSize } from '../api'
 import type { DataDirCheck, SettingsView } from '../api'
 import { setTheme, THEME_OPTIONS, type ThemePref } from '../theme'
-import { trapFocus } from '../focus'
+import DialogFrame from './DialogFrame.vue'
 
 export type SettingsPage = 'storage' | 'appearance' | 'account' | 'about'
 
@@ -20,15 +20,6 @@ const pages: { id: SettingsPage; label: string }[] = [
 const props = defineProps<{ settings: SettingsView | null }>()
 const page = defineModel<SettingsPage>('page', { required: true })
 const emit = defineEmits<{ close: []; changed: []; saved: []; error: [message: string] }>()
-
-const dialog = ref<HTMLElement | null>(null)
-const onTrap = trapFocus(dialog)
-
-// 弹出来就把焦点放进窗口里，Esc 和 Tab 才有着落。
-onMounted(async () => {
-  await nextTick()
-  dialog.value?.focus()
-})
 
 function openLink(key: 'site' | 'repo') {
   Service.OpenLink(key).catch((err: unknown) => emit('error', errText(err)))
@@ -135,38 +126,18 @@ const siteHost = computed(() => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="settings-mask" @mousedown.self="emit('close')">
-      <div
-        ref="dialog"
-        class="settings"
-        role="dialog"
-        aria-modal="true"
-        aria-label="设置"
-        tabindex="-1"
-        @keydown.esc="emit('close')"
-        @keydown="onTrap"
-      >
-        <header class="settings-head">
-          <h3>设置</h3>
-          <button class="icon" title="关闭" @click="emit('close')">
-            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-              <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
-            </svg>
-          </button>
-        </header>
-
-        <div class="settings-body">
-          <nav class="settings-nav">
-            <button
-              v-for="p in pages"
-              :key="p.id"
-              :class="{ active: page === p.id }"
-              @click="page = p.id"
-            >
-              {{ p.label }}
-            </button>
-          </nav>
+  <DialogFrame title="设置" width="640px" @close="emit('close')">
+    <div class="settings-body">
+      <nav class="settings-nav">
+        <button
+          v-for="p in pages"
+          :key="p.id"
+          :class="{ active: page === p.id }"
+          @click="page = p.id"
+        >
+          {{ p.label }}
+        </button>
+      </nav>
 
           <section class="settings-page">
             <template v-if="page === 'storage'">
@@ -299,12 +270,6 @@ const siteHost = computed(() => {
               </div>
             </template>
           </section>
-        </div>
-
-        <footer class="settings-foot">
-          <button @click="emit('close')">关闭</button>
-        </footer>
-      </div>
     </div>
-  </Teleport>
+  </DialogFrame>
 </template>

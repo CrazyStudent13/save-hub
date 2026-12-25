@@ -583,16 +583,38 @@ button.row-title {
 }
 
 .modal {
+  display: flex;
+  flex-direction: column;
   width: 420px;
   max-width: calc(100vw - 32px);
-  padding: 16px;
+  max-height: calc(100vh - 64px);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--panel);
   box-shadow: var(--shadow);
 }
 
-.modal h3 {
+/* 弹窗的标题行：左边标题，右边关闭的叉。 */
+.modal-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  height: 40px;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.modal-head h3 {
+  font-size: 15px;
+}
+
+.modal-body {
+  padding: 14px 16px 16px;
+  overflow: auto;
+}
+
+.modal-body h3 {
   margin-bottom: 8px;
   font-size: 15px;
 }
@@ -624,47 +646,10 @@ button.row-title {
   gap: 8px;
 }
 
-/* ---- 设置窗口 ---- */
-.settings-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.35);
-}
-
-.settings {
-  display: flex;
-  flex-direction: column;
-  width: 640px;
-  max-width: calc(100vw - 32px);
-  height: 420px;
-  max-height: calc(100vh - 32px);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
-  box-shadow: var(--shadow);
-}
-
-.settings-head {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  height: 40px;
-  padding: 0 8px 0 16px;
-  border-bottom: 1px solid var(--border);
-}
-
-.settings-head h3 {
-  font-size: 14px;
-}
-
+/* ---- 设置窗口（外框用公用的 DialogFrame）---- */
 .settings-body {
   display: flex;
-  flex: 1;
+  height: 380px;
   min-height: 0;
 }
 
@@ -697,14 +682,6 @@ button.row-title {
   min-width: 0;
   padding: 18px 20px;
   overflow: auto;
-}
-
-.settings-foot {
-  display: flex;
-  flex: none;
-  justify-content: flex-end;
-  padding: 8px 12px;
-  border-top: 1px solid var(--border);
 }
 
 /* 一项设置：左边名字，右边内容。 */
@@ -876,12 +853,6 @@ button.row-title {
 
 .menu-item.danger {
   color: var(--danger);
-}
-
-/* 管理分类的窗口比普通对话框高一些。 */
-.modal.categories {
-  width: 440px;
-  max-height: calc(100vh - 64px);
 }
 
 .cat-row input {
