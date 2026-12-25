@@ -3,6 +3,7 @@ frontend/node_modules/
 
 # build output
 bin/
+build/bin/
 frontend/dist/
 # wails3 build 在 Windows 上会临时生成到仓库根目录
 *.syso

@@ -5,9 +5,10 @@
 //
 //	<配置目录>/settings.json
 //
-// 两个环境变量给开发和测试用，把整个应用隔离开，不碰真实数据：
+// 配置目录按下面的顺序决定：SAVEHUB_CONFIG_DIR（开发和测试隔离用）；
+// exe 旁边的 data 目录（便携模式，应用自己的东西都在那，不占 C 盘）；
+// 实在写不进去（比如装在受保护的 Program Files）就退回 Local\SaveHub。
 //
-//	SAVEHUB_CONFIG_DIR  设置文件放进这个目录，存档库的默认位置也改到它下面的 data
 //	SAVEHUB_DATA_DIR    直接指定存档库的位置，优先于设置；这时不读写设置文件
 package config
 
@@ -17,6 +18,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 )
 
 // 环境变量。
@@ -27,6 +30,12 @@ const (
 
 // FileName 是设置文件的名字。
 const FileName = "settings.json"
+
+// dataDirName 是便携模式下放在 exe 旁边的目录名，应用自己的东西都在里面。
+const dataDirName = "data"
+
+// libraryName 是存档库索引的文件名，判断一个目录是不是已经有库用。
+const libraryName = "library.json"
 
 // 主题。
 const (
@@ -60,25 +69,114 @@ type Location struct {
 	Writable bool   // false 表示由 SAVEHUB_DATA_DIR 写死了存档库，设置只读、不落盘
 }
 
-// Locate 返回设置文件的位置。local 是系统的 Local 应用数据目录。
-func Locate(local string) Location {
-	dir := filepath.Join(local, "SaveHub")
-	if env := os.Getenv(EnvConfigDir); env != "" {
-		dir = env
+// portableDirOnce 只探测一次：exe 目录能不能写在整个进程里不会有变化。
+var portableDirOnce = sync.OnceValue(func() string {
+	exeDir := AppDir()
+	if exeDir == "" || !writable(exeDir) {
+		return ""
 	}
+	return filepath.Join(exeDir, dataDirName)
+})
+
+// AppDir 返回应用程序 exe 所在的目录；拿不到时返回空。
+func AppDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if abs, err := filepath.Abs(filepath.Dir(exe)); err == nil {
+		return abs
+	}
+	return ""
+}
+
+// writable 试着在 dir 里建一个临时文件，判断写不写得进去。
+func writable(dir string) bool {
+	f, err := os.CreateTemp(dir, ".savehub-*")
+	if err != nil {
+		return false
+	}
+	name := f.Name()
+	f.Close()
+	os.Remove(name)
+	return true
+}
+
+// baseDir 决定配置目录：环境变量指定的优先，其次 exe 旁边的便携目录，最后退回系统的
+// Local 应用数据目录。分开写是为了能单独测这个优先级。
+func baseDir(envConfigDir, portableDir, local string) string {
+	if envConfigDir != "" {
+		return envConfigDir
+	}
+	if portableDir != "" {
+		return portableDir
+	}
+	return filepath.Join(local, "SaveHub")
+}
+
+// SeedPortable 第一次在 exe 旁边建自己的目录时，把老的默认目录里的存档库原样复制过来，
+// 应用不用从头再扫一遍，老目录原样保留当备份。目标已经有库、来源没有库、或者出错，都不动任何东西。
+func SeedPortable(portableDir, legacyDir string) {
+	if sameDir(portableDir, legacyDir) {
+		return
+	}
+	if _, err := os.Stat(filepath.Join(portableDir, libraryName)); err == nil {
+		return // 目标已经有库了
+	}
+	if _, err := os.Stat(filepath.Join(legacyDir, libraryName)); err != nil {
+		return // 来源没有库（全新安装）
+	}
+	if err := os.MkdirAll(filepath.Join(portableDir, "snapshots"), 0o755); err != nil {
+		return
+	}
+	copySeedFile(filepath.Join(legacyDir, libraryName), filepath.Join(portableDir, libraryName))
+	copySeedFile(filepath.Join(legacyDir, FileName), filepath.Join(portableDir, FileName))
+	seedDir(filepath.Join(legacyDir, "snapshots"), filepath.Join(portableDir, "snapshots"))
+}
+
+// copySeedFile 复制单个文件，失败就留着不复制：种子复制是锦上添花，不拦着启动。
+func copySeedFile(src, dest string) {
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return
+	}
+	os.WriteFile(dest, data, 0o644)
+}
+
+// seedDir 把 src 下能读的文件都复制到 dest。
+func seedDir(src, dest string) {
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		copySeedFile(filepath.Join(src, e.Name()), filepath.Join(dest, e.Name()))
+	}
+}
+
+func sameDir(a, b string) bool {
+	return a != "" && b != "" && strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+}
+
+// Locate 返回设置文件的位置。local 是系统的 Local 应用数据目录，只在便携模式用不了时兜底。
+func Locate(local string) Location {
+	dir := baseDir(os.Getenv(EnvConfigDir), portableDirOnce(), local)
 	return Location{
 		Path:     filepath.Join(dir, FileName),
 		Writable: os.Getenv(EnvDataDir) == "",
 	}
 }
 
-// DefaultDataDir 返回存档库的默认位置。没指定配置目录时是 Local\SaveHub；
-// 指定了就在配置目录下面的 data，开发时连默认位置也不会落到真实数据上。
+// DefaultDataDir 返回存档库的默认位置：配置目录本身就是库的根（便携模式下是 exe 旁边的
+// data 目录）；指定了配置目录时库在它下面的 data，和旧版的目录结构一致。
 func DefaultDataDir(local string) string {
 	if env := os.Getenv(EnvConfigDir); env != "" {
 		return filepath.Join(env, "data")
 	}
-	return filepath.Join(local, "SaveHub")
+	return baseDir("", portableDirOnce(), local)
 }
 
 // Load 读设置文件。文件不存在时返回零值，不算错误。

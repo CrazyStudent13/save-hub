@@ -78,11 +78,10 @@ func TestLocateFollowsEnvironment(t *testing.T) {
 	t.Setenv(EnvDataDir, "")
 
 	local := filepath.Join(t.TempDir(), "Local")
-	if got := Locate(local); got.Path != filepath.Join(local, "SaveHub", FileName) || !got.Writable {
-		t.Errorf("Locate() = %+v, want %s and writable", got, filepath.Join(local, "SaveHub", FileName))
-	}
-	if got := DefaultDataDir(local); got != filepath.Join(local, "SaveHub") {
-		t.Errorf("DefaultDataDir() = %q", got)
+	// 没有环境变量时走的是便携目录或老位置，取决于 exe 旁边写不写得进去，
+	// 这里只锁住「设置和库在同一个目录」这个关系。
+	if got := Locate(local); got.Path != filepath.Join(DefaultDataDir(local), FileName) || !got.Writable {
+		t.Errorf("Locate() = %+v, want %s and writable", got, filepath.Join(DefaultDataDir(local), FileName))
 	}
 
 	// 指定了配置目录：设置文件挪过去，默认的存档库也跟着隔离到它下面。
@@ -99,6 +98,66 @@ func TestLocateFollowsEnvironment(t *testing.T) {
 	t.Setenv(EnvDataDir, filepath.Join(t.TempDir(), "data"))
 	if got := Locate(local); got.Writable {
 		t.Error("Locate().Writable = true, want false when SAVEHUB_DATA_DIR is set")
+	}
+}
+
+func TestBaseDirPriority(t *testing.T) {
+	local := filepath.Join("C:", "Users", "x", "AppData", "Local")
+	cases := []struct {
+		env, portable, want string
+	}{
+		{"", "", filepath.Join(local, "SaveHub")}, // 都没有：老位置兜底
+		{"", `E:\app\data`, `E:\app\data`},        // 便携目录
+		{`D:\config`, `E:\app\data`, `D:\config`}, // 环境变量最优先
+		{`D:\config`, "", `D:\config`},            // 只有环境变量
+	}
+	for _, c := range cases {
+		if got := baseDir(c.env, c.portable, local); got != c.want {
+			t.Errorf("baseDir(%q, %q, ...) = %q, want %q", c.env, c.portable, got, c.want)
+		}
+	}
+}
+
+func TestSeedPortableCopiesAnOldLibraryOnce(t *testing.T) {
+	portable := filepath.Join(t.TempDir(), "app", "data")
+	legacy := filepath.Join(t.TempDir(), "Local", "SaveHub")
+	if err := os.MkdirAll(filepath.Join(legacy, "snapshots"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(legacy, libraryName), []byte(`{"version":1}`), 0o644)
+	os.WriteFile(filepath.Join(legacy, "snapshots", "abc.zip"), []byte("zip"), 0o644)
+	os.WriteFile(filepath.Join(legacy, FileName), []byte(`{"theme":"dark"}`), 0o644)
+
+	SeedPortable(portable, legacy)
+
+	// 库、快照、设置都复制了过来，老目录原样保留。
+	if data, err := os.ReadFile(filepath.Join(portable, libraryName)); err != nil || string(data) != `{"version":1}` {
+		t.Errorf("seeded library = %q, %v", data, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(portable, "snapshots", "abc.zip")); err != nil || string(data) != "zip" {
+		t.Errorf("seeded snapshot = %q, %v", data, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(portable, FileName)); err != nil || string(data) != `{"theme":"dark"}` {
+		t.Errorf("seeded settings = %q, %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(legacy, libraryName)); err != nil {
+		t.Errorf("the legacy library should be left in place: %v", err)
+	}
+
+	// 再来一遍（目标已经有库）不能覆盖。
+	os.WriteFile(filepath.Join(portable, libraryName), []byte(`{"version":2}`), 0o644)
+	SeedPortable(portable, legacy)
+	if data, _ := os.ReadFile(filepath.Join(portable, libraryName)); string(data) != `{"version":2}` {
+		t.Errorf("a second seed overwrote the library: %q", data)
+	}
+}
+
+func TestSeedPortableSkipsEmptySources(t *testing.T) {
+	portable := filepath.Join(t.TempDir(), "app", "data")
+	// 来源没有库（全新安装）：什么都不建。
+	SeedPortable(portable, filepath.Join(t.TempDir(), "Local", "SaveHub"))
+	if _, err := os.Stat(filepath.Join(portable, libraryName)); !os.IsNotExist(err) {
+		t.Error("no library should be seeded when the legacy dir has none")
 	}
 }
 

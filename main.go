@@ -3,6 +3,8 @@ package main
 import (
 	"embed"
 	"log"
+	"os"
+	"path/filepath"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -31,9 +33,15 @@ func background(dark bool) application.RGBA {
 
 func main() {
 	roots := scan.DefaultRoots()
-	// 设置文件放在固定的位置，不跟着存档库搬。两个位置都可以用环境变量指到别处，开发和测试时隔离用。
+	// 设置文件放在一个固定的地方，不跟着存档库搬。两个位置都可以用环境变量指到别处，开发和测试时隔离用。
 	loc := config.Locate(roots.Local)
 	dataDir, fixed := config.ResolveDataDir(roots.Local)
+	// 第一次在 exe 旁边建自己的目录时，把老的默认位置里的库复制过来（老目录原样保留）。
+	// 只有没用环境变量指定位置时才做，免得把真实的库带进测试沙盒。
+	if os.Getenv(config.EnvConfigDir) == "" && os.Getenv(config.EnvDataDir) == "" && !fixed &&
+		dataDir == config.DefaultDataDir(roots.Local) {
+		config.SeedPortable(dataDir, filepath.Join(roots.Local, "SaveHub"))
+	}
 	svc := service.New(openStore(dataDir), roots, service.Env{
 		SettingsPath:     loc.Path,
 		SettingsWritable: loc.Writable,
