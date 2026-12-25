@@ -153,8 +153,7 @@ button.icon {
   line-height: 1;
 }
 
-input,
-select {
+input {
   font: inherit;
   height: 28px;
   padding: 0 8px;
@@ -166,10 +165,6 @@ select {
 
 input::placeholder {
   color: var(--muted);
-}
-
-select {
-  padding: 0 4px;
 }
 
 .muted {
@@ -271,7 +266,7 @@ select {
   width: 100%;
 }
 
-/* 分类筛选：下拉框加管理入口。 */
+/* 分类筛选：自定义下拉加管理入口。 */
 .sidebar-filter {
   display: flex;
   gap: 6px;
@@ -279,16 +274,147 @@ select {
   border-bottom: 1px solid var(--border);
 }
 
-.sidebar-filter select {
-  flex: 1;
-  min-width: 0;
-}
-
 .sidebar-filter button {
   flex: none;
   font-size: 12px;
   padding: 0 8px;
   color: var(--muted);
+}
+
+/* 自定义下拉：按钮和弹出的选项都是同一套圆角。 */
+.filter-btn {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  color: var(--text);
+}
+
+.filter-btn svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.filter-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-pop {
+  display: flex;
+  flex-direction: column;
+}
+
+.filter-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.filter-item:hover {
+  background: var(--panel-hover);
+}
+
+.filter-item.active {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.filter-check {
+  flex: none;
+  width: 14px;
+}
+
+/* 显示方式切换：平铺 / 分类树。 */
+.sidebar-view {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.view-toggle {
+  display: flex;
+}
+
+.view-toggle button {
+  flex: 1;
+  height: 24px;
+  padding: 0;
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.view-toggle button + button {
+  margin-left: -1px;
+}
+
+.view-toggle button:first-child {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.view-toggle button:last-child {
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.view-toggle button.active {
+  background: var(--selected);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* 分类树：组头可以点着展开收起。 */
+.tree-group ul {
+  padding-bottom: 2px;
+}
+
+.tree-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 600;
+  text-align: left;
+}
+
+.tree-head:hover {
+  background: var(--panel-hover);
+}
+
+.tree-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-chevron {
+  flex: none;
+  font-size: 10px;
+  transition: transform 0.12s ease;
+}
+
+.tree-chevron.open {
+  transform: rotate(90deg);
 }
 
 .game-list {

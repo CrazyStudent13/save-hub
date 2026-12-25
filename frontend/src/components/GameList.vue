@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { snapshotIn } from '../api'
+import { computed, ref } from 'vue'
+import FilterDropdown from './FilterDropdown.vue'
+import GameRow from './GameRow.vue'
 import type { CategoryView, Game } from '../api'
 
 // games 是已经按分类和搜索条件筛过的列表，筛选在 App.vue 里做，选中哪一款也以它为准。
 // total 是库里全部游戏数，用来区分「一个游戏都没有」和「筛不出东西来」。
 // uncategorized 是没挂任何分类的游戏数（按全库算，不是按筛过的）。
 // categories 是分类总名单，筛选下拉和行上的小标签都用它定顺序。
-defineProps<{
+const props = defineProps<{
   games: Game[]
   total: number
   categories: CategoryView[]
@@ -22,23 +24,43 @@ defineEmits<{
   menu: [game: Game, x: number, y: number]
 }>()
 
-// 已用掉的插槽数，显示成「2/3」这样的进度。
-function used(game: Game): number {
-  return game.slots.filter((slot) => snapshotIn(game, slot.id)).length
+// ---- 分类筛选的选项 ----
+const filterOptions = computed(() => [
+  { value: null as string | null, label: '全部分类' },
+  { value: '' as string | null, label: `未分类（${props.uncategorized}）` },
+  ...props.categories.map((c) => ({ value: c.name as string | null, label: `${c.name}（${c.count}）` })),
+])
+
+// ---- 显示方式：平铺一份，或者按分类收成可展开收起的树 ----
+type ViewMode = 'flat' | 'tree'
+const view = ref<ViewMode>(localStorage.getItem('savehub.view') === 'tree' ? 'tree' : 'flat')
+function setView(v: ViewMode) {
+  view.value = v
+  localStorage.setItem('savehub.view', v)
 }
 
-// 行上最多显示两个分类标签，多了用 +N 表示；顺序按分类总名单排。
-function chips(game: Game, categories: CategoryView[]): string[] {
-  return [...game.categories]
-    .sort((a, b) => categories.findIndex((c) => c.name === a) - categories.findIndex((c) => c.name === b))
-    .slice(0, 2)
+// ---- 分类树 ----
+// 挂了多个分类的游戏会在每个分类下都出现；没挂分类的收进「未分类」。空的组不显示。
+const collapsed = ref<string[]>([])
+function toggleGroup(name: string) {
+  collapsed.value = collapsed.value.includes(name)
+    ? collapsed.value.filter((n) => n !== name)
+    : [...collapsed.value, name]
+}
+function isOpen(name: string): boolean {
+  return !collapsed.value.includes(name)
 }
 
-// 悬停提示里带上名字和分类，行太窄看不全的时候有用。
-function rowTitle(game: Game): string {
-  const cats = game.categories.length ? `\n分类：${game.categories.join('、')}` : ''
-  return `${game.name}${cats}\n${game.path}`
-}
+const groups = computed(() => {
+  const out: { name: string; games: Game[] }[] = []
+  for (const c of props.categories) {
+    const games = props.games.filter((g) => g.categories.includes(c.name))
+    if (games.length) out.push({ name: c.name, games })
+  }
+  const none = props.games.filter((g) => !g.categories.length)
+  if (none.length) out.push({ name: '未分类', games: none })
+  return out
+})
 </script>
 
 <template>
@@ -47,36 +69,53 @@ function rowTitle(game: Game): string {
       <input id="game-search" v-model="query" type="search" placeholder="搜索游戏、路径或分类" aria-label="搜索游戏" />
     </div>
     <div class="sidebar-filter">
-      <select v-model="filter" aria-label="按分类筛选">
-        <option :value="null">全部分类</option>
-        <option value="">未分类（{{ uncategorized }}）</option>
-        <option v-for="c in categories" :key="c.name" :value="c.name">{{ c.name }}（{{ c.count }}）</option>
-      </select>
-      <button title="新建、改名、删除分类或调整顺序" @click="$emit('manageCategories')">管理分类</button>
+      <FilterDropdown v-model="filter" :options="filterOptions" />
+      <button class="mini" title="新建、改名、删除分类或调整顺序" @click="$emit('manageCategories')">管理分类</button>
     </div>
-    <ul class="game-list">
-      <li
+    <div class="sidebar-view">
+      <div class="view-toggle" role="group" aria-label="列表显示方式">
+        <button :class="{ active: view === 'flat' }" @click="setView('flat')">平铺</button>
+        <button :class="{ active: view === 'tree' }" @click="setView('tree')">分类树</button>
+      </div>
+    </div>
+
+    <ul v-if="view === 'flat'" class="game-list">
+      <GameRow
         v-for="g in games"
         :key="g.id"
-        class="game-item"
-        :class="{ selected: g.id === selectedId }"
-        :title="rowTitle(g)"
-        @click="$emit('select', g.id)"
-        @contextmenu.prevent="$emit('menu', g, $event.clientX, $event.clientY)"
-      >
-        <span v-if="g.running.length" class="running-dot" title="检测到游戏可能正在运行" />
-        <span class="game-name">{{ g.name }}</span>
-        <span v-for="c in chips(g, categories)" :key="c" class="chip">{{ c }}</span>
-        <span v-if="g.categories.length > 2" class="chip" :title="g.categories.join('、')">
-          +{{ g.categories.length - 2 }}
-        </span>
-        <span v-if="!g.present" class="badge" title="存档目录不存在，游戏可能已卸载">目录不存在</span>
-        <span v-if="!g.trusted" class="badge">未确认</span>
-        <span class="game-count">{{ used(g) }}/{{ g.slots.length }}</span>
-      </li>
+        :game="g"
+        :categories="categories"
+        :selected-id="selectedId"
+        @select="$emit('select', $event)"
+        @menu="(game, x, y) => $emit('menu', game, x, y)"
+      />
       <li v-if="!games.length" class="game-list-empty">
         {{ total ? '没有匹配的游戏' : '还没有游戏' }}
       </li>
     </ul>
+
+    <div v-else class="game-list">
+      <section v-for="group in groups" :key="group.name" class="tree-group">
+        <button class="tree-head" :title="isOpen(group.name) ? '收起' : '展开'" @click="toggleGroup(group.name)">
+          <span class="tree-chevron" :class="{ open: isOpen(group.name) }">▸</span>
+          <span class="tree-name">{{ group.name }}</span>
+          <span class="game-count">{{ group.games.length }}</span>
+        </button>
+        <ul v-if="isOpen(group.name)">
+          <GameRow
+            v-for="g in group.games"
+            :key="group.name + g.id"
+            :game="g"
+            :categories="categories"
+            :selected-id="selectedId"
+            @select="$emit('select', $event)"
+            @menu="(game, x, y) => $emit('menu', game, x, y)"
+          />
+        </ul>
+      </section>
+      <div v-if="!groups.length" class="game-list-empty">
+        {{ total ? '没有匹配的游戏' : '还没有游戏' }}
+      </div>
+    </div>
   </aside>
 </template>
