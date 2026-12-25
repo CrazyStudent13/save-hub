@@ -182,6 +182,12 @@ export interface SettingsView {
      */
     "storageError": string;
     "version": string;
+
+    /**
+     * 站点和源码的网址，「关于」页用
+     */
+    "site": string;
+    "repo": string;
 }
 
 /**

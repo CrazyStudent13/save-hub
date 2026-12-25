@@ -87,6 +87,13 @@ export function ListGames(): $CancellablePromise<$models.GameView[] | null> {
 }
 
 /**
+ * OpenLink 用默认浏览器打开 links 里的一个网址。
+ */
+export function OpenLink(key: string): $CancellablePromise<void> {
+    return $Call.ByID(3607403389, key);
+}
+
+/**
  * OpenPath 在系统的文件管理器里打开一个文件夹。
  */
 export function OpenPath(path: string): $CancellablePromise<void> {

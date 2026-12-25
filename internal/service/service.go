@@ -61,6 +61,7 @@ type Service struct {
 	locked       func(files []string) []string
 	rename       func(oldpath, newpath string) error
 	pickFolder   func(title, startDir string) (string, error)
+	openURL      func(url string) error
 	systemDark   func() bool // 系统此刻是不是深色
 	themeChanged func(dark bool)
 }

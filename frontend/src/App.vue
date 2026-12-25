@@ -3,8 +3,9 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import GameDetail from './components/GameDetail.vue'
 import GameList from './components/GameList.vue'
 import ModalDialog from './components/ModalDialog.vue'
+import SettingsDialog, { type SettingsPage } from './components/SettingsDialog.vue'
 import { Service, errText, formatSize, normalizeGame } from './api'
-import type { Game, Slot, SnapshotView, StorageInfo } from './api'
+import type { Game, SettingsView, Slot, SnapshotView, StorageInfo } from './api'
 
 const games = ref<Game[]>([])
 const selectedId = ref<string | null>(null)
@@ -12,6 +13,9 @@ const query = ref('')
 const busy = ref(false)
 const loadError = ref('')
 const storage = ref<StorageInfo | null>(null)
+const settingsOpen = ref(false)
+const settingsPage = ref<SettingsPage>('storage')
+const settings = ref<SettingsView | null>(null)
 
 const selected = computed(() => games.value.find((g) => g.id === selectedId.value) ?? null)
 
@@ -144,6 +148,33 @@ async function onAddGame() {
   })
 }
 
+// ---- 设置 ----
+async function loadSettings() {
+  settings.value = await Service.GetSettings()
+}
+
+function openSettings(page: SettingsPage) {
+  settingsPage.value = page
+  settingsOpen.value = true
+  loadSettings().catch((err) => notify(errText(err), 'error'))
+}
+
+// 存放位置换过之后：照新启动一次的规矩重新嗅探一遍，再刷新列表和设置。
+async function onStorageChanged() {
+  busy.value = true
+  try {
+    // 嗅探失败不拦着后面的刷新，列表照常读新位置。
+    await Service.Refresh().catch((err) => notify(errText(err), 'error'))
+    await load()
+    loadError.value = ''
+    settings.value = await Service.GetSettings()
+  } catch (err) {
+    notify(errText(err), 'error')
+  } finally {
+    busy.value = false
+  }
+}
+
 // ---- 游戏级操作 ----
 async function onRenameGame(game: Game) {
   const name = await ask({ title: '重命名游戏', inputLabel: '名称', value: game.name })
@@ -257,6 +288,20 @@ async function onClearKept(game: Game) {
       <span class="toolbar-spacer" />
       <button :disabled="busy" title="重新在本机找一遍存档目录" @click="onRefresh">重新嗅探</button>
       <button :disabled="busy" @click="onAddGame">添加游戏</button>
+      <span class="toolbar-divider" />
+      <button class="icon" title="账号和云端备份" @click="openSettings('account')">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="8" cy="5.2" r="2.7" />
+          <path d="M2.8 13.6c.5-2.6 2.6-4 5.2-4s4.7 1.4 5.2 4" />
+        </svg>
+      </button>
+      <button class="icon" title="设置" @click="openSettings('storage')">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+          <circle cx="8" cy="8" r="2.4" />
+          <circle cx="8" cy="8" r="4.6" />
+          <path d="M8 1.4v2M8 12.6v2M1.4 8h2M12.6 8h2M3.3 3.3l1.4 1.4M11.3 11.3l1.4 1.4M3.3 12.7l1.4-1.4M11.3 4.7l1.4-1.4" />
+        </svg>
+      </button>
     </header>
 
     <main class="body">
@@ -317,6 +362,15 @@ async function onClearKept(game: Game) {
       :placeholder="dialog.placeholder"
       @confirm="closeDialog(dialog.value)"
       @cancel="closeDialog(null)"
+    />
+
+    <SettingsDialog
+      v-if="settingsOpen"
+      v-model:page="settingsPage"
+      :settings="settings"
+      @close="settingsOpen = false"
+      @changed="onStorageChanged"
+      @error="(message) => notify(message, 'error')"
     />
   </div>
 </template>

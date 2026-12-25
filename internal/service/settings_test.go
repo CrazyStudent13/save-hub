@@ -118,3 +118,33 @@ func TestCorruptSettingsAreReportedNextToDefaults(t *testing.T) {
 		t.Errorf("GetSettings() = %+v, want a clean file and the light theme", got)
 	}
 }
+
+func TestLinksAreHandedOutAndOpenedByName(t *testing.T) {
+	f := newFixture(t)
+	var opened string
+	f.svc.SetURLOpener(func(url string) error {
+		opened = url
+		return nil
+	})
+
+	// 「关于」页从设置里拿到网址显示，点的时候按名字让 Go 侧打开，界面不自己拼网址。
+	got := f.svc.GetSettings()
+	if got.Site != links["site"] || got.Repo != links["repo"] {
+		t.Errorf("GetSettings() links = %q, %q; want %q, %q", got.Site, got.Repo, links["site"], links["repo"])
+	}
+	for key := range links {
+		if err := f.svc.OpenLink(key); err != nil || opened != links[key] {
+			t.Errorf("OpenLink(%q) opened %q, err %v; want %q", key, opened, err, links[key])
+		}
+	}
+	// 别的网址不认，免得界面能随便让程序打开什么。
+	if err := f.svc.OpenLink("https://example.invalid"); err == nil {
+		t.Error("OpenLink should refuse an address that is not one of its own")
+	}
+
+	// 没接上浏览器时报错，不悄悄吞掉。
+	bare := New(f.svc.store, f.roots, f.env)
+	if err := bare.OpenLink("site"); err == nil {
+		t.Error("OpenLink should report that no browser is wired up")
+	}
+}

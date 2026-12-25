@@ -34,6 +34,31 @@ func (s *Service) PickFolder() (string, error) {
 	return s.pickFolder("选择存档目录", s.roots.Documents)
 }
 
+// links 是界面上能点开的几个网址。「关于」页按名字引用，界面不自己拼网址。
+var links = map[string]string{
+	"site": "https://savehub.cn",                         // 站点
+	"repo": "https://github.com/CrazyStudent13/save-hub", // 源码
+}
+
+// SetURLOpener 接上「用默认浏览器打开网址」。由 main.go 接，只给 Go 侧用。
+//
+//wails:ignore
+func (s *Service) SetURLOpener(fn func(url string) error) {
+	s.openURL = fn
+}
+
+// OpenLink 用默认浏览器打开 links 里的一个网址。
+func (s *Service) OpenLink(key string) error {
+	url, ok := links[key]
+	if !ok {
+		return fmt.Errorf("没有这个链接：%s", key)
+	}
+	if s.openURL == nil {
+		return errors.New("没有接上浏览器")
+	}
+	return s.openURL(url)
+}
+
 // OpenPath 在系统的文件管理器里打开一个文件夹。
 func (s *Service) OpenPath(path string) error {
 	if info, err := os.Stat(path); err != nil || !info.IsDir() {

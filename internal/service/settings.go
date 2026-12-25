@@ -21,6 +21,8 @@ type SettingsView struct {
 	Storage          StorageInfo `json:"storage"`
 	StorageError     string      `json:"storageError"` // 存储打不开时的原因，正常时为空
 	Version          string      `json:"version"`
+	Site             string      `json:"site"` // 站点和源码的网址，「关于」页用
+	Repo             string      `json:"repo"`
 }
 
 // GetSettings 返回当前的设置和存储的概况。设置文件读不了、存储打不开时也照常返回，
@@ -36,6 +38,8 @@ func (s *Service) GetSettings() SettingsView {
 		SettingsWritable: s.env.SettingsWritable,
 		Theme:            theme,
 		Version:          Version,
+		Site:             links["site"],
+		Repo:             links["repo"],
 	}
 	if settingsErr != nil {
 		view.SettingsError = settingsErr.Error()

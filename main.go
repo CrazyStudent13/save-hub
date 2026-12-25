@@ -85,6 +85,7 @@ func main() {
 		}
 		return picker.PromptForSingleSelection()
 	})
+	svc.SetURLOpener(app.Browser.OpenURL)
 
 	// 背景色跟着主题走，免得深色下窗口边缘和启动的一瞬间露出白底。
 	svc.SetThemeHooks(

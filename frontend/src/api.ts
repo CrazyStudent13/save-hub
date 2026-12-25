@@ -2,8 +2,11 @@
 import { Service } from '../bindings/github.com/CrazyStudent13/save-hub/internal/service'
 import type {
   BackupResult,
+  ChangeResult,
+  DataDirCheck,
   GameView,
   RestoreResult,
+  SettingsView,
   SnapshotView,
   StorageInfo,
 } from '../bindings/github.com/CrazyStudent13/save-hub/internal/service'
@@ -12,11 +15,18 @@ import type { Slot } from '../bindings/github.com/CrazyStudent13/save-hub/intern
 export {
   Service,
   type BackupResult,
+  type ChangeResult,
+  type DataDirCheck,
   type RestoreResult,
+  type SettingsView,
   type Slot,
   type SnapshotView,
   type StorageInfo,
 }
+
+// 更换存放位置的两种方式。值和 Go 侧的 ModeSwitch、ModeMigrate 一致。
+export const MODE_SWITCH = 'switch'
+export const MODE_MIGRATE = 'migrate'
 
 // Go 那边的切片在绑定里都带着 null（Go 的 nil 切片会序列化成 null）。
 // 界面上到处写 `?.` 太啰嗦，取到数据时统一换成空数组，用这组不带 null 的类型。
