@@ -6,6 +6,7 @@ import icon from '../../../build/appicon.svg'
 import { MODE_MIGRATE, MODE_SWITCH, Service, errText, formatSize } from '../api'
 import type { DataDirCheck, SettingsView } from '../api'
 import { setTheme, THEME_OPTIONS, type ThemePref } from '../theme'
+import { trapFocus } from '../focus'
 
 export type SettingsPage = 'storage' | 'appearance' | 'account' | 'about'
 
@@ -21,6 +22,7 @@ const page = defineModel<SettingsPage>('page', { required: true })
 const emit = defineEmits<{ close: []; changed: []; saved: []; error: [message: string] }>()
 
 const dialog = ref<HTMLElement | null>(null)
+const onTrap = trapFocus(dialog)
 
 // 弹出来就把焦点放进窗口里，Esc 和 Tab 才有着落。
 onMounted(async () => {
@@ -143,6 +145,7 @@ const siteHost = computed(() => {
         aria-label="设置"
         tabindex="-1"
         @keydown.esc="emit('close')"
+        @keydown="onTrap"
       >
         <header class="settings-head">
           <h3>设置</h3>

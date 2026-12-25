@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import GameDetail from './components/GameDetail.vue'
 import GameList from './components/GameList.vue'
 import ModalDialog from './components/ModalDialog.vue'
@@ -79,6 +79,7 @@ type AskOptions = {
   inputLabel?: string
   value?: string
   placeholder?: string
+  required?: boolean
 }
 
 const dialog = reactive({
@@ -90,6 +91,7 @@ const dialog = reactive({
   inputLabel: '',
   placeholder: '',
   value: '',
+  required: false,
 })
 let answerDialog: ((value: string | null) => void) | null = null
 
@@ -97,7 +99,7 @@ let answerDialog: ((value: string | null) => void) | null = null
 function ask(options: AskOptions): Promise<string | null> {
   Object.assign(
     dialog,
-    { message: '', confirmText: '确定', danger: false, inputLabel: '', placeholder: '', value: '' },
+    { message: '', confirmText: '确定', danger: false, inputLabel: '', placeholder: '', value: '', required: false },
     options,
     { open: true },
   )
@@ -155,10 +157,38 @@ function slotName(game: Game, slotId: string): string {
   return game.slots.find((slot) => slot.id === slotId)?.name ?? '插槽'
 }
 
+// ---- 键盘 ----
+// ↑/↓ 在可见列表里换选中的游戏；Ctrl+F 跳到搜索框。
+// 焦点在输入框里、或有弹窗和面板开着的时候，方向键不动。
+function onKeydown(e: KeyboardEvent) {
+  if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+    e.preventDefault()
+    const search = document.getElementById('game-search') as HTMLInputElement | null
+    search?.focus()
+    search?.select()
+    return
+  }
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+  const el = e.target as HTMLElement | null
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) return
+  if (dialog.open || settingsOpen.value || catMgrOpen.value || rowMenu.value || rowCatMenu.value) return
+  const list = shownGames.value
+  if (!list.length) return
+  e.preventDefault()
+  const at = list.findIndex((g) => g.id === selectedId.value)
+  const next =
+    e.key === 'ArrowDown' ? Math.min(at + 1, list.length - 1) : Math.max(at - 1, 0)
+  selectedId.value = list[at === -1 ? 0 : next].id
+}
+
+// 键盘监听挂在 window 上：点过的列表行不是可聚焦的元素，焦点还在 body 上，事件不会经过 .app。
 onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
   initTheme()
   start()
 })
+
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 // ---- 工具栏 ----
 async function onRefresh() {
@@ -212,7 +242,7 @@ async function onStorageChanged() {
 
 // ---- 游戏级操作 ----
 async function onRenameGame(game: Game) {
-  const name = await ask({ title: '重命名游戏', inputLabel: '名称', value: game.name })
+  const name = await ask({ title: '重命名游戏', inputLabel: '名称', value: game.name, required: true })
   if (name === null || name === game.name) return
   await run(() => Service.RenameGame(game.id, name))
 }
@@ -347,7 +377,7 @@ async function onAddSlot(game: Game) {
 }
 
 async function onRenameSlot(game: Game, slot: Slot) {
-  const name = await ask({ title: '重命名插槽', inputLabel: '插槽名', value: slot.name })
+  const name = await ask({ title: '重命名插槽', inputLabel: '插槽名', value: slot.name, required: true })
   if (name === null || name === slot.name) return
   await run(() => Service.RenameSlot(game.id, slot.id, name))
 }
@@ -405,6 +435,7 @@ async function onClearKept(game: Game) {
         {{ storage.count }} 份存档 · {{ formatSize(storage.used) }}
       </span>
       <span class="toolbar-spacer" />
+      <span v-if="busy" class="busy"><span class="spinner" aria-hidden="true" />处理中…</span>
       <button :disabled="busy" title="重新在本机找一遍存档目录" @click="onRefresh">重新嗅探</button>
       <button :disabled="busy" @click="onAddGame">添加游戏</button>
       <span class="toolbar-divider" />
@@ -474,7 +505,9 @@ async function onClearKept(game: Game) {
     </main>
 
     <Transition name="toast">
-      <div v-if="toast.text" class="toast" :class="toast.kind" role="status">{{ toast.text }}</div>
+      <div v-if="toast.text" class="toast" :class="toast.kind" :role="toast.kind === 'error' ? 'alert' : 'status'">
+        <span v-if="toast.kind === 'error'" aria-hidden="true">⚠ </span>{{ toast.text }}
+      </div>
     </Transition>
 
     <ModalDialog
@@ -486,6 +519,7 @@ async function onClearKept(game: Game) {
       :danger="dialog.danger"
       :input-label="dialog.inputLabel"
       :placeholder="dialog.placeholder"
+      :required="dialog.required"
       @confirm="closeDialog(dialog.value)"
       @cancel="closeDialog(null)"
     />

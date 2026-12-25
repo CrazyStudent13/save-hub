@@ -2,6 +2,7 @@
 // 管理分类的窗口：新建、改名、删除、上移下移。真正动手的都在父组件里，这里只收集意图。
 import { nextTick, onMounted, ref } from 'vue'
 import type { CategoryView } from '../api'
+import { trapFocus } from '../focus'
 
 const props = defineProps<{ categories: CategoryView[] }>()
 const emit = defineEmits<{
@@ -13,6 +14,7 @@ const emit = defineEmits<{
 }>()
 
 const dialog = ref<HTMLElement | null>(null)
+const onTrap = trapFocus(dialog)
 const newName = ref('')
 const editing = ref('') // 正在改名的分类；空表示没有
 const editName = ref('')
@@ -58,6 +60,7 @@ function submitRename() {
         aria-label="管理分类"
         tabindex="-1"
         @keydown.esc="emit('close')"
+        @keydown="onTrap"
       >
         <h3>管理分类</h3>
         <p class="modal-message">删除分类只是把标签从游戏上拿掉，游戏和存档都不受影响。</p>

@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { formatSize, originLabel, snapshotIn } from '../api'
 import type { CategoryView, Game, Slot, SnapshotView } from '../api'
 import CategoryMenu from './CategoryMenu.vue'
+import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 
 const props = defineProps<{ game: Game; busy: boolean; categories: CategoryView[] }>()
 
@@ -27,6 +28,17 @@ function openCatMenu(e: MouseEvent) {
   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
   catMenu.value = { x: rect.left, y: rect.bottom + 4 }
 }
+
+// 「更多」收着低频的操作：进程名和移除。
+const moreMenu = ref<{ x: number; y: number } | null>(null)
+function openMore(e: MouseEvent) {
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  moreMenu.value = { x: rect.left, y: rect.bottom + 4 }
+}
+const moreItems: MenuItem[] = [
+  { label: '进程名…', action: () => emit('setExe') },
+  { label: '移除…', danger: true, action: () => emit('removeGame') },
+]
 
 // 每个插槽和它里面放着的快照配成一对，模板里不用反复查找。
 const slotRows = computed(() =>
@@ -75,10 +87,17 @@ function summary(snap: SnapshotView): string {
         </button>
         <button :disabled="busy" @click="emit('renameGame')">重命名</button>
         <button :disabled="busy" title="给这款游戏挂上分类标签" @click="openCatMenu">分类</button>
-        <button :disabled="busy" title="设置用来判断游戏是否在运行的进程名" @click="emit('setExe')">进程名</button>
-        <button class="danger" :disabled="busy" @click="emit('removeGame')">移除</button>
+        <button :disabled="busy" title="进程名、移除" @click="openMore">更多</button>
       </div>
     </header>
+
+    <ContextMenu
+      v-if="moreMenu"
+      :x="moreMenu.x"
+      :y="moreMenu.y"
+      :items="moreItems"
+      @close="moreMenu = null"
+    />
 
     <CategoryMenu
       v-if="catMenu"
@@ -109,7 +128,7 @@ function summary(snap: SnapshotView): string {
       <div class="rows">
         <div v-for="{ slot, snap } in slotRows" :key="slot.id" class="row">
           <div class="row-main">
-            <button class="link row-title" :disabled="busy" title="重命名插槽" @click="emit('renameSlot', slot)">
+            <button class="link row-title" :disabled="busy" :title="slot.name" @click="emit('renameSlot', slot)">
               {{ slot.name }}
             </button>
             <template v-if="snap">

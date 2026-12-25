@@ -44,7 +44,7 @@ function rowTitle(game: Game): string {
 <template>
   <aside class="sidebar">
     <div class="sidebar-search">
-      <input v-model="query" type="search" placeholder="搜索游戏、路径或分类" aria-label="搜索游戏" />
+      <input id="game-search" v-model="query" type="search" placeholder="搜索游戏、路径或分类" aria-label="搜索游戏" />
     </div>
     <div class="sidebar-filter">
       <select v-model="filter" aria-label="按分类筛选">
@@ -70,8 +70,8 @@ function rowTitle(game: Game): string {
         <span v-if="g.categories.length > 2" class="chip" :title="g.categories.join('、')">
           +{{ g.categories.length - 2 }}
         </span>
-        <span v-if="!g.present" class="badge">目录不存在</span>
-        <span v-else-if="!g.trusted" class="badge">未确认</span>
+        <span v-if="!g.present" class="badge" title="存档目录不存在，游戏可能已卸载">目录不存在</span>
+        <span v-if="!g.trusted" class="badge">未确认</span>
         <span class="game-count">{{ used(g) }}/{{ g.slots.length }}</span>
       </li>
       <li v-if="!games.length" class="game-list-empty">
