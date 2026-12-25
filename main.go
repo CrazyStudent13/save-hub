@@ -41,6 +41,7 @@ func main() {
 		DefaultDataDir:   config.DefaultDataDir(roots.Local),
 	})
 
+	var window *application.WebviewWindow
 	app := application.New(application.Options{
 		Name:        "SaveHub",
 		Description: "游戏存档管理",
@@ -50,9 +51,19 @@ func main() {
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
+		// 只开一个实例：两份程序同时写同一个存档库会出乱子。
+		// 第二次启动时不另开窗口，把已经开着的那个调到前面来。
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: "cn.savehub.desktop",
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
+				window.Show()
+				window.Restore()
+				window.Focus()
+			},
+		},
 	})
 
-	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "SaveHub",
 		Width:            1080,
 		Height:           700,

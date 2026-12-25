@@ -53,6 +53,8 @@ type Service struct {
 	mu         sync.Mutex
 	settings   config.Settings
 	settingsEr error // 设置文件损坏时的原因，读得出设置后清掉
+	ops        int   // 正在进行的备份、恢复数。换存放位置要等它们结束。
+	changing   bool  // 正在换存放位置。这时不接备份和恢复。
 
 	// 这几个在测试里替换，好不去碰真实的进程表、文件占用、目录换入、对话框和窗口。
 	loadProcs    func() (procTable, error)
@@ -381,7 +383,7 @@ func (s *Service) checkSaveDir(dir string) error {
 	if overlaps(s.store.Root(), dir) {
 		return errors.New("存档目录不能和 SaveHub 自己的存储目录重叠")
 	}
-	for _, root := range []string{s.roots.Home, s.roots.LocalLow, s.roots.Roaming, s.roots.Local, s.roots.Documents, s.roots.SavedGames} {
+	for _, root := range s.systemRoots() {
 		if root != "" && (scan.NormPath(dir) == scan.NormPath(root) || within(dir, root)) {
 			return fmt.Errorf("%s 是系统目录，不能整个当成一款游戏的存档", dir)
 		}

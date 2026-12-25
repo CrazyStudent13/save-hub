@@ -173,6 +173,36 @@ func Open(root string) (*Store, error) {
 	return &Store{root: root, lib: lib}, nil
 }
 
+// ReadIndex 读 root 下的索引，不创建、不写入任何东西。没有索引时返回的错误满足 os.ErrNotExist。
+// 用来在更换存放位置之前，先看看目标位置是不是已经有一个库。
+func ReadIndex(root string) (Library, error) {
+	data, err := os.ReadFile(IndexPath(root))
+	if err != nil {
+		return Library{}, err
+	}
+	var lib Library
+	if err := json.Unmarshal(data, &lib); err != nil {
+		return Library{}, fmt.Errorf("存档库索引已损坏：%w", err)
+	}
+	normalize(&lib)
+	return lib, nil
+}
+
+// IndexPath 返回 root 下索引文件的路径。
+func IndexPath(root string) string { return filepath.Join(root, indexName) }
+
+// SnapshotsPath 返回 root 下放快照的目录。
+func SnapshotsPath(root string) string { return filepath.Join(root, snapshotsDir) }
+
+// Adopt 接过另一个已经打开的存储：之后读写的是它的位置。用于更换存放位置。
+// 它自己不会失败，所以调用方的顺序是：先打开新位置、记好设置，最后才调它。
+// 旧位置留下的文件由调用方处理。
+func (s *Store) Adopt(other *Store) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.root, s.lib, s.err = other.root, other.lib, other.err
+}
+
 // Root 返回存储根目录。
 func (s *Store) Root() string { return s.root }
 

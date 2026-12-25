@@ -26,6 +26,11 @@ type BackupResult struct {
 // 备份只读本地目录，所以游戏在运行时也放行，但会在结果里带上线索，
 // 让界面提醒用户：游戏可能正写到一半，这份存档不一定是完整的。
 func (s *Service) Backup(gameID string, slotID string) (BackupResult, error) {
+	if err := s.beginOp(); err != nil {
+		return BackupResult{}, err
+	}
+	defer s.endOp()
+
 	g, ok := s.store.Library().Find(gameID)
 	if !ok {
 		return BackupResult{}, fmt.Errorf("%w：游戏 %s", store.ErrNotFound, gameID)

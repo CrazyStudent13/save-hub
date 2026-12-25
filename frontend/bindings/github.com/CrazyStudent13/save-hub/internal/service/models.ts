@@ -19,6 +19,49 @@ export interface BackupResult {
 }
 
 /**
+ * ChangeResult 是更换存放位置之后的样子。
+ */
+export interface ChangeResult {
+    "storage": StorageInfo;
+
+    /**
+     * 这次把备份搬了过去
+     */
+    "moved": boolean;
+
+    /**
+     * 换成功了，但有事要告诉用户
+     */
+    "warning": string;
+}
+
+/**
+ * DataDirCheck 是对一个候选存放位置的检查结果。problems 非空时不能选它。
+ */
+export interface DataDirCheck {
+    "path": string;
+    "sameAsCurrent": boolean;
+
+    /**
+     * 那里已经有一个存档库
+     */
+    "hasLibrary": boolean;
+    "gameCount": number;
+    "snapshotCount": number;
+
+    /**
+     * 那里现在没有别的文件，或者还不存在
+     */
+    "empty": boolean;
+
+    /**
+     * 所在磁盘的剩余字节数，查不到时为 -1
+     */
+    "free": number;
+    "problems": string[] | null;
+}
+
+/**
  * GameView 是给前端看的一款游戏：库里的条目加上此刻的本地状态。
  */
 export interface GameView {
@@ -182,4 +225,9 @@ export interface StorageInfo {
      * 压缩包总共占的字节
      */
     "used": number;
+
+    /**
+     * 所在磁盘的剩余字节数，查不到时为 -1
+     */
+    "free": number;
 }

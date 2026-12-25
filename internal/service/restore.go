@@ -35,6 +35,11 @@ const (
 //  5. 原目录挪开、临时目录顶上；顶不上就把原目录挪回来。
 func (s *Service) Restore(gameID string, snapshotID string) (RestoreResult, error) {
 	var res RestoreResult
+	if err := s.beginOp(); err != nil {
+		return res, err
+	}
+	defer s.endOp()
+
 	g, ok := s.store.Library().Find(gameID)
 	if !ok {
 		return res, fmt.Errorf("%w：游戏 %s", store.ErrNotFound, gameID)

@@ -35,6 +35,29 @@ export function Backup(gameID: string, slotID: string): $CancellablePromise<$mod
 }
 
 /**
+ * ChangeDataDir 把备份的存放位置换到 path。
+ * 
+ * mode 是 ModeSwitch 时直接用新位置：那里已经有库就用它，没有就从空开始，原来的备份原地不动。
+ * mode 是 ModeMigrate 时把现有的备份搬过去，顺序是固定的，任何一步失败原来的库都照常可用：
+ * 
+ *  1. 再检查一遍新位置。
+ *  2. 复制索引和全部快照，每一份都校验。
+ *  3. 打开新位置，记进设置文件。
+ *  4. 接过新位置，之后才删旧位置里的索引和快照。
+ */
+export function ChangeDataDir(path: string, mode: string): $CancellablePromise<$models.ChangeResult> {
+    return $Call.ByID(3074450444, path, mode);
+}
+
+/**
+ * CheckDataDir 检查 path 能不能当存放位置，顺带把它此刻的情况报给界面：
+ * 那里是不是已经有一个库、是不是空的、还剩多少空间。problems 里是拒绝的理由，界面照着提示就行。
+ */
+export function CheckDataDir(path: string): $CancellablePromise<$models.DataDirCheck> {
+    return $Call.ByID(4195236078, path);
+}
+
+/**
  * ClearKept 清空一款游戏的留底。
  */
 export function ClearKept(gameID: string): $CancellablePromise<void> {
@@ -68,6 +91,13 @@ export function ListGames(): $CancellablePromise<$models.GameView[] | null> {
  */
 export function OpenPath(path: string): $CancellablePromise<void> {
     return $Call.ByID(3421632530, path);
+}
+
+/**
+ * PickDataDir 弹出系统的「选择文件夹」对话框，让用户挑备份的存放位置。用户取消时返回空串。
+ */
+export function PickDataDir(): $CancellablePromise<string> {
+    return $Call.ByID(2664996983);
 }
 
 /**
@@ -147,7 +177,7 @@ export function SetTheme(theme: string): $CancellablePromise<void> {
 }
 
 /**
- * Storage 返回存储目录的位置和占用。
+ * Storage 返回存储目录的位置、占用和所在磁盘的剩余空间。
  */
 export function Storage(): $CancellablePromise<$models.StorageInfo> {
     return $Call.ByID(2203897126);

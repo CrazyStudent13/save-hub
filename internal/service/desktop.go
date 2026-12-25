@@ -15,6 +15,7 @@ type StorageInfo struct {
 	Root  string `json:"root"`
 	Count int    `json:"count"` // 快照份数
 	Used  int64  `json:"used"`  // 压缩包总共占的字节
+	Free  int64  `json:"free"`  // 所在磁盘的剩余字节数，查不到时为 -1
 }
 
 // SetFolderPicker 接上系统的「选择文件夹」对话框，参数是对话框的标题和打开时所在的目录。
@@ -55,12 +56,12 @@ func (s *Service) OpenPath(path string) error {
 	return nil
 }
 
-// Storage 返回存储目录的位置和占用。
+// Storage 返回存储目录的位置、占用和所在磁盘的剩余空间。
 func (s *Service) Storage() (StorageInfo, error) {
 	if err := s.store.Err(); err != nil {
 		return StorageInfo{}, err
 	}
-	info := StorageInfo{Root: s.store.Root()}
+	info := StorageInfo{Root: s.store.Root(), Free: diskFree(s.store.Root())}
 	entries, err := os.ReadDir(s.store.SnapshotsDir())
 	if err != nil {
 		return info, err
