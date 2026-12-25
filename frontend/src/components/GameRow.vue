@@ -37,6 +37,8 @@ function rowTitle(game: Game): string {
     @contextmenu.prevent="$emit('menu', game, $event.clientX, $event.clientY)"
   >
     <span v-if="game.running.length" class="running-dot" title="检测到游戏可能正在运行" />
+    <img v-if="game.iconUrl" class="game-icon" :src="game.iconUrl" alt="" loading="lazy" />
+    <span v-else class="game-icon placeholder" aria-hidden="true">{{ game.name.slice(0, 1).toUpperCase() }}</span>
     <span class="game-name">{{ game.name }}</span>
     <span v-for="c in chips(game, categories)" :key="c" class="chip">{{ c }}</span>
     <span v-if="game.categories.length > 2" class="chip" :title="game.categories.join('、')">

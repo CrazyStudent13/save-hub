@@ -477,6 +477,25 @@ input::placeholder {
   background: var(--warn-border);
 }
 
+/* 游戏图标：提取到了显示小图，没有的显示名字首字的占位块。 */
+.game-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  object-fit: cover;
+}
+
+.game-icon.placeholder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 11px;
+  user-select: none;
+}
+
 .game-name {
   flex: 1;
   min-width: 0;

@@ -32,12 +32,16 @@ export const MODE_MIGRATE = 'migrate'
 
 // Go 那边的切片在绑定里都带着 null（Go 的 nil 切片会序列化成 null）。
 // 界面上到处写 `?.` 太啰嗦，取到数据时统一换成空数组，用这组不带 null 的类型。
-export type Game = Omit<GameView, 'exeNames' | 'slots' | 'snapshots' | 'running' | 'categories'> & {
+export type Game = Omit<
+  GameView,
+  'exeNames' | 'slots' | 'snapshots' | 'running' | 'categories' | 'iconUrl'
+> & {
   exeNames: string[]
   slots: Slot[]
   snapshots: SnapshotView[]
   running: string[]
   categories: string[]
+  iconUrl: string // 提取到图标时的地址；空表示没有，界面显示占位符
 }
 
 export function normalizeGame(g: GameView): Game {
@@ -48,6 +52,7 @@ export function normalizeGame(g: GameView): Game {
     snapshots: g.snapshots ?? [],
     running: g.running ?? [],
     categories: g.categories ?? [],
+    iconUrl: g.iconUrl ?? '',
   }
 }
 
