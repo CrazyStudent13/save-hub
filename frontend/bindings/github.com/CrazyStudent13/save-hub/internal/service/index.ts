@@ -8,6 +8,7 @@ export {
 
 export type {
     BackupResult,
+    CategoryView,
     ChangeResult,
     DataDirCheck,
     GameView,

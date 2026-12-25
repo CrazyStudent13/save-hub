@@ -89,6 +89,7 @@ type GameView struct {
 	Kind       string         `json:"kind"`       // 引擎线索，如 unity
 	ExeNames   []string       `json:"exeNames"`   // 用来判断是否在运行的进程名
 	SteamAppID string         `json:"steamAppId"` // 外部标识
+	Categories []string       `json:"categories"` // 挂着的分类名
 	Slots      []store.Slot   `json:"slots"`
 	Snapshots  []SnapshotView `json:"snapshots"` // 新的在前
 	Present    bool           `json:"present"`   // 存档目录还在不在
@@ -326,6 +327,12 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 		Snapshots:  []SnapshotView{},
 		Running:    []string{},
 	}
+	// 分类按总名单的顺序显示：改名和挪动之后，游戏里记的先后可能已经过时了。
+	order := s.store.Library().Categories
+	v.Categories = slices.Clone(g.Categories)
+	slices.SortStableFunc(v.Categories, func(a, b string) int {
+		return slices.Index(order, a) - slices.Index(order, b)
+	})
 	local := inspectDir(g.Path, MaxSourceBytes)
 	v.Present, v.TooLarge = local.Present, local.TooLarge
 	v.LocalSize, v.LocalFiles = local.Size, local.Files

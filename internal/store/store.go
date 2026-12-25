@@ -81,15 +81,17 @@ type Game struct {
 	ExeNames   []string   `json:"exeNames"`   // 用来判断游戏是否在运行的进程名，全小写
 	InstallDir string     `json:"installDir"` // 游戏安装目录，按路径判断是否在运行
 	SteamAppID string     `json:"steamAppId"` // 外部标识，日后对服务端的游戏列表用
+	Categories []string   `json:"categories"` // 挂着的分类名，按总名单的顺序排
 	Slots      []Slot     `json:"slots"`
 	Snapshots  []Snapshot `json:"snapshots"`
 }
 
 // Library 是整个索引。
 type Library struct {
-	Version int      `json:"version"`
-	Games   []Game   `json:"games"`
-	Ignored []string `json:"ignored"` // 用户移除过的存档目录（规范路径），嗅探时跳过
+	Version    int      `json:"version"`
+	Games      []Game   `json:"games"`
+	Categories []string `json:"categories"` // 分类的总名单，名字就是身份，顺序是界面显示的顺序
+	Ignored    []string `json:"ignored"`    // 用户移除过的存档目录（规范路径），嗅探时跳过
 }
 
 // Find 按游戏 ID 查找，返回副本。
@@ -364,6 +366,9 @@ func (s *Store) AddGame(g Game) (Game, error) {
 	if g.ExeNames == nil {
 		g.ExeNames = []string{}
 	}
+	if g.Categories == nil {
+		g.Categories = []string{}
+	}
 	if g.Snapshots == nil {
 		g.Snapshots = []Snapshot{}
 	}
@@ -401,6 +406,104 @@ func (s *Store) SetExeNames(gameID string, names []string) error {
 			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
 		}
 		g.ExeNames = names
+		return nil
+	})
+}
+
+// CreateCategory 新建一个分类，排在名单末尾。名字就是身份，不能和现有的重样。
+func (s *Store) CreateCategory(name string) (string, error) {
+	name, err := CleanName(name)
+	if err != nil {
+		return "", err
+	}
+	err = s.Update(func(l *Library) error {
+		if slices.Contains(l.Categories, name) {
+			return fmt.Errorf("分类「%s」已经有了", name)
+		}
+		l.Categories = append(l.Categories, name)
+		return nil
+	})
+	return name, err
+}
+
+// RenameCategory 改分类名，游戏里挂着的引用一起改。
+func (s *Store) RenameCategory(oldName, name string) error {
+	name, err := CleanName(name)
+	if err != nil {
+		return err
+	}
+	return s.Update(func(l *Library) error {
+		at := slices.Index(l.Categories, oldName)
+		if at < 0 {
+			return fmt.Errorf("%w：分类 %s", ErrNotFound, oldName)
+		}
+		if oldName != name && slices.Contains(l.Categories, name) {
+			return fmt.Errorf("分类「%s」已经有了", name)
+		}
+		l.Categories[at] = name
+		for i := range l.Games {
+			g := &l.Games[i]
+			for j, c := range g.Categories {
+				if c == oldName {
+					g.Categories[j] = name
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// DeleteCategory 删掉一个分类，游戏里挂着的这个标签拿掉。游戏和存档都不动。
+func (s *Store) DeleteCategory(name string) error {
+	return s.Update(func(l *Library) error {
+		at := slices.Index(l.Categories, name)
+		if at < 0 {
+			return fmt.Errorf("%w：分类 %s", ErrNotFound, name)
+		}
+		l.Categories = slices.Delete(l.Categories, at, at+1)
+		for i := range l.Games {
+			g := &l.Games[i]
+			g.Categories = slices.DeleteFunc(g.Categories, func(c string) bool { return c == name })
+		}
+		return nil
+	})
+}
+
+// MoveCategory 把分类在名单里往前或往后挪一位，界面上的上移下移用它。
+func (s *Store) MoveCategory(name string, up bool) error {
+	return s.Update(func(l *Library) error {
+		at := slices.Index(l.Categories, name)
+		if at < 0 {
+			return fmt.Errorf("%w：分类 %s", ErrNotFound, name)
+		}
+		to := at - 1
+		if !up {
+			to = at + 1
+		}
+		if to < 0 || to >= len(l.Categories) {
+			return errors.New("已经到头了，挪不动")
+		}
+		l.Categories[at], l.Categories[to] = l.Categories[to], l.Categories[at]
+		return nil
+	})
+}
+
+// SetGameCategories 给游戏设分类名单。名字必须在总名单里，重复的去掉，
+// 顺序按总名单排，界面上显示的先后就一致了。
+func (s *Store) SetGameCategories(gameID string, names []string) error {
+	return s.Update(func(l *Library) error {
+		g := l.game(gameID)
+		if g == nil {
+			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
+		}
+		set := make(map[string]bool, len(names))
+		for _, name := range names {
+			if !slices.Contains(l.Categories, name) {
+				return fmt.Errorf("%w：分类 %s", ErrNotFound, name)
+			}
+			set[name] = true
+		}
+		g.Categories = slices.DeleteFunc(slices.Clone(l.Categories), func(c string) bool { return !set[c] })
 		return nil
 	})
 }
@@ -632,12 +735,14 @@ func newSidecar(g *Game, slot Slot, hasSlot bool, snap Snapshot) sidecar {
 // normalize 把 JSON 里的 null 换成空切片，免得序列化出 null。
 func normalize(l *Library) {
 	l.Games = filled(l.Games)
+	l.Categories = filled(l.Categories)
 	l.Ignored = filled(l.Ignored)
 	for i := range l.Games {
 		g := &l.Games[i]
 		g.Slots = filled(g.Slots)
 		g.Snapshots = filled(g.Snapshots)
 		g.ExeNames = filled(g.ExeNames)
+		g.Categories = filled(g.Categories)
 	}
 }
 

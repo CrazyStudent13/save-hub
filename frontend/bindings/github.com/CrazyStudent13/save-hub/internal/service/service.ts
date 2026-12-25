@@ -65,6 +65,20 @@ export function ClearKept(gameID: string): $CancellablePromise<void> {
 }
 
 /**
+ * CreateCategory 新建一个分类。
+ */
+export function CreateCategory(name: string): $CancellablePromise<string> {
+    return $Call.ByID(3339019625, name);
+}
+
+/**
+ * DeleteCategory 删掉一个分类。只是把标签去掉，游戏和存档都不动。
+ */
+export function DeleteCategory(name: string): $CancellablePromise<void> {
+    return $Call.ByID(2923746850, name);
+}
+
+/**
  * DeleteSnapshot 删除一份快照。插槽里的和留底的都可以删。
  */
 export function DeleteSnapshot(gameID: string, snapshotID: string): $CancellablePromise<void> {
@@ -80,10 +94,24 @@ export function GetSettings(): $CancellablePromise<$models.SettingsView> {
 }
 
 /**
+ * ListCategories 返回全部分类，按界面显示的顺序，带上各自挂着几款游戏。
+ */
+export function ListCategories(): $CancellablePromise<$models.CategoryView[] | null> {
+    return $Call.ByID(3856500145);
+}
+
+/**
  * ListGames 返回全部游戏及其当前状态，按名称排序。
  */
 export function ListGames(): $CancellablePromise<$models.GameView[] | null> {
     return $Call.ByID(1666695656);
+}
+
+/**
+ * MoveCategory 把分类往上或往下挪一位。
+ */
+export function MoveCategory(name: string, up: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2331396172, name, up);
 }
 
 /**
@@ -138,6 +166,13 @@ export function RemoveSlot(gameID: string, slotID: string): $CancellablePromise<
 }
 
 /**
+ * RenameCategory 改分类名，游戏里的引用一起改。
+ */
+export function RenameCategory(oldName: string, name: string): $CancellablePromise<void> {
+    return $Call.ByID(3464369335, oldName, name);
+}
+
+/**
  * RenameGame 改游戏名。
  */
 export function RenameGame(gameID: string, name: string): $CancellablePromise<void> {
@@ -173,6 +208,13 @@ export function Restore(gameID: string, snapshotID: string): $CancellablePromise
  */
 export function SetExeNames(gameID: string, exeNames: string): $CancellablePromise<void> {
     return $Call.ByID(231046923, gameID, exeNames);
+}
+
+/**
+ * SetGameCategories 把一款游戏挂的分类换成 names。
+ */
+export function SetGameCategories(gameID: string, names: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(3427758081, gameID, names);
 }
 
 /**

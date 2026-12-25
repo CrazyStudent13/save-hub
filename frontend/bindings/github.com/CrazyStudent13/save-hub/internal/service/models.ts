@@ -19,6 +19,14 @@ export interface BackupResult {
 }
 
 /**
+ * CategoryView 是一个分类和挂着它的游戏数。
+ */
+export interface CategoryView {
+    "name": string;
+    "count": number;
+}
+
+/**
  * ChangeResult 是更换存放位置之后的样子。
  */
 export interface ChangeResult {
@@ -93,6 +101,11 @@ export interface GameView {
      * 外部标识
      */
     "steamAppId": string;
+
+    /**
+     * 挂着的分类名
+     */
+    "categories": string[] | null;
     "slots": store$0.Slot[] | null;
 
     /**
