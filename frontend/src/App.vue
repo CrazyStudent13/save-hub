@@ -497,9 +497,12 @@ async function onClearKept(game: Game) {
         <div v-else class="page-message">
           <h2>{{ busy ? '正在整理…' : games.length ? '没有匹配的游戏' : '还没有游戏' }}</h2>
           <p v-if="!busy && !games.length">
-            没有在本机找到存档目录。可以点右上角的「重新嗅探」再找一遍，
-            或者用「添加游戏」手动指定存档所在的文件夹。
+            没有在本机找到存档目录。可以重新找一遍，或者手动指定存档所在的文件夹。
           </p>
+          <div v-if="!busy && !games.length" class="page-actions">
+            <button class="primary" @click="onRefresh">重新嗅探</button>
+            <button @click="onAddGame">添加游戏</button>
+          </div>
         </div>
       </section>
     </main>

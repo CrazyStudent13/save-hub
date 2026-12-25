@@ -532,6 +532,12 @@ button.row-title {
   white-space: pre-line;
 }
 
+.page-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
 /* ---- 提示条 ---- */
 .toast {
   position: fixed;
