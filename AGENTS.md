@@ -76,4 +76,9 @@
   - 应用存储默认在 `%LOCALAPPDATA%\SaveHub`：一个 `library.json` 加 `snapshots\` 下成对的 `<id>.zip` 和 `<id>.json`。
   - 验证情况：五个包都有单元测试；用隔离数据目录和一个假游戏做过端到端验证，没有碰过真实存档。
   - 还没做的：Mac 只是保证能编译，没有实际支持；应用图标还是 Wails 模板自带的；深色主题的样式写了，但没实际看过效果；每次刷新都全量统计每个存档目录的大小，特别大的目录会慢。
+- 2026-12-26：仓库整理，为首次推送做准备。
+  - 清掉了 Wails 模板里用不到的东西：Android、iOS、Linux、Docker 的构建脚手架和对应任务，约 5 MB 的模板图标与 DMG 素材。`build/` 下只留 Windows 的构建配置，以及以后做 Mac 用的 `darwin/` 配置；图标只由 `build/appicon.png` 生成 Windows 和 Mac 两种，别再把那几套脚手架加回来。
+  - `darwin/` 的 DMG 打包任务还引用着已删除的三张美术图，做 Mac 版时要换成自己的素材。
+  - 加入提交信息校验钩子 `.githooks/commit-msg`。
+  - 已关联远端 `origin`（GitHub 上的 CrazyStudent13/save-hub）。还没有推送，推送要用户发话。
 - 下一步：用户试用第一版，按反馈调整嗅探规则和预设（`internal/scan/` 里的 `noise.go`、`preset.go`）。登录与云备份在这之后。
