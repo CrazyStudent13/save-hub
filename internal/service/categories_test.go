@@ -97,4 +97,5 @@ func TestCategoriesFlowThroughTheService(t *testing.T) {
 	}
 	if _, err := broken.CreateCategory("x"); err == nil {
 		t.Error("CreateCategory should report a broken store")
-	}}
+	}
+}

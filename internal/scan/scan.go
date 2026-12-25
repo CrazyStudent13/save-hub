@@ -66,10 +66,29 @@ func Scan(r Roots) []Candidate {
 	s.presets()
 	cands := s.finish()
 	attachSteam(cands, loadSteam(r.Steam))
+	attachInstalled(cands, uninstallDirs())
 	slices.SortFunc(cands, func(a, b Candidate) int {
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
 	return cands
+}
+
+// attachInstalled 把注册表里登记的安装目录补到候选上。Steam 清单没覆盖到的游戏，
+// 很多在「已安装程序」里登记过，靠这张表把安装目录接上，图标的来源就有着落了。
+func attachInstalled(cands []Candidate, dirs map[string]string) {
+	if len(dirs) == 0 {
+		return
+	}
+	for i := range cands {
+		c := &cands[i]
+		if c.InstallDir != "" {
+			continue
+		}
+		if dir, ok := dirs[normName(c.Name)]; ok {
+			c.InstallDir = dir
+			c.ExeNames = union(c.ExeNames, exesIn(dir))
+		}
+	}
 }
 
 // NormPath 把路径变成可以互相比较的形式。Windows 的路径不分大小写。
@@ -82,6 +101,12 @@ func NormPath(p string) string {
 		p = strings.ToLower(p)
 	}
 	return p
+}
+
+// NormName 把名字规范成能互相比较的形式：只留字母和数字并转小写，中文按字保留。
+// 匹配游戏名和目录名的时候两边都过一遍它。
+func NormName(s string) string {
+	return normName(s)
 }
 
 type sniffer struct {

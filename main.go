@@ -3,8 +3,10 @@ package main
 import (
 	"embed"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -58,6 +60,28 @@ func main() {
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
+			// 游戏图标在数据目录的 icons 里，文件系统路由接一层：/icons/<id>.png 直接读盘。
+			Middleware: func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if !strings.HasPrefix(r.URL.Path, "/icons/") {
+						next.ServeHTTP(w, r)
+						return
+					}
+					name := strings.TrimPrefix(r.URL.Path, "/icons/")
+					// 只认「16 位十六进制 + .png」，别的一律 404，免得被拼出路径穿越。
+					if !isIconName(name) {
+						http.NotFound(w, r)
+						return
+					}
+					p := filepath.Join(dataDir, "icons", name)
+					if _, err := os.Stat(p); err != nil {
+						http.NotFound(w, r)
+						return
+					}
+					w.Header().Set("Content-Type", "image/png")
+					http.ServeFile(w, r, p)
+				})
+			},
 		},
 		// 只开一个实例：两份程序同时写同一个存档库会出乱子。
 		// 第二次启动时不另开窗口，把已经开着的那个调到前面来。
@@ -121,4 +145,17 @@ func openStore(dataDir string) *store.Store {
 		return store.Broken(err)
 	}
 	return st
+}
+
+// isIconName 判断是不是合法的图标文件名：<16 位十六进制的游戏 ID>.png。
+func isIconName(name string) bool {
+	if !strings.HasSuffix(name, ".png") || len(name) != 16+4 {
+		return false
+	}
+	for _, r := range name[:16] {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F') {
+			return false
+		}
+	}
+	return true
 }

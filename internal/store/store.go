@@ -196,6 +196,9 @@ func IndexPath(root string) string { return filepath.Join(root, indexName) }
 // SnapshotsPath 返回 root 下放快照的目录。
 func SnapshotsPath(root string) string { return filepath.Join(root, snapshotsDir) }
 
+// IconsPath 返回 root 下放游戏图标的目录。图标是提取出来的缓存，跟着存档库所在的目录走。
+func IconsPath(root string) string { return filepath.Join(root, "icons") }
+
 // Adopt 接过另一个已经打开的存储：之后读写的是它的位置。用于更换存放位置。
 // 它自己不会失败，所以调用方的顺序是：先打开新位置、记好设置，最后才调它。
 // 旧位置留下的文件由调用方处理。
@@ -210,6 +213,9 @@ func (s *Store) Root() string { return s.root }
 
 // SnapshotsDir 返回存放快照压缩包的目录。
 func (s *Store) SnapshotsDir() string { return filepath.Join(s.root, snapshotsDir) }
+
+// IconsDir 返回存放游戏图标的目录。
+func (s *Store) IconsDir() string { return IconsPath(s.root) }
 
 // Library 返回当前索引。之后每次修改都会换一份新的，所以拿到的这份不会被改动。
 func (s *Store) Library() Library {

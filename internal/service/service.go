@@ -14,6 +14,7 @@ import (
 
 	"github.com/CrazyStudent13/save-hub/internal/config"
 	"github.com/CrazyStudent13/save-hub/internal/gameproc"
+	"github.com/CrazyStudent13/save-hub/internal/icon"
 	"github.com/CrazyStudent13/save-hub/internal/scan"
 	"github.com/CrazyStudent13/save-hub/internal/store"
 )
@@ -62,7 +63,8 @@ type Service struct {
 	rename       func(oldpath, newpath string) error
 	pickFolder   func(title, startDir string) (string, error)
 	openURL      func(url string) error
-	systemDark   func() bool // 系统此刻是不是深色
+	extractIcon  func(exePath, dest string, size int) error // 从 exe 里抠图标；测试里换成写假文件的桩
+	systemDark   func() bool                                // 系统此刻是不是深色
 	themeChanged func(dark bool)
 }
 
@@ -73,6 +75,7 @@ func New(st *store.Store, roots scan.Roots, env Env) *Service {
 	s.loadProcs = func() (procTable, error) { return gameproc.Load() }
 	s.locked = gameproc.Locked
 	s.rename = os.Rename
+	s.extractIcon = icon.Extract
 	if env.SettingsWritable {
 		s.settings, s.settingsEr = config.Load(env.SettingsPath)
 	}
@@ -90,6 +93,7 @@ type GameView struct {
 	ExeNames   []string       `json:"exeNames"`   // 用来判断是否在运行的进程名
 	SteamAppID string         `json:"steamAppId"` // 外部标识
 	Categories []string       `json:"categories"` // 挂着的分类名
+	IconURL    string         `json:"iconUrl"`    // 图标的地址，提取不到时为空，界面显示占位符
 	Slots      []store.Slot   `json:"slots"`
 	Snapshots  []SnapshotView `json:"snapshots"` // 新的在前
 	Present    bool           `json:"present"`   // 存档目录还在不在
@@ -159,6 +163,8 @@ func (s *Service) Refresh() (RefreshResult, error) {
 	if err != nil {
 		return RefreshResult{}, err
 	}
+	// 图标是提取出来缓存住的，缺谁的补谁的，有缓存的不重复提。
+	s.extractIcons(s.store.Library())
 	games, err := s.ListGames()
 	return RefreshResult{Added: added, Games: games}, err
 }
@@ -333,6 +339,9 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 	slices.SortStableFunc(v.Categories, func(a, b string) int {
 		return slices.Index(order, a) - slices.Index(order, b)
 	})
+	if s.hasIcon(g.ID) {
+		v.IconURL = "/icons/" + g.ID + ".png"
+	}
 	local := inspectDir(g.Path, MaxSourceBytes)
 	v.Present, v.TooLarge = local.Present, local.TooLarge
 	v.LocalSize, v.LocalFiles = local.Size, local.Files

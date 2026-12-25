@@ -106,6 +106,11 @@ export interface GameView {
      * 挂着的分类名
      */
     "categories": string[] | null;
+
+    /**
+     * 图标的地址，提取不到时为空，界面显示占位符
+     */
+    "iconUrl": string;
     "slots": store$0.Slot[] | null;
 
     /**
