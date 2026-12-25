@@ -40,6 +40,7 @@
 
 - Go 1.27.5，用户级安装：`%LOCALAPPDATA%\Programs\Go\bin`。模块代理 `GOPROXY=https://goproxy.cn,direct`（用 `go env -w` 写的）。
 - Wails CLI v3.2.0：`%USERPROFILE%\go\bin\wails3.exe`。两个目录都已加进用户 PATH，新开的终端才生效。
+- 没继承用户 PATH 的 shell（某些工具自带的终端就是这样）里 `go`、`wails3` 会找不到，要先手动加：`export PATH="$(cygpath -u "$LOCALAPPDATA")/Programs/Go/bin:$(cygpath -u "$USERPROFILE")/go/bin:$PATH"`。在 Git Bash 里必须用这种 `/c/Users/...` 形式，直接写 `C:\Users\...` 不生效。
 - WebView2 运行时 147 已有。npm 10.9.7，registry 是 npmmirror。
 - 没装的可选项：NSIS（打安装包时才需要）、签名工具。
 - 网络受限：Go 模块走 goproxy.cn，npm 走 npmmirror，GitHub 时通时不通。
@@ -51,6 +52,11 @@
 - `wails3 build`：构建到 `bin/save-hub.exe`（已验证约 11 MB，可启动）。
 - `wails3 doctor` 检查依赖；`wails3 task --list` 列出全部任务。
 - 前端在 `frontend/`，用 npm。Go 侧的绑定会生成到 `frontend/bindings/`，需要提交。
+- 改了 `internal/service` 里给前端用的方法或模型后，`wails3 build` 会自动重新生成绑定；只想生成绑定就跑 `wails3 generate bindings -clean=true -ts -i`。只给 Go 侧用、不该让前端调的方法，在注释里加一行 `//wails:ignore`（斜杠后不能有空格）。
+- 前端单独做类型检查：在 `frontend/` 里跑 `npx vue-tsc --noEmit`。
+- `go test ./internal/...` 跑 Go 侧的测试；`GOOS=darwin go vet -tags purego . ./internal/...` 顺手确认 Mac 目标也还能编译（Wails 在 Mac 上要求开 CGO 或带 `purego` 标签，所以这里要带上标签）。
+- `SAVEHUB_DATA_DIR=<目录>` 把应用的存储指到别处。开发和验证时一定要设它，免得碰用户真实的数据。
+- `SAVEHUB_REAL_SCAN=1 go test ./internal/scan -run RealMachine -v`：在本机实扫一遍并打印结果，用来调整嗅探规则时看效果。结果取决于这台机器装了什么，所以这个测试不做断言。
 - 改了 `build/config.yml` 的 `info` 后，跑 `wails3 task common:update:build-assets`。
 
 ## 约定
@@ -62,5 +68,12 @@
 
 ## 当前进度
 
-- 2026-12-24：项目骨架由 `wails3 init` 生成，构建通过，`bin/save-hub.exe` 和 `wails3 dev` 都已验证能起来。`main.go` 和 `frontend/src/` 还是模板自带的演示代码，没有任何业务功能。
-- 下一步：从「嗅探本机存档目录」开始做第一版。
+- 2026-12-24：项目骨架由 `wails3 init` 生成，构建通过，`bin/save-hub.exe` 和 `wails3 dev` 都已验证能起来。
+- 2026-12-25：第一版（单机版）做完。
+  - 能做的事：启动时嗅探本机存档目录并列出游戏；每款游戏有插槽，手动备份到插槽；从插槽或留底恢复到本地；手动添加、移除游戏；插槽和留底的管理；搜索。
+  - 两条硬规则都落实了，并且有测试盯着：恢复前必先留底，留不了就中止、本地不动；检测到游戏在运行就拦下恢复，换入失败会回滚。
+  - Go 侧在 `internal/`，按职责分包：`archive`（目录打包、解包、校验）、`store`（索引和快照存储）、`scan`（嗅探：规则、噪音名单、预设、Steam 清单、各平台目录）、`gameproc`（运行检测）、`service`（给前端的操作，绑定的入口）。前端入口是 `frontend/src/App.vue`，经 `frontend/src/api.ts` 调用绑定。
+  - 应用存储默认在 `%LOCALAPPDATA%\SaveHub`：一个 `library.json` 加 `snapshots\` 下成对的 `<id>.zip` 和 `<id>.json`。
+  - 验证情况：五个包都有单元测试；用隔离数据目录和一个假游戏做过端到端验证，没有碰过真实存档。
+  - 还没做的：Mac 只是保证能编译，没有实际支持；应用图标还是 Wails 模板自带的；深色主题的样式写了，但没实际看过效果；每次刷新都全量统计每个存档目录的大小，特别大的目录会慢。
+- 下一步：用户试用第一版，按反馈调整嗅探规则和预设（`internal/scan/` 里的 `noise.go`、`preset.go`）。登录与云备份在这之后。
