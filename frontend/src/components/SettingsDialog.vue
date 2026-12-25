@@ -1,22 +1,24 @@
 <script setup lang="ts">
 // 设置窗口：左边选页，右边是内容。「账号」和「设置」两个入口打开的都是它，只是落在不同的页上。
 // 更改存放位置的整个过程都做在「存储」页里：选文件夹、检查、问清楚、换，不再叠一层弹窗。
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import icon from '../../../build/appicon.svg'
 import { MODE_MIGRATE, MODE_SWITCH, Service, errText, formatSize } from '../api'
 import type { DataDirCheck, SettingsView } from '../api'
+import { setTheme, THEME_OPTIONS, type ThemePref } from '../theme'
 
-export type SettingsPage = 'storage' | 'account' | 'about'
+export type SettingsPage = 'storage' | 'appearance' | 'account' | 'about'
 
 const pages: { id: SettingsPage; label: string }[] = [
   { id: 'storage', label: '存储' },
+  { id: 'appearance', label: '外观' },
   { id: 'account', label: '账号' },
   { id: 'about', label: '关于' },
 ]
 
 const props = defineProps<{ settings: SettingsView | null }>()
 const page = defineModel<SettingsPage>('page', { required: true })
-const emit = defineEmits<{ close: []; changed: []; error: [message: string] }>()
+const emit = defineEmits<{ close: []; changed: []; saved: []; error: [message: string] }>()
 
 const dialog = ref<HTMLElement | null>(null)
 
@@ -94,6 +96,28 @@ async function confirmChange() {
 function openDir() {
   const dir = props.settings?.dataDir
   if (dir) Service.OpenPath(dir).catch((err: unknown) => emit('error', errText(err)))
+}
+
+// ---- 外观页 ----
+// 单选框跟着设置走；设置还没取回来时不显示选中项，免得闪一个错的。
+const themePref = ref<ThemePref | ''>('')
+watch(
+  () => props.settings?.theme,
+  (theme) => {
+    if (theme === 'system' || theme === 'light' || theme === 'dark') themePref.value = theme
+  },
+  { immediate: true },
+)
+
+async function onThemePick(value: ThemePref) {
+  if (value === themePref.value) return
+  themePref.value = value
+  try {
+    await setTheme(value)
+    emit('saved')
+  } catch (err) {
+    emit('error', errText(err))
+  }
 }
 
 // ---- 关于页 ----
@@ -219,6 +243,25 @@ const siteHost = computed(() => {
                         <button :disabled="working" @click="resetChoice">取消</button>
                       </div>
                     </template>
+                  </div>
+                </div>
+              </div>
+            </template>
+
+            <template v-else-if="page === 'appearance'">
+              <div class="setting-group">
+                <div class="setting-label">主题</div>
+                <div class="setting-value">
+                  <div class="choice-options">
+                    <label v-for="option in THEME_OPTIONS" :key="option.value">
+                      <input
+                        type="radio"
+                        :value="option.value"
+                        :checked="themePref === option.value"
+                        @change="onThemePick(option.value)"
+                      />
+                      <span>{{ option.label }}</span>
+                    </label>
                   </div>
                 </div>
               </div>

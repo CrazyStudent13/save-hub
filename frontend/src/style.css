@@ -1,6 +1,7 @@
-/* 全局样式。变量分浅色、深色两套，跟随系统。圆角一律 4px，不做胶囊形。 */
+/* 全局样式。变量分浅色、深色两套：界面把实际主题写在根元素的 data-theme 上，
+   跟随系统时由脚本监听系统的切换。圆角一律 4px，不做胶囊形。 */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #f4f4f4;
   --panel: #ffffff;
   --panel-hover: #f1f4f9;
@@ -23,24 +24,23 @@
   line-height: 1.5;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1f1f1f;
-    --panel: #2a2a2a;
-    --panel-hover: #32383f;
-    --border: #414141;
-    --text: #ededed;
-    --muted: #9c9c9c;
-    --accent: #5b8def;
-    --on-accent: #0c1424;
-    --danger: #f08a80;
-    --on-danger: #3a0a06;
-    --warn-bg: #3a311a;
-    --warn-border: #7d6722;
-    --warn-text: #f1d78a;
-    --selected: #33415a;
-    --shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
-  }
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #1f1f1f;
+  --panel: #2a2a2a;
+  --panel-hover: #32383f;
+  --border: #414141;
+  --text: #ededed;
+  --muted: #9c9c9c;
+  --accent: #5b8def;
+  --on-accent: #0c1424;
+  --danger: #f08a80;
+  --on-danger: #3a0a06;
+  --warn-bg: #3a311a;
+  --warn-border: #7d6722;
+  --warn-text: #f1d78a;
+  --selected: #33415a;
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
 }
 
 * {

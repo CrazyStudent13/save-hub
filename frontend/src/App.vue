@@ -4,6 +4,7 @@ import GameDetail from './components/GameDetail.vue'
 import GameList from './components/GameList.vue'
 import ModalDialog from './components/ModalDialog.vue'
 import SettingsDialog, { type SettingsPage } from './components/SettingsDialog.vue'
+import { initTheme } from './theme'
 import { Service, errText, formatSize, normalizeGame } from './api'
 import type { Game, SettingsView, Slot, SnapshotView, StorageInfo } from './api'
 
@@ -128,7 +129,10 @@ function slotName(game: Game, slotId: string): string {
   return game.slots.find((slot) => slot.id === slotId)?.name ?? '插槽'
 }
 
-onMounted(start)
+onMounted(() => {
+  initTheme()
+  start()
+})
 
 // ---- 工具栏 ----
 async function onRefresh() {
@@ -156,6 +160,11 @@ async function loadSettings() {
 function openSettings(page: SettingsPage) {
   settingsPage.value = page
   settingsOpen.value = true
+  loadSettings().catch((err) => notify(errText(err), 'error'))
+}
+
+// 外观之类的改动只要把设置本身刷新一遍就行，不用动游戏列表。
+function refreshSettings() {
   loadSettings().catch((err) => notify(errText(err), 'error'))
 }
 
@@ -370,6 +379,7 @@ async function onClearKept(game: Game) {
       :settings="settings"
       @close="settingsOpen = false"
       @changed="onStorageChanged"
+      @saved="refreshSettings"
       @error="(message) => notify(message, 'error')"
     />
   </div>
