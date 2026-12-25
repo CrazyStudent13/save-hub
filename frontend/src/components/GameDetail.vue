@@ -1,0 +1,169 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { formatSize, originLabel, snapshotIn } from '../api'
+import type { Game, Slot, SnapshotView } from '../api'
+
+const props = defineProps<{ game: Game; busy: boolean }>()
+
+const emit = defineEmits<{
+  backup: [slotId: string]
+  restore: [snapshot: SnapshotView]
+  deleteSnapshot: [snapshot: SnapshotView]
+  renameGame: []
+  setExe: []
+  removeGame: []
+  addSlot: []
+  renameSlot: [slot: Slot]
+  removeSlot: [slot: Slot]
+  clearKept: []
+  openPath: [path: string]
+}>()
+
+// 每个插槽和它里面放着的快照配成一对，模板里不用反复查找。
+const slotRows = computed(() =>
+  props.game.slots.map((slot) => ({ slot, snap: snapshotIn(props.game, slot.id) })),
+)
+// 留底：不在任何插槽里的快照。
+const kept = computed(() => props.game.snapshots.filter((s) => !s.slotId))
+
+// 备份不了的情形：目录不在，或者超过单份上限。
+const cannotBackup = computed(() => !props.game.present || props.game.tooLarge)
+
+const engineLabel: Record<string, string> = {
+  unity: 'Unity',
+  unreal: '虚幻引擎',
+  renpy: "Ren'Py",
+  godot: 'Godot',
+  'steam-emu': 'Steam 模拟器',
+}
+
+function summary(snap: SnapshotView): string {
+  return `${snap.fileCount} 个文件 · ${formatSize(snap.size)}`
+}
+</script>
+
+<template>
+  <article class="detail">
+    <header class="detail-head">
+      <div class="detail-title">
+        <h1>
+          {{ game.name }}
+          <span v-if="!game.trusted" class="badge" title="嗅探时没有找到明确的引擎特征，请确认这确实是存档目录">未确认</span>
+        </h1>
+        <div class="detail-path" :title="game.path">{{ game.path }}</div>
+        <div class="detail-meta">
+          <span v-if="game.kind">{{ engineLabel[game.kind] ?? game.kind }}</span>
+          <span v-if="game.steamAppId">Steam {{ game.steamAppId }}</span>
+          <span v-if="game.present">
+            本地 {{ game.localFiles }} 个文件 · {{ formatSize(game.localSize) }}
+            <template v-if="game.localTime"> · 改动于 {{ game.localTime }}</template>
+          </span>
+        </div>
+      </div>
+      <div class="detail-actions">
+        <button :disabled="!game.present" title="在文件管理器里打开存档目录" @click="emit('openPath', game.path)">
+          打开目录
+        </button>
+        <button :disabled="busy" @click="emit('renameGame')">重命名</button>
+        <button :disabled="busy" title="设置用来判断游戏是否在运行的进程名" @click="emit('setExe')">进程名</button>
+        <button class="danger" :disabled="busy" @click="emit('removeGame')">移除</button>
+      </div>
+    </header>
+
+    <div v-if="game.running.length" class="banner warn">
+      检测到游戏可能正在运行（{{ game.running.join('、') }}）。退出游戏之前不能恢复存档；
+      这时备份出来的存档可能不完整。
+    </div>
+    <div v-else-if="!game.present" class="banner warn">
+      存档目录不存在，游戏可能已经卸载或者换了位置。恢复存档时会把它重新写回这个位置。
+    </div>
+    <div v-else-if="game.tooLarge" class="banner warn">
+      存档目录超过了单份 200 MB 的上限，暂时不能备份。
+    </div>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>插槽</h2>
+        <button :disabled="busy" @click="emit('addSlot')">添加插槽</button>
+      </div>
+      <div class="rows">
+        <div v-for="{ slot, snap } in slotRows" :key="slot.id" class="row">
+          <div class="row-main">
+            <button class="link row-title" :disabled="busy" title="重命名插槽" @click="emit('renameSlot', slot)">
+              {{ slot.name }}
+            </button>
+            <template v-if="snap">
+              <div class="row-info">
+                {{ snap.time }} · {{ summary(snap) }}
+                <span v-if="snap.missing" class="badge danger">压缩包丢失</span>
+              </div>
+            </template>
+            <div v-else class="row-info muted">空插槽</div>
+          </div>
+          <div class="row-actions">
+            <button
+              class="primary"
+              :disabled="busy || cannotBackup"
+              :title="cannotBackup ? '存档目录不存在或者超过上限，不能备份' : '把本地存档备份到这个插槽'"
+              @click="emit('backup', slot.id)"
+            >
+              备份到此处
+            </button>
+            <template v-if="snap">
+              <button
+                :disabled="busy || snap.missing || game.running.length > 0"
+                :title="game.running.length ? '游戏正在运行，先退出游戏' : '用这份存档覆盖本地存档'"
+                @click="emit('restore', snap)"
+              >
+                恢复
+              </button>
+              <button :disabled="busy" @click="emit('deleteSnapshot', snap)">删除</button>
+            </template>
+            <button
+              v-else-if="game.slots.length > 1"
+              class="icon"
+              :disabled="busy"
+              title="移除这个空插槽"
+              @click="emit('removeSlot', slot)"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section v-if="kept.length" class="section">
+      <div class="section-head">
+        <h2>
+          留底
+          <span class="muted" title="被新备份顶替的、恢复前自动留下的存档放在这里，满了从最旧的开始淘汰">
+            {{ kept.length }} 份
+          </span>
+        </h2>
+        <button :disabled="busy" @click="emit('clearKept')">清空</button>
+      </div>
+      <div class="rows">
+        <div v-for="snap in kept" :key="snap.id" class="row">
+          <div class="row-main">
+            <div class="row-info">
+              <span class="origin">{{ originLabel[snap.origin] ?? snap.origin }}</span>
+              {{ snap.time }} · {{ summary(snap) }}
+              <span v-if="snap.missing" class="badge danger">压缩包丢失</span>
+            </div>
+          </div>
+          <div class="row-actions">
+            <button
+              :disabled="busy || snap.missing || game.running.length > 0"
+              :title="game.running.length ? '游戏正在运行，先退出游戏' : '用这份存档覆盖本地存档'"
+              @click="emit('restore', snap)"
+            >
+              恢复
+            </button>
+            <button :disabled="busy" @click="emit('deleteSnapshot', snap)">删除</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </article>
+</template>

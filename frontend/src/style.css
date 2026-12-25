@@ -1,0 +1,534 @@
+/* 全局样式。变量分浅色、深色两套，跟随系统。圆角一律 4px，不做胶囊形。 */
+:root {
+  color-scheme: light dark;
+  --bg: #f4f4f4;
+  --panel: #ffffff;
+  --panel-hover: #f1f4f9;
+  --border: #d8d8d8;
+  --text: #1f1f1f;
+  --muted: #717171;
+  --accent: #2b63c8;
+  --on-accent: #ffffff;
+  --danger: #b42318;
+  --on-danger: #ffffff;
+  --warn-bg: #fff7e3;
+  --warn-border: #e6c36a;
+  --warn-text: #6a4a00;
+  --selected: #e3ecfa;
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+  --radius: 4px;
+  font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB",
+    "Noto Sans CJK SC", system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1f1f1f;
+    --panel: #2a2a2a;
+    --panel-hover: #32383f;
+    --border: #414141;
+    --text: #ededed;
+    --muted: #9c9c9c;
+    --accent: #5b8def;
+    --on-accent: #0c1424;
+    --danger: #f08a80;
+    --on-danger: #3a0a06;
+    --warn-bg: #3a311a;
+    --warn-border: #7d6722;
+    --warn-text: #f1d78a;
+    --selected: #33415a;
+    --shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  /* 桌面工具的观感：普通文字不可选，路径和提示消息要能复制。 */
+  user-select: none;
+}
+
+.selectable,
+.detail-path,
+.modal-message,
+.page-message p {
+  user-select: text;
+}
+
+h1,
+h2,
+h3,
+p,
+ul {
+  margin: 0;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+/* ---- 控件 ---- */
+button {
+  font: inherit;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+button:hover:not(:disabled) {
+  background: var(--panel-hover);
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+button.danger {
+  color: var(--danger);
+}
+
+button.danger.solid {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--on-danger);
+  font-weight: 600;
+}
+
+/* link：看着是文字、点着是按钮，用在插槽名这种地方。 */
+button.link {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+button.link:hover:not(:disabled) {
+  background: none;
+  color: var(--accent);
+}
+
+button.icon {
+  width: 28px;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1;
+}
+
+input {
+  font: inherit;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+}
+
+input::placeholder {
+  color: var(--muted);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* ---- 布局 ---- */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+
+.toolbar-meta {
+  color: var(--muted);
+  margin-left: 4px;
+}
+
+.toolbar-spacer {
+  flex: 1;
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+}
+
+/* ---- 左侧列表 ---- */
+.sidebar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 260px;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+}
+
+.sidebar-search {
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sidebar-search input {
+  width: 100%;
+}
+
+.game-list {
+  flex: 1;
+  overflow: auto;
+  padding: 4px 0;
+}
+
+.game-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  cursor: default;
+}
+
+.game-item:hover {
+  background: var(--panel-hover);
+}
+
+.game-item.selected {
+  background: var(--selected);
+}
+
+.game-item.selected .game-name {
+  font-weight: 600;
+}
+
+.running-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn-border);
+}
+
+.game-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-count {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.game-list-empty {
+  padding: 12px 10px;
+  color: var(--muted);
+}
+
+.badge {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.badge.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* ---- 右侧详情 ---- */
+.detail {
+  max-width: 920px;
+  padding: 16px 20px 28px;
+}
+
+.detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.detail-title {
+  min-width: 0;
+}
+
+.detail-title h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.detail-path {
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.detail-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.banner {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  user-select: text;
+}
+
+.section {
+  margin-top: 16px;
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  margin-bottom: 6px;
+}
+
+.section-head h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rows {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 6px 8px 6px 12px;
+}
+
+.row + .row {
+  border-top: 1px solid var(--border);
+}
+
+.row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-title {
+  color: var(--text);
+}
+
+.row-info {
+  color: var(--muted);
+}
+
+.row-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.origin {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* ---- 整页提示 ---- */
+.page-message {
+  padding: 64px 24px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.page-message h2 {
+  margin-bottom: 6px;
+  color: var(--text);
+  font-size: 15px;
+}
+
+.page-message p {
+  max-width: 420px;
+  margin: 0 auto 12px;
+  white-space: pre-line;
+}
+
+/* ---- 提示条 ---- */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  max-width: min(720px, 80vw);
+  padding: 8px 14px;
+  transform: translateX(-50%);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  white-space: pre-line;
+  user-select: text;
+}
+
+.toast.error {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.toast-enter-active,
+.toast-leave-active {
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.toast-enter-from,
+.toast-leave-to {
+  opacity: 0;
+  transform: translate(-50%, 6px);
+}
+
+/* ---- 对话框 ---- */
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.modal {
+  width: 420px;
+  max-width: calc(100vw - 32px);
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.modal h3 {
+  margin-bottom: 8px;
+  font-size: 15px;
+}
+
+.modal-message {
+  margin-bottom: 12px;
+  color: var(--text);
+  white-space: pre-line;
+}
+
+.modal-field {
+  display: block;
+  margin-bottom: 12px;
+}
+
+.modal-field span {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--muted);
+}
+
+.modal-field input {
+  width: 100%;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

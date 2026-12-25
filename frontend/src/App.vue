@@ -1,3 +1,322 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import GameDetail from './components/GameDetail.vue'
+import GameList from './components/GameList.vue'
+import ModalDialog from './components/ModalDialog.vue'
+import { Service, errText, formatSize, normalizeGame } from './api'
+import type { Game, Slot, SnapshotView, StorageInfo } from './api'
+
+const games = ref<Game[]>([])
+const selectedId = ref<string | null>(null)
+const query = ref('')
+const busy = ref(false)
+const loadError = ref('')
+const storage = ref<StorageInfo | null>(null)
+
+const selected = computed(() => games.value.find((g) => g.id === selectedId.value) ?? null)
+
+// 搜索框过滤后的列表，左侧显示的就是它。
+const shownGames = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  if (!q) return games.value
+  return games.value.filter(
+    (g) => g.name.toLowerCase().includes(q) || g.path.toLowerCase().includes(q),
+  )
+})
+
+// ---- 提示条 ----
+const toast = reactive({
+  text: '',
+  kind: 'info' as 'info' | 'error',
+  timer: undefined as ReturnType<typeof setTimeout> | undefined,
+})
+
+function notify(text: string, kind: 'info' | 'error' = 'info') {
+  clearTimeout(toast.timer)
+  toast.text = text
+  toast.kind = kind
+  // 出错的原因要用户读懂，多留一会儿。
+  toast.timer = setTimeout(() => (toast.text = ''), kind === 'error' ? 8000 : 4000)
+}
+
+// ---- 对话框 ----
+type AskOptions = {
+  title: string
+  message?: string
+  confirmText?: string
+  danger?: boolean
+  inputLabel?: string
+  value?: string
+  placeholder?: string
+}
+
+const dialog = reactive({
+  open: false,
+  title: '',
+  message: '',
+  confirmText: '确定',
+  danger: false,
+  inputLabel: '',
+  placeholder: '',
+  value: '',
+})
+let answerDialog: ((value: string | null) => void) | null = null
+
+// ask 弹出对话框等用户回应：点「确定」得到输入的值（确认框是空串），取消得到 null。
+function ask(options: AskOptions): Promise<string | null> {
+  Object.assign(
+    dialog,
+    { message: '', confirmText: '确定', danger: false, inputLabel: '', placeholder: '', value: '' },
+    options,
+    { open: true },
+  )
+  return new Promise((resolve) => {
+    answerDialog = resolve
+  })
+}
+
+function closeDialog(value: string | null) {
+  dialog.open = false
+  answerDialog?.(value)
+  answerDialog = null
+}
+
+// ---- 数据 ----
+async function load() {
+  const list = await Service.ListGames()
+  games.value = (list ?? []).map(normalizeGame)
+  // 选中的游戏不在可见列表里了（被移除了，或者被搜索条件筛掉了），就改选可见的第一个。
+  if (!shownGames.value.some((g) => g.id === selectedId.value)) {
+    selectedId.value = shownGames.value[0]?.id ?? null
+  }
+  storage.value = await Service.Storage()
+}
+
+async function start() {
+  busy.value = true
+  try {
+    await load()
+    loadError.value = ''
+  } catch (err) {
+    loadError.value = errText(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+// run 包住每一个要动数据的操作：进行中禁用按钮，做完刷新列表；失败时把 Go 那边写的原因告诉用户。
+// action 返回一句话就弹出来提示用户。只认字符串：绑定函数返回的是 Promise 对象，不能当成文字弹出来。
+async function run(action: () => Promise<unknown>) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    const message = await action()
+    await load()
+    if (typeof message === 'string' && message) notify(message)
+  } catch (err) {
+    notify(errText(err), 'error')
+  } finally {
+    busy.value = false
+  }
+}
+
+function slotName(game: Game, slotId: string): string {
+  return game.slots.find((slot) => slot.id === slotId)?.name ?? '插槽'
+}
+
+onMounted(start)
+
+// ---- 工具栏 ----
+async function onRefresh() {
+  await run(async () => {
+    const result = await Service.Refresh()
+    return result.added ? `重新嗅探完毕，新发现 ${result.added} 款游戏` : '重新嗅探完毕，没有新发现'
+  })
+}
+
+async function onAddGame() {
+  await run(async () => {
+    const path = await Service.PickFolder()
+    if (!path) return
+    const game = normalizeGame(await Service.AddGame(path))
+    selectedId.value = game.id
+    return `已添加「${game.name}」`
+  })
+}
+
+// ---- 游戏级操作 ----
+async function onRenameGame(game: Game) {
+  const name = await ask({ title: '重命名游戏', inputLabel: '名称', value: game.name })
+  if (name === null || name === game.name) return
+  await run(() => Service.RenameGame(game.id, name))
+}
+
+async function onSetExe(game: Game) {
+  const value = await ask({
+    title: '设置游戏进程名',
+    message:
+      'SaveHub 靠进程名判断游戏是不是在运行。填游戏主程序的名字，多个用逗号分开，没写 .exe 的会自动补上。\n留空则不再按进程名判断。',
+    inputLabel: '进程名',
+    value: game.exeNames.join(', '),
+    placeholder: '例如 hollow_knight.exe',
+  })
+  if (value === null || value === game.exeNames.join(', ')) return
+  await run(() => Service.SetExeNames(game.id, value))
+}
+
+async function onRemoveGame(game: Game) {
+  const count = game.snapshots.length
+  const answer = await ask({
+    title: '移除游戏',
+    message: count
+      ? `「${game.name}」还有 ${count} 份存档。移除游戏会把这些存档一并删掉，删掉就找不回来了。`
+      : `不再在列表里显示「${game.name}」？之后仍可以用「添加游戏」手动加回来。`,
+    confirmText: count ? '移除并删除存档' : '移除',
+    danger: true,
+  })
+  if (answer === null) return
+  await run(async () => {
+    await Service.RemoveGame(game.id, count > 0)
+  })
+}
+
+// ---- 插槽 ----
+async function onBackup(game: Game, slotId: string) {
+  await run(async () => {
+    const result = await Service.Backup(game.id, slotId)
+    if (result.status === 'unchanged') return '本地存档和插槽里的一样，没有重复备份'
+    if (result.running?.length) {
+      return `已备份到「${slotName(game, slotId)}」。注意游戏可能正在运行，这份存档可能不完整`
+    }
+    return `已备份到「${slotName(game, slotId)}」`
+  })
+}
+
+async function onAddSlot(game: Game) {
+  await run(() => Service.AddSlot(game.id))
+}
+
+async function onRenameSlot(game: Game, slot: Slot) {
+  const name = await ask({ title: '重命名插槽', inputLabel: '插槽名', value: slot.name })
+  if (name === null || name === slot.name) return
+  await run(() => Service.RenameSlot(game.id, slot.id, name))
+}
+
+async function onRemoveSlot(game: Game, slot: Slot) {
+  await run(() => Service.RemoveSlot(game.id, slot.id))
+}
+
+// ---- 快照 ----
+async function onRestore(game: Game, snap: SnapshotView) {
+  const where = snap.slotId ? `插槽「${slotName(game, snap.slotId)}」里的存档` : '这份留底'
+  const answer = await ask({
+    title: '恢复存档',
+    message: `用${where}（${snap.time}）覆盖本地存档？\n本地当前的存档会先自动留一份底，不会丢。`,
+    confirmText: '恢复',
+    danger: true,
+  })
+  if (answer === null) return
+  await run(async () => {
+    const result = await Service.Restore(game.id, snap.id)
+    return (result.warning || '已恢复') + (result.keptId ? '，原来的存档已自动留底' : '')
+  })
+}
+
+async function onDeleteSnapshot(game: Game, snap: SnapshotView) {
+  const where = snap.slotId ? `插槽「${slotName(game, snap.slotId)}」里的存档` : '这份留底'
+  const answer = await ask({
+    title: '删除存档',
+    message: `删除${where}（${snap.time}）？删除后无法恢复。`,
+    confirmText: '删除',
+    danger: true,
+  })
+  if (answer === null) return
+  await run(() => Service.DeleteSnapshot(game.id, snap.id))
+}
+
+async function onClearKept(game: Game) {
+  const count = game.snapshots.filter((s) => !s.slotId).length
+  const answer = await ask({
+    title: '清空留底',
+    message: `删除「${game.name}」的全部 ${count} 份留底？插槽里的存档不受影响。删除后无法恢复。`,
+    confirmText: '清空',
+    danger: true,
+  })
+  if (answer === null) return
+  await run(() => Service.ClearKept(game.id))
+}
+</script>
+
 <template>
-  <main></main>
+  <div class="app">
+    <header class="toolbar">
+      <span class="brand">SaveHub</span>
+      <span v-if="storage?.count" class="toolbar-meta" :title="`存储目录：${storage.root}`">
+        {{ storage.count }} 份存档 · {{ formatSize(storage.used) }}
+      </span>
+      <span class="toolbar-spacer" />
+      <button :disabled="busy" title="重新在本机找一遍存档目录" @click="onRefresh">重新嗅探</button>
+      <button :disabled="busy" @click="onAddGame">添加游戏</button>
+    </header>
+
+    <main class="body">
+      <GameList
+        v-model:query="query"
+        :games="shownGames"
+        :total="games.length"
+        :selected-id="selectedId"
+        @select="selectedId = $event"
+      />
+
+      <section class="content">
+        <div v-if="loadError" class="page-message">
+          <h2>存档库打不开</h2>
+          <p>{{ loadError }}</p>
+          <button @click="start">重试</button>
+        </div>
+
+        <GameDetail
+          v-else-if="selected"
+          :game="selected"
+          :busy="busy"
+          @backup="(slotId) => selected && onBackup(selected, slotId)"
+          @restore="(snap) => selected && onRestore(selected, snap)"
+          @delete-snapshot="(snap) => selected && onDeleteSnapshot(selected, snap)"
+          @rename-game="selected && onRenameGame(selected)"
+          @set-exe="selected && onSetExe(selected)"
+          @remove-game="selected && onRemoveGame(selected)"
+          @add-slot="selected && onAddSlot(selected)"
+          @rename-slot="(slot) => selected && onRenameSlot(selected, slot)"
+          @remove-slot="(slot) => selected && onRemoveSlot(selected, slot)"
+          @clear-kept="selected && onClearKept(selected)"
+          @open-path="(path) => run(() => Service.OpenPath(path))"
+        />
+
+        <div v-else class="page-message">
+          <h2>{{ busy ? '正在整理…' : games.length ? '没有匹配的游戏' : '还没有游戏' }}</h2>
+          <p v-if="!busy && !games.length">
+            没有在本机找到存档目录。可以点右上角的「重新嗅探」再找一遍，
+            或者用「添加游戏」手动指定存档所在的文件夹。
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <Transition name="toast">
+      <div v-if="toast.text" class="toast" :class="toast.kind" role="status">{{ toast.text }}</div>
+    </Transition>
+
+    <ModalDialog
+      v-if="dialog.open"
+      v-model="dialog.value"
+      :title="dialog.title"
+      :message="dialog.message"
+      :confirm-text="dialog.confirmText"
+      :danger="dialog.danger"
+      :input-label="dialog.inputLabel"
+      :placeholder="dialog.placeholder"
+      @confirm="closeDialog(dialog.value)"
+      @cancel="closeDialog(null)"
+    />
+  </div>
 </template>

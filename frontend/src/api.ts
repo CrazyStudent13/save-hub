@@ -1,0 +1,61 @@
+// 前端和 Go 侧打交道的唯一入口，外加几个把绑定类型收拾顺手的小工具。
+import { Service } from '../bindings/github.com/CrazyStudent13/save-hub/internal/service'
+import type {
+  BackupResult,
+  GameView,
+  RestoreResult,
+  SnapshotView,
+  StorageInfo,
+} from '../bindings/github.com/CrazyStudent13/save-hub/internal/service'
+import type { Slot } from '../bindings/github.com/CrazyStudent13/save-hub/internal/store/models'
+
+export {
+  Service,
+  type BackupResult,
+  type RestoreResult,
+  type Slot,
+  type SnapshotView,
+  type StorageInfo,
+}
+
+// Go 那边的切片在绑定里都带着 null（Go 的 nil 切片会序列化成 null）。
+// 界面上到处写 `?.` 太啰嗦，取到数据时统一换成空数组，用这组不带 null 的类型。
+export type Game = Omit<GameView, 'exeNames' | 'slots' | 'snapshots' | 'running'> & {
+  exeNames: string[]
+  slots: Slot[]
+  snapshots: SnapshotView[]
+  running: string[]
+}
+
+export function normalizeGame(g: GameView): Game {
+  return {
+    ...g,
+    exeNames: g.exeNames ?? [],
+    slots: g.slots ?? [],
+    snapshots: g.snapshots ?? [],
+    running: g.running ?? [],
+  }
+}
+
+// Go 返回的错误到这里是 Error，消息就是 Go 那边写的那句中文。
+export function errText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+export function formatSize(bytes: number): string {
+  if (bytes >= 1 << 30) return (bytes / (1 << 30)).toFixed(2) + ' GB'
+  if (bytes >= 1 << 20) return (bytes / (1 << 20)).toFixed(2) + ' MB'
+  if (bytes >= 1 << 10) return (bytes / (1 << 10)).toFixed(1) + ' KB'
+  return bytes + ' B'
+}
+
+// 快照来源对应的说明文字。值和 Go 侧的 Origin 常量一致。
+export const originLabel: Record<string, string> = {
+  backup: '手动备份',
+  'pre-restore': '恢复前自动留底',
+  replaced: '被新备份顶替',
+}
+
+export function snapshotIn(game: Game, slotId: string): SnapshotView | undefined {
+  return game.snapshots.find((s) => s.slotId === slotId)
+}
