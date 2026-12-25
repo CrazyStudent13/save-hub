@@ -153,7 +153,8 @@ button.icon {
   line-height: 1;
 }
 
-input {
+input,
+select {
   font: inherit;
   height: 28px;
   padding: 0 8px;
@@ -165,6 +166,10 @@ input {
 
 input::placeholder {
   color: var(--muted);
+}
+
+select {
+  padding: 0 4px;
 }
 
 .muted {
@@ -243,6 +248,26 @@ input::placeholder {
   width: 100%;
 }
 
+/* 分类筛选：下拉框加管理入口。 */
+.sidebar-filter {
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sidebar-filter select {
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebar-filter button {
+  flex: none;
+  font-size: 12px;
+  padding: 0 8px;
+  color: var(--muted);
+}
+
 .game-list {
   flex: 1;
   overflow: auto;
@@ -311,6 +336,21 @@ input::placeholder {
 .badge.danger {
   border-color: var(--danger);
   color: var(--danger);
+}
+
+/* 行上的分类小标签。 */
+.chip {
+  flex: none;
+  max-width: 72px;
+  overflow: hidden;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ---- 右侧详情 ---- */
@@ -713,6 +753,111 @@ input::placeholder {
   padding: 0;
   border: 0;
   accent-color: var(--accent);
+}
+
+/* ---- 弹出的小面板：右键菜单、勾选分类 ---- */
+.pop-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 110; /* 比对话框还高，右键菜单要从设置窗口上弹出来 */
+}
+
+.pop {
+  position: fixed;
+  min-width: 150px;
+  max-height: 60vh;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  overflow: auto;
+}
+
+.pop:focus {
+  outline: none;
+}
+
+.pop-hint {
+  max-width: 200px;
+  padding: 6px 8px;
+  color: var(--muted);
+}
+
+.pop-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: var(--radius);
+  white-space: nowrap;
+}
+
+.pop-row:hover {
+  background: var(--panel-hover);
+}
+
+.pop-row input {
+  flex: none;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  accent-color: var(--accent);
+}
+
+.pop-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pop-count {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.menu-item {
+  display: block;
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  text-align: left;
+}
+
+.menu-item:hover:not(:disabled) {
+  background: var(--panel-hover);
+}
+
+.menu-item.danger {
+  color: var(--danger);
+}
+
+/* 管理分类的窗口比普通对话框高一些。 */
+.modal.categories {
+  width: 440px;
+  max-height: calc(100vh - 64px);
+}
+
+.cat-row input {
+  width: 100%;
+}
+
+.cat-new {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.cat-new input {
+  flex: 1;
+  min-width: 0;
 }
 
 /* 关于页 */

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { formatSize, originLabel, snapshotIn } from '../api'
-import type { Game, Slot, SnapshotView } from '../api'
+import type { CategoryView, Game, Slot, SnapshotView } from '../api'
+import CategoryMenu from './CategoryMenu.vue'
 
-const props = defineProps<{ game: Game; busy: boolean }>()
+const props = defineProps<{ game: Game; busy: boolean; categories: CategoryView[] }>()
 
 const emit = defineEmits<{
   backup: [slotId: string]
@@ -17,7 +18,15 @@ const emit = defineEmits<{
   removeSlot: [slot: Slot]
   clearKept: []
   openPath: [path: string]
+  changeCategories: [names: string[]]
 }>()
+
+// 「分类」按钮弹出的勾选面板，位置在按钮下面。
+const catMenu = ref<{ x: number; y: number } | null>(null)
+function openCatMenu(e: MouseEvent) {
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  catMenu.value = { x: rect.left, y: rect.bottom + 4 }
+}
 
 // 每个插槽和它里面放着的快照配成一对，模板里不用反复查找。
 const slotRows = computed(() =>
@@ -65,10 +74,21 @@ function summary(snap: SnapshotView): string {
           打开目录
         </button>
         <button :disabled="busy" @click="emit('renameGame')">重命名</button>
+        <button :disabled="busy" title="给这款游戏挂上分类标签" @click="openCatMenu">分类</button>
         <button :disabled="busy" title="设置用来判断游戏是否在运行的进程名" @click="emit('setExe')">进程名</button>
         <button class="danger" :disabled="busy" @click="emit('removeGame')">移除</button>
       </div>
     </header>
+
+    <CategoryMenu
+      v-if="catMenu"
+      :x="catMenu.x"
+      :y="catMenu.y"
+      :options="categories"
+      :selected="game.categories"
+      @close="catMenu = null"
+      @change="(names) => emit('changeCategories', names)"
+    />
 
     <div v-if="game.running.length" class="banner warn">
       检测到游戏可能正在运行（{{ game.running.join('、') }}）。退出游戏之前不能恢复存档；

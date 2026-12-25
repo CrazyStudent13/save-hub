@@ -4,9 +4,12 @@ import GameDetail from './components/GameDetail.vue'
 import GameList from './components/GameList.vue'
 import ModalDialog from './components/ModalDialog.vue'
 import SettingsDialog, { type SettingsPage } from './components/SettingsDialog.vue'
+import CategoryManager from './components/CategoryManager.vue'
+import CategoryMenu from './components/CategoryMenu.vue'
+import ContextMenu, { type MenuItem } from './components/ContextMenu.vue'
 import { initTheme } from './theme'
 import { Service, errText, formatSize, normalizeGame } from './api'
-import type { Game, SettingsView, Slot, SnapshotView, StorageInfo } from './api'
+import type { CategoryView, Game, SettingsView, Slot, SnapshotView, StorageInfo } from './api'
 
 const games = ref<Game[]>([])
 const selectedId = ref<string | null>(null)
@@ -18,16 +21,39 @@ const settingsOpen = ref(false)
 const settingsPage = ref<SettingsPage>('storage')
 const settings = ref<SettingsView | null>(null)
 
-const selected = computed(() => games.value.find((g) => g.id === selectedId.value) ?? null)
+// ---- 分类 ----
+const categories = ref<CategoryView[]>([])
+// null 是全部分类，空串是未分类，其他是分类名。
+const catFilter = ref<string | null>(null)
+const catMgrOpen = ref(false)
+// 列表行上右键弹出的菜单和它里面的「设置分类」面板。
+const rowMenu = ref<{ x: number; y: number; game: Game } | null>(null)
+const rowCatMenu = ref<{ x: number; y: number; game: Game } | null>(null)
 
-// 搜索框过滤后的列表，左侧显示的就是它。
+const selected = computed(() => games.value.find((g) => g.id === selectedId.value) ?? null)
+// 没挂任何分类的游戏数，按全库算。
+const uncategorizedCount = computed(() => games.value.filter((g) => !g.categories.length).length)
+
+// 搜索框和分类筛选一起作用后的列表，左侧显示的就是它。
 const shownGames = computed(() => {
+  const byCat = games.value.filter((g) => {
+    if (catFilter.value === null) return true
+    if (catFilter.value === '') return g.categories.length === 0
+    return g.categories.includes(catFilter.value)
+  })
   const q = query.value.trim().toLowerCase()
-  if (!q) return games.value
-  return games.value.filter(
-    (g) => g.name.toLowerCase().includes(q) || g.path.toLowerCase().includes(q),
+  if (!q) return byCat
+  return byCat.filter(
+    (g) =>
+      g.name.toLowerCase().includes(q) ||
+      g.path.toLowerCase().includes(q) ||
+      g.categories.some((c) => c.toLowerCase().includes(q)),
   )
 })
+
+async function reloadCategories() {
+  categories.value = (await Service.ListCategories()) ?? []
+}
 
 // ---- 提示条 ----
 const toast = reactive({
@@ -100,7 +126,7 @@ async function load() {
 async function start() {
   busy.value = true
   try {
-    await load()
+    await Promise.all([load(), reloadCategories()])
     loadError.value = ''
   } catch (err) {
     loadError.value = errText(err)
@@ -220,6 +246,90 @@ async function onRemoveGame(game: Game) {
   })
 }
 
+// ---- 分类 ----
+// 把 names 按分类总名单的顺序排好（Go 侧存的时候也是这么排的）。
+function orderNames(names: string[]): string[] {
+  return names
+    .slice()
+    .sort((a, b) => categories.value.findIndex((c) => c.name === a) - categories.value.findIndex((c) => c.name === b))
+}
+
+// 给一款游戏设分类。只改这一款，不做整列表的刷新——分类的事不必把每个存档目录重新统计一遍；
+// 但分类的计数（下拉框和面板里带的）要跟着刷新一遍，这个只是读一遍索引，不扫目录。
+async function onSetCategories(game: Game, names: string[]) {
+  try {
+    await Service.SetGameCategories(game.id, names)
+    game.categories = orderNames(names)
+    await reloadCategories()
+  } catch (err) {
+    notify(errText(err), 'error')
+  }
+}
+
+// 分类名单变了之后，把每款游戏挂的名字跟着改一遍。patch 返回 null 表示把这个标签摘掉。
+function patchCategories(patch: (names: string[]) => string[]) {
+  for (const g of games.value) {
+    g.categories = patch(g.categories)
+  }
+}
+
+async function categoryOp(action: () => Promise<unknown>, patch?: () => void) {
+  try {
+    await action()
+    patch?.()
+    await reloadCategories()
+  } catch (err) {
+    notify(errText(err), 'error')
+  }
+}
+
+function onCreateCategory(name: string) {
+  categoryOp(() => Service.CreateCategory(name))
+}
+
+function onRenameCategory(oldName: string, name: string) {
+  categoryOp(
+    () => Service.RenameCategory(oldName, name),
+    () => {
+      patchCategories((names) => names.map((n) => (n === oldName ? name : n)))
+      if (catFilter.value === oldName) catFilter.value = name
+    },
+  )
+}
+
+function onDeleteCategory(name: string) {
+  categoryOp(
+    () => Service.DeleteCategory(name),
+    () => {
+      patchCategories((names) => names.filter((n) => n !== name))
+      if (catFilter.value === name) catFilter.value = null
+    },
+  )
+}
+
+function onMoveCategory(name: string, up: boolean) {
+  categoryOp(() => Service.MoveCategory(name, up))
+}
+
+// 列表行上右键弹出的菜单里都有什么。
+function rowMenuItems(game: Game): MenuItem[] {
+  return [
+    {
+      label: '设置分类…',
+      action: () => {
+        if (rowMenu.value) rowCatMenu.value = { x: rowMenu.value.x, y: rowMenu.value.y, game }
+      },
+    },
+    { label: '重命名…', action: () => onRenameGame(game) },
+    {
+      label: '打开目录',
+      disabled: !game.present,
+      action: () => run(() => Service.OpenPath(game.path)),
+    },
+    { label: '移除…', danger: true, action: () => onRemoveGame(game) },
+  ]
+}
+
 // ---- 插槽 ----
 async function onBackup(game: Game, slotId: string) {
   await run(async () => {
@@ -316,10 +426,15 @@ async function onClearKept(game: Game) {
     <main class="body">
       <GameList
         v-model:query="query"
+        v-model:filter="catFilter"
         :games="shownGames"
         :total="games.length"
+        :categories="categories"
+        :uncategorized="uncategorizedCount"
         :selected-id="selectedId"
         @select="selectedId = $event"
+        @manage-categories="catMgrOpen = true"
+        @menu="(game, x, y) => (rowMenu = { x, y, game })"
       />
 
       <section class="content">
@@ -333,12 +448,14 @@ async function onClearKept(game: Game) {
           v-else-if="selected"
           :game="selected"
           :busy="busy"
+          :categories="categories"
           @backup="(slotId) => selected && onBackup(selected, slotId)"
           @restore="(snap) => selected && onRestore(selected, snap)"
           @delete-snapshot="(snap) => selected && onDeleteSnapshot(selected, snap)"
           @rename-game="selected && onRenameGame(selected)"
           @set-exe="selected && onSetExe(selected)"
           @remove-game="selected && onRemoveGame(selected)"
+          @change-categories="(names) => selected && onSetCategories(selected, names)"
           @add-slot="selected && onAddSlot(selected)"
           @rename-slot="(slot) => selected && onRenameSlot(selected, slot)"
           @remove-slot="(slot) => selected && onRemoveSlot(selected, slot)"
@@ -381,6 +498,28 @@ async function onClearKept(game: Game) {
       @changed="onStorageChanged"
       @saved="refreshSettings"
       @error="(message) => notify(message, 'error')"
+    />
+
+    <ContextMenu v-if="rowMenu" :x="rowMenu.x" :y="rowMenu.y" :items="rowMenuItems(rowMenu.game)" @close="rowMenu = null" />
+
+    <CategoryMenu
+      v-if="rowCatMenu"
+      :x="rowCatMenu.x"
+      :y="rowCatMenu.y"
+      :options="categories"
+      :selected="rowCatMenu.game.categories"
+      @close="rowCatMenu = null"
+      @change="(names) => rowCatMenu && onSetCategories(rowCatMenu.game, names)"
+    />
+
+    <CategoryManager
+      v-if="catMgrOpen"
+      :categories="categories"
+      @close="catMgrOpen = false"
+      @create="onCreateCategory"
+      @rename="onRenameCategory"
+      @delete="onDeleteCategory"
+      @move="onMoveCategory"
     />
   </div>
 </template>

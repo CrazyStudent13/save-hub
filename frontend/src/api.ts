@@ -2,6 +2,7 @@
 import { Service } from '../bindings/github.com/CrazyStudent13/save-hub/internal/service'
 import type {
   BackupResult,
+  CategoryView,
   ChangeResult,
   DataDirCheck,
   GameView,
@@ -15,6 +16,7 @@ import type { Slot } from '../bindings/github.com/CrazyStudent13/save-hub/intern
 export {
   Service,
   type BackupResult,
+  type CategoryView,
   type ChangeResult,
   type DataDirCheck,
   type RestoreResult,
@@ -30,11 +32,12 @@ export const MODE_MIGRATE = 'migrate'
 
 // Go 那边的切片在绑定里都带着 null（Go 的 nil 切片会序列化成 null）。
 // 界面上到处写 `?.` 太啰嗦，取到数据时统一换成空数组，用这组不带 null 的类型。
-export type Game = Omit<GameView, 'exeNames' | 'slots' | 'snapshots' | 'running'> & {
+export type Game = Omit<GameView, 'exeNames' | 'slots' | 'snapshots' | 'running' | 'categories'> & {
   exeNames: string[]
   slots: Slot[]
   snapshots: SnapshotView[]
   running: string[]
+  categories: string[]
 }
 
 export function normalizeGame(g: GameView): Game {
@@ -44,6 +47,7 @@ export function normalizeGame(g: GameView): Game {
     slots: g.slots ?? [],
     snapshots: g.snapshots ?? [],
     running: g.running ?? [],
+    categories: g.categories ?? [],
   }
 }
 
