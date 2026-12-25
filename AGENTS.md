@@ -55,7 +55,7 @@
 - 改了 `internal/service` 里给前端用的方法或模型后，`wails3 build` 会自动重新生成绑定；只想生成绑定就跑 `wails3 generate bindings -clean=true -ts -i`。只给 Go 侧用、不该让前端调的方法，在注释里加一行 `//wails:ignore`（斜杠后不能有空格）。
 - 前端单独做类型检查：在 `frontend/` 里跑 `npx vue-tsc --noEmit`。
 - `go test ./internal/...` 跑 Go 侧的测试；`GOOS=darwin go vet -tags purego . ./internal/...` 顺手确认 Mac 目标也还能编译（Wails 在 Mac 上要求开 CGO 或带 `purego` 标签，所以这里要带上标签）。
-- `SAVEHUB_DATA_DIR=<目录>` 把应用的存储指到别处。开发和验证时一定要设它，免得碰用户真实的数据。
+- `SAVEHUB_CONFIG_DIR=<目录>` 把设置文件和默认存储一起指到别的目录，开发和验证时用这个隔离，不会碰用户真实的数据。要写死存储位置（设置里也不能改）用 `SAVEHUB_DATA_DIR=<目录>`。
 - `SAVEHUB_REAL_SCAN=1 go test ./internal/scan -run RealMachine -v`：在本机实扫一遍并打印结果，用来调整嗅探规则时看效果。结果取决于这台机器装了什么，所以这个测试不做断言。
 - 改了 `build/config.yml` 的 `info` 后，跑 `wails3 task common:update:build-assets`。
 - 应用图标：`build/appicon.svg` 是源文件，用 SVG 渲染器（比如 npm 包 `@resvg/resvg-js`）渲染成 1024×1024 的 `build/appicon.png`。`build/windows/icon.ico` 和 `build/darwin/icons.icns` 由构建任务从它生成，不入库，不要手动改。
@@ -73,8 +73,8 @@
 - 2026-12-25：第一版（单机版）做完。
   - 能做的事：启动时嗅探本机存档目录并列出游戏；每款游戏有插槽，手动备份到插槽；从插槽或留底恢复到本地；手动添加、移除游戏；插槽和留底的管理；搜索。
   - 两条硬规则都落实了，并且有测试盯着：恢复前必先留底，留不了就中止、本地不动；检测到游戏在运行就拦下恢复，换入失败会回滚。
-  - Go 侧在 `internal/`，按职责分包：`archive`（目录打包、解包、校验）、`store`（索引和快照存储）、`scan`（嗅探：规则、噪音名单、预设、Steam 清单、各平台目录）、`gameproc`（运行检测）、`service`（给前端的操作，绑定的入口）。前端入口是 `frontend/src/App.vue`，经 `frontend/src/api.ts` 调用绑定。
-  - 应用存储默认在 `%LOCALAPPDATA%\SaveHub`：一个 `library.json` 加 `snapshots\` 下成对的 `<id>.zip` 和 `<id>.json`。
+  - Go 侧在 `internal/`，按职责分包：`archive`（目录打包、解包、校验）、`store`（索引和快照存储）、`scan`（嗅探：规则、噪音名单、预设、Steam 清单、各平台目录）、`gameproc`（运行检测）、`config`（设置文件）、`service`（给前端的操作，绑定的入口）。前端入口是 `frontend/src/App.vue`，经 `frontend/src/api.ts` 调用绑定。
+  - 应用存储默认在 `%LOCALAPPDATA%\SaveHub`：一个 `library.json` 加 `snapshots\` 下成对的 `<id>.zip` 和 `<id>.json`。设置文件是同目录的 `settings.json`。
   - 验证情况：五个包都有单元测试；用隔离数据目录和一个假游戏做过端到端验证，没有碰过真实存档。
   - 还没做的：Mac 只是保证能编译，没有实际支持；深色主题的样式写了，但没实际看过效果；每次刷新都全量统计每个存档目录的大小，特别大的目录会慢。
 - 2026-12-26：仓库整理，为首次推送做准备。
@@ -83,4 +83,12 @@
   - 换上了自己的应用图标：软盘的标签位置是游戏手柄的方向键。
   - 加入提交信息校验钩子 `.githooks/commit-msg`。
   - 已关联远端 `origin`（GitHub 上的 CrazyStudent13/save-hub）。还没有推送，推送要用户发话。
-- 下一步：用户试用第一版，按反馈调整嗅探规则和预设（`internal/scan/` 里的 `noise.go`、`preset.go`）。登录与云备份在这之后。
+- 2026-12-26：按用户试用后的反馈，加了分类、可换的存放位置、设置窗口和主题，并打磨了界面细节。
+  - **设置文件**：`internal/config` 管 `settings.json`（记存档库位置和主题），固定放在配置目录（`%LOCALAPPDATA%\SaveHub`），不跟着数据目录搬。启动时数据目录的决定顺序：`SAVEHUB_DATA_DIR`（写死，界面不让改）→ 设置里的 `dataDir` → 默认位置。设置写不进去时改动只在本次运行内有效。
+  - **更改存放位置**：`internal/service/storage.go`。候选位置先过 `CheckDataDir`（拒绝和存档目录互相包含、不可写、盘符根目录等），然后要么直接切换、要么搬迁；搬迁先复制并逐份校验，设置保存成功后才接过来，最后才删旧位置，中途出错旧库原样、新位置半成品清掉。更换期间不接备份和恢复。界面上整条流程做在设置窗口的存储页里。
+  - **分类**：像贴标签，一个游戏可挂多个。`library.json` 里有分类总名单（名字就是身份，顺序即显示顺序）和每款游戏的分类名单；改名连带游戏里的引用，删除只摘标签。分类操作不走全量刷新，前端直接改本地状态，只有 `ListCategories` 这种读索引的轻量调用。
+  - **单实例**：Wails 的 `SingleInstance`，再次启动时把已开的窗口调到前面。
+  - **主题**：前端把实际主题写在根元素 `data-theme` 上（`frontend/src/theme.ts`），深色变量只在深色时生效；跟随系统时监听系统的切换。窗口背景色由 Go 侧跟着换。
+  - 前端新增：`SettingsDialog`（存储/外观/账号/关于）、`CategoryManager`（管理分类）、`CategoryMenu`（勾选分类的小面板）、`ContextMenu`（右键菜单和「更多」）、`focus.ts`（弹窗内的焦点约束）。
+  - 验证情况：`internal/config`、`internal/store`、`internal/service` 的分类/设置/搬迁都有单元测试（游戏名用虚构的）；用 `SAVEHUB_CONFIG_DIR` 隔离跑过真实界面，搬过位置、换过主题、建过分类，都截图核对过。
+- 下一步：用户试用这一版，按反馈调整嗅探规则和预设（`internal/scan/` 里的 `noise.go`、`preset.go`）。登录与云备份在这之后。
