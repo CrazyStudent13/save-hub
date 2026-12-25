@@ -3,3 +3,6 @@
 frontend/bindings/** text eol=lf
 go.mod text eol=lf
 go.sum text eol=lf
+
+# 钩子脚本是给 sh 跑的，固定按 LF 检出，不让 Windows 的 autocrlf 把它变成 CRLF。
+.githooks/* text eol=lf

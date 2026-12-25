@@ -62,7 +62,7 @@
 ## 约定
 
 - 提交作者名用仓库级配置的 `crazystudent13`，**不要用真名**，也不要改全局配置。
-- 提交信息沿用 nest-article 的规范：中文 Conventional Commits，`<type>(<scope>): <主题>`，首行不超过 72 字符、无破折号、无 AI 署名，正文空一行后逐条用 `- `；一条提交只做一件事。type 白名单同 nest-article（`feat` `fix` `refactor` `perf` `style` `docs` `test` `chore` `revert`）。scope 暂定 `app`（Go 侧）、`frontend`、`repo`，用户可以调整。细则见 [.agents/skills/commit/SKILL.md](.agents/skills/commit/SKILL.md)，用户说「提交」时按它来。
+- 提交信息沿用 nest-article 的规范：中文 Conventional Commits，`<type>(<scope>): <主题>`，首行不超过 72 字符、无破折号、无 AI 署名，正文空一行后逐条用 `- `；一条提交只做一件事。type 白名单同 nest-article（`feat` `fix` `refactor` `perf` `style` `docs` `test` `chore` `revert`）。scope 暂定 `app`（Go 侧）、`frontend`、`repo`，用户可以调整。细则见 [.agents/skills/commit/SKILL.md](.agents/skills/commit/SKILL.md)，用户说「提交」时按它来。仓库带 `.githooks/commit-msg` 自动校验提交信息（新克隆执行 `git config core.hooksPath .githooks` 启用；在 `frontend/` 里 `npm install` 的 `prepare` 也会自动设置，所以第一次构建后即生效）。
 - 只在本地提交。推送、发版要用户另行发话。
 - 命名要简洁（kebab-case）。界面偏好小圆角，不喜欢胶囊形（用户在 nest-article 里的一贯要求）。
 
