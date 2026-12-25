@@ -2,62 +2,79 @@ package main
 
 import (
 	"embed"
-
 	"log"
+	"os"
+	"path/filepath"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-)
 
-// Wails uses Go's `embed` package to embed the frontend files into the binary.
-// Any files in the frontend/dist folder will be embedded into the binary and
-// made available to the frontend.
-// See https://pkg.go.dev/embed for more information.
+	"github.com/CrazyStudent13/save-hub/internal/scan"
+	"github.com/CrazyStudent13/save-hub/internal/service"
+	"github.com/CrazyStudent13/save-hub/internal/store"
+)
 
 //go:embed all:frontend/dist
 var assets embed.FS
 
-// main function serves as the application's entry point. It initializes the application, creates a window,
-// and runs the application, logging any error that might occur.
 func main() {
+	roots := scan.DefaultRoots()
+	svc := service.New(openStore(roots), roots)
 
-	// Create a new Wails application by providing the necessary options.
-	// Variables 'Name' and 'Description' are for application metadata.
-	// 'Assets' configures the asset server with the 'FS' variable pointing to the frontend files.
 	app := application.New(application.Options{
 		Name:        "SaveHub",
-		Description: "Game save manager",
+		Description: "游戏存档管理",
+		Services: []application.Service{
+			application.NewService(svc),
+		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
-		Mac: application.MacOptions{
-			ApplicationShouldTerminateAfterLastWindowClosed: true,
-		},
 	})
 
-	// Create a new window with the necessary options.
-	// 'Title' is the title of the window.
-	// 'Mac' options tailor the window when on macOS.
-	// 'BackgroundColour' is the background colour of the window.
-	// 'URL' is the URL that will be loaded into the webview.
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: "SaveHub",
-		// Window sized to the golden ratio (1000 / 618 ≈ 1.618).
-		Width:  1000,
-		Height: 618,
-		Mac: application.MacWindow{
-			InvisibleTitleBarHeight: 50,
-			Backdrop:                application.MacBackdropTranslucent,
-			TitleBar:                application.MacTitleBarHiddenInset,
-		},
-		BackgroundColour: application.NewRGB(6, 7, 15),
+	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:            "SaveHub",
+		Width:            1080,
+		Height:           700,
+		MinWidth:         880,
+		MinHeight:        560,
 		URL:              "/",
+		BackgroundColour: application.NewRGB(244, 244, 244),
 	})
 
-	// Run the application. This blocks until the application has been exited.
-	err := app.Run()
+	svc.SetFolderPicker(func() (string, error) {
+		picker := app.Dialog.OpenFile().
+			SetTitle("选择存档目录").
+			CanChooseDirectories(true).
+			CanChooseFiles(false).
+			AttachToWindow(window)
+		// 默认打开到「文档」。不指定的话它会落在程序的当前目录，对用户来说没有意义。
+		if roots.Documents != "" {
+			picker.SetDirectory(roots.Documents)
+		}
+		return picker.PromptForSingleSelection()
+	})
 
-	// If an error occurred while running the application, log it and exit.
-	if err != nil {
+	// 启动时先嗅探一遍，界面一出来看到的就是本机的游戏。
+	if _, err := svc.Refresh(); err != nil {
+		app.Logger.Error("嗅探存档目录失败", "error", err)
+	}
+
+	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// openStore 打开应用自己的存储，默认在 Local\SaveHub。
+// 环境变量 SAVEHUB_DATA_DIR 可以指到别处，开发和测试时免得碰真实数据。
+// 打不开也不拦着应用启动：原因会经由服务报给界面。
+func openStore(roots scan.Roots) *store.Store {
+	dataDir := os.Getenv("SAVEHUB_DATA_DIR")
+	if dataDir == "" {
+		dataDir = filepath.Join(roots.Local, "SaveHub")
+	}
+	st, err := store.Open(dataDir)
+	if err != nil {
+		return store.Broken(err)
+	}
+	return st
 }

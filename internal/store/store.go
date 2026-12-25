@@ -1,0 +1,647 @@
+// Package store 管理应用自己的存储：存档库索引和快照压缩包。
+//
+// 存储根目录下是一个索引加一堆快照：
+//
+//	<root>/library.json          游戏、插槽、留底记录、忽略列表
+//	<root>/snapshots/<id>.zip    一份快照的压缩包
+//	<root>/snapshots/<id>.json   这份快照的元数据，和压缩包成对
+//
+// 索引先写临时文件再改名；每次修改都在副本上做，写盘成功才生效。
+package store
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+// 快照来源。
+const (
+	OriginBackup     = "backup"      // 用户手动备份到插槽
+	OriginPreRestore = "pre-restore" // 恢复前自动留的底
+	OriginReplaced   = "replaced"    // 被新的备份顶出插槽的旧存档
+)
+
+// 游戏条目的来源。
+const (
+	SourceAuto   = "auto"   // 嗅探到的
+	SourceManual = "manual" // 用户手动添加的
+)
+
+// KeptLimit 是每个游戏最多保留的留底份数，超出后删最旧的。
+const KeptLimit = 10
+
+const (
+	indexName    = "library.json"
+	snapshotsDir = "snapshots"
+	defaultSlots = 3
+	maxNameLen   = 40
+)
+
+// ErrNotFound 表示要找的游戏、插槽或快照不在库里。
+var ErrNotFound = errors.New("记录不存在")
+
+// Slot 是一个插槽。一个插槽最多放一份快照。
+type Slot struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Snapshot 是一份存档快照的元数据。
+type Snapshot struct {
+	ID          string    `json:"id"`
+	GameID      string    `json:"gameId"`
+	SlotID      string    `json:"slotId"` // 留底为空
+	Origin      string    `json:"origin"`
+	CreatedAt   time.Time `json:"createdAt"`
+	Size        int64     `json:"size"`        // 解压后字节数
+	ArchiveSize int64     `json:"archiveSize"` // 压缩包字节数
+	FileCount   int       `json:"fileCount"`
+	Hash        string    `json:"hash"` // 压缩包的 SHA-256
+	Note        string    `json:"note"`
+}
+
+// Game 是库里的一个游戏条目，对应本机的一个存档目录。
+type Game struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	Path       string     `json:"path"`
+	Source     string     `json:"source"`     // auto：嗅探到的；manual：用户手动添加的
+	Trusted    bool       `json:"trusted"`    // 嗅探时有明确的引擎特征或预设依据
+	Kind       string     `json:"kind"`       // 引擎线索，如 unity
+	ExeNames   []string   `json:"exeNames"`   // 用来判断游戏是否在运行的进程名，全小写
+	InstallDir string     `json:"installDir"` // 游戏安装目录，按路径判断是否在运行
+	SteamAppID string     `json:"steamAppId"` // 外部标识，日后对服务端的游戏列表用
+	Slots      []Slot     `json:"slots"`
+	Snapshots  []Snapshot `json:"snapshots"`
+}
+
+// Library 是整个索引。
+type Library struct {
+	Version int      `json:"version"`
+	Games   []Game   `json:"games"`
+	Ignored []string `json:"ignored"` // 用户移除过的存档目录（规范路径），嗅探时跳过
+}
+
+// Find 按游戏 ID 查找，返回副本。
+func (l Library) Find(gameID string) (Game, bool) {
+	for _, g := range l.Games {
+		if g.ID == gameID {
+			return g, true
+		}
+	}
+	return Game{}, false
+}
+
+// Slot 按插槽 ID 查找，返回副本。
+func (g Game) Slot(slotID string) (Slot, bool) {
+	for _, slot := range g.Slots {
+		if slot.ID == slotID {
+			return slot, true
+		}
+	}
+	return Slot{}, false
+}
+
+// Snapshot 按快照 ID 查找，返回副本。
+func (g Game) Snapshot(snapshotID string) (Snapshot, bool) {
+	for _, snap := range g.Snapshots {
+		if snap.ID == snapshotID {
+			return snap, true
+		}
+	}
+	return Snapshot{}, false
+}
+
+// SnapshotInSlot 返回插槽里放着的快照；插槽是空的返回 false。
+func (g Game) SnapshotInSlot(slotID string) (Snapshot, bool) {
+	for _, snap := range g.Snapshots {
+		if snap.SlotID == slotID {
+			return snap, true
+		}
+	}
+	return Snapshot{}, false
+}
+
+// Store 是打开了的应用存储。
+type Store struct {
+	mu   sync.Mutex
+	root string
+	lib  Library
+	err  error // 不为零表示存储没打开，所有操作都直接报这个错
+}
+
+// Broken 返回一个没打开的存储。应用照常启动，只是每个操作都会把 err 报给界面，
+// 界面据此提示用户，而不是一启动就崩掉或者悄悄拿一个空库当没事。
+func Broken(err error) *Store {
+	return &Store{err: err}
+}
+
+// Err 返回存储没打开的原因；打开成功时为 nil。
+func (s *Store) Err() error {
+	return s.err
+}
+
+// Open 打开（必要时创建）root 下的存储。
+func Open(root string) (*Store, error) {
+	if err := os.MkdirAll(filepath.Join(root, snapshotsDir), 0o755); err != nil {
+		return nil, fmt.Errorf("创建存储目录失败：%w", err)
+	}
+	index := filepath.Join(root, indexName)
+	lib := Library{Version: 1}
+	data, err := os.ReadFile(index)
+	switch {
+	case err == nil:
+		if err := json.Unmarshal(data, &lib); err != nil {
+			return nil, fmt.Errorf("存档库索引 %s 已损坏：%w", index, err)
+		}
+	case errors.Is(err, os.ErrNotExist):
+		// 第一次运行，还没有索引。
+	default:
+		return nil, fmt.Errorf("读取存档库索引失败：%w", err)
+	}
+	normalize(&lib)
+	return &Store{root: root, lib: lib}, nil
+}
+
+// Root 返回存储根目录。
+func (s *Store) Root() string { return s.root }
+
+// SnapshotsDir 返回存放快照压缩包的目录。
+func (s *Store) SnapshotsDir() string { return filepath.Join(s.root, snapshotsDir) }
+
+// Library 返回当前索引。之后每次修改都会换一份新的，所以拿到的这份不会被改动。
+func (s *Store) Library() Library {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lib
+}
+
+// Update 在锁内对索引的副本执行 fn；fn 不返回错误时才写盘并生效。
+// fn 里用 Find 找到的是副本，要改就直接改 l.Games 的元素。
+func (s *Store) Update(fn func(*Library) error) error {
+	if s.err != nil {
+		return s.err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next, err := cloneLibrary(s.lib)
+	if err != nil {
+		return err
+	}
+	if err := fn(&next); err != nil {
+		return err
+	}
+	// 回调可能把某个切片设成了 nil，写盘前再归一化一次，别让 null 落进索引。
+	normalize(&next)
+	if err := writeJSON(filepath.Join(s.root, indexName), next); err != nil {
+		return err
+	}
+	s.lib = next
+	return nil
+}
+
+// TempFile 在快照目录里新建一个临时文件，用来接打包输出。
+func (s *Store) TempFile() (*os.File, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return os.CreateTemp(s.SnapshotsDir(), "tmp-*.zip")
+}
+
+// AddSnapshot 把已经打到 tmpPath 的压缩包存进游戏 gameID 的插槽 slotID；
+// slotID 为空表示直接进留底。返回带上了 ID 和时间的快照。
+// 插槽里原有的快照不删，转为留底。
+func (s *Store) AddSnapshot(gameID, slotID string, snap Snapshot, tmpPath string) (Snapshot, error) {
+	if snap.ID == "" {
+		snap.ID = NewID()
+	}
+	if snap.CreatedAt.IsZero() {
+		snap.CreatedAt = time.Now()
+	}
+	snap.GameID = gameID
+	snap.SlotID = slotID
+
+	var (
+		out     Snapshot
+		victims []string
+		staged  bool
+	)
+	err := s.Update(func(l *Library) error {
+		g := l.game(gameID)
+		if g == nil {
+			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
+		}
+		slot, ok := g.Slot(slotID)
+		if slotID != "" && !ok {
+			return fmt.Errorf("%w：插槽 %s", ErrNotFound, slotID)
+		}
+		for i := range g.Snapshots {
+			if g.Snapshots[i].SlotID == slotID {
+				g.Snapshots[i].SlotID = ""
+				g.Snapshots[i].Origin = OriginReplaced
+			}
+		}
+		g.Snapshots = append(g.Snapshots, snap)
+		victims = pruneKept(g)
+
+		if err := os.Rename(tmpPath, s.ArchivePath(snap.ID)); err != nil {
+			return fmt.Errorf("存入快照失败：%w", err)
+		}
+		staged = true
+		if err := writeJSON(s.metaPath(snap.ID), newSidecar(g, slot, ok, snap)); err != nil {
+			return err
+		}
+		out = snap
+		return nil
+	})
+	if err != nil {
+		if staged {
+			// 回调做完了但索引没写成：这份快照没生效，把文件收走。
+			s.removeFiles(snap.ID)
+		}
+		return Snapshot{}, err
+	}
+	for _, id := range victims {
+		s.removeFiles(id)
+	}
+	return out, nil
+}
+
+// DeleteSnapshot 删除一份快照（连同它的文件）。插槽里的和留底的都可以删。
+func (s *Store) DeleteSnapshot(gameID, snapshotID string) error {
+	if err := s.Update(func(l *Library) error {
+		g := l.game(gameID)
+		if g == nil {
+			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
+		}
+		for i := range g.Snapshots {
+			if g.Snapshots[i].ID == snapshotID {
+				g.Snapshots = append(g.Snapshots[:i], g.Snapshots[i+1:]...)
+				return nil
+			}
+		}
+		return fmt.Errorf("%w：快照 %s", ErrNotFound, snapshotID)
+	}); err != nil {
+		return err
+	}
+	s.removeFiles(snapshotID)
+	return nil
+}
+
+// ClearKept 删掉一款游戏的全部留底，返回删掉的份数。
+func (s *Store) ClearKept(gameID string) (int, error) {
+	var files []string
+	err := s.Update(func(l *Library) error {
+		g := l.game(gameID)
+		if g == nil {
+			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
+		}
+		for _, snap := range g.Snapshots {
+			if snap.SlotID == "" {
+				files = append(files, snap.ID)
+			}
+		}
+		g.Snapshots = slices.DeleteFunc(g.Snapshots, func(snap Snapshot) bool { return snap.SlotID == "" })
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	for _, id := range files {
+		s.removeFiles(id)
+	}
+	return len(files), nil
+}
+
+// AddGame 往库里加一个游戏。ID 为空时自动生成，没有插槽时给默认的三个。
+func (s *Store) AddGame(g Game) (Game, error) {
+	if g.ID == "" {
+		g.ID = NewID()
+	}
+	if len(g.Slots) == 0 {
+		g.Slots = DefaultSlots()
+	}
+	if g.ExeNames == nil {
+		g.ExeNames = []string{}
+	}
+	if g.Snapshots == nil {
+		g.Snapshots = []Snapshot{}
+	}
+	err := s.Update(func(l *Library) error {
+		if _, exists := l.Find(g.ID); exists {
+			return fmt.Errorf("游戏 ID %s 已存在", g.ID)
+		}
+		l.Games = append(l.Games, g)
+		return nil
+	})
+	return g, err
+}
+
+// RenameGame 改游戏名。
+func (s *Store) RenameGame(gameID, name string) error {
+	name, err := CleanName(name)
+	if err != nil {
+		return err
+	}
+	return s.Update(func(l *Library) error {
+		g := l.game(gameID)
+		if g == nil {
+			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
+		}
+		g.Name = name
+		return nil
+	})
+}
+
+// SetExeNames 设置用来判断游戏是否在运行的进程名。
+func (s *Store) SetExeNames(gameID string, names []string) error {
+	return s.Update(func(l *Library) error {
+		g := l.game(gameID)
+		if g == nil {
+			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
+		}
+		g.ExeNames = names
+		return nil
+	})
+}
+
+// RemoveGame 把游戏移出库，并把它的存档目录记入忽略列表。
+// 游戏还有快照时必须令 deleteSnapshots 为 true 一并删掉。
+func (s *Store) RemoveGame(gameID string, deleteSnapshots bool) error {
+	var files []string
+	err := s.Update(func(l *Library) error {
+		for i := range l.Games {
+			if l.Games[i].ID != gameID {
+				continue
+			}
+			g := &l.Games[i]
+			if len(g.Snapshots) > 0 {
+				if !deleteSnapshots {
+					return fmt.Errorf("游戏还有 %d 份存档", len(g.Snapshots))
+				}
+				for _, snap := range g.Snapshots {
+					files = append(files, snap.ID)
+				}
+			}
+			l.Games = slices.Delete(l.Games, i, i+1)
+			return nil
+		}
+		return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
+	})
+	if err != nil {
+		return err
+	}
+	for _, id := range files {
+		s.removeFiles(id)
+	}
+	return nil
+}
+
+// Ignore 把一个存档目录的规范路径记入忽略列表，之后嗅探到也不再自动加回来。
+func (s *Store) Ignore(normPath string) error {
+	return s.Update(func(l *Library) error {
+		if slices.Contains(l.Ignored, normPath) {
+			return nil
+		}
+		l.Ignored = append(l.Ignored, normPath)
+		return nil
+	})
+}
+
+// Unignore 把一个存档目录从忽略列表里拿掉，之后嗅探到它会照常更新。
+func (s *Store) Unignore(normPath string) error {
+	return s.Update(func(l *Library) error {
+		l.Ignored = slices.DeleteFunc(l.Ignored, func(p string) bool { return p == normPath })
+		return nil
+	})
+}
+
+// AddSlot 给游戏加一个空插槽。
+func (s *Store) AddSlot(gameID string) (Slot, error) {
+	slot := Slot{ID: NewID()}
+	err := s.Update(func(l *Library) error {
+		g := l.game(gameID)
+		if g == nil {
+			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
+		}
+		slot.Name = fmt.Sprintf("插槽 %d", len(g.Slots)+1)
+		g.Slots = append(g.Slots, slot)
+		return nil
+	})
+	return slot, err
+}
+
+// RenameSlot 改插槽名。
+func (s *Store) RenameSlot(gameID, slotID, name string) error {
+	name, err := CleanName(name)
+	if err != nil {
+		return err
+	}
+	return s.Update(func(l *Library) error {
+		g := l.game(gameID)
+		if g == nil {
+			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
+		}
+		for i := range g.Slots {
+			if g.Slots[i].ID == slotID {
+				g.Slots[i].Name = name
+				return nil
+			}
+		}
+		return fmt.Errorf("%w：插槽 %s", ErrNotFound, slotID)
+	})
+}
+
+// RemoveSlot 删掉一个空插槽。每个游戏至少保留一个插槽。
+func (s *Store) RemoveSlot(gameID, slotID string) error {
+	return s.Update(func(l *Library) error {
+		g := l.game(gameID)
+		if g == nil {
+			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
+		}
+		for i := range g.Slots {
+			if g.Slots[i].ID != slotID {
+				continue
+			}
+			if len(g.Slots) == 1 {
+				return errors.New("至少保留一个插槽")
+			}
+			for _, snap := range g.Snapshots {
+				if snap.SlotID == slotID {
+					return errors.New("插槽里还有存档，先删除存档再移除插槽")
+				}
+			}
+			g.Slots = slices.Delete(g.Slots, i, i+1)
+			return nil
+		}
+		return fmt.Errorf("%w：插槽 %s", ErrNotFound, slotID)
+	})
+}
+
+// DefaultSlots 返回新游戏默认的三个空插槽。
+func DefaultSlots() []Slot {
+	slots := make([]Slot, defaultSlots)
+	for i := range slots {
+		slots[i] = Slot{ID: NewID(), Name: fmt.Sprintf("插槽 %d", i+1)}
+	}
+	return slots
+}
+
+// NewID 生成一个 16 位十六进制的随机 ID。
+func NewID() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+// CleanName 去掉首尾空白并校验名称。
+func CleanName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", errors.New("名称不能为空")
+	}
+	if utf8.RuneCountInString(name) > maxNameLen {
+		return "", fmt.Errorf("名称最多 %d 个字", maxNameLen)
+	}
+	return name, nil
+}
+
+// game 返回可以修改的游戏；只在 Update 的回调里用。
+func (l *Library) game(gameID string) *Game {
+	for i := range l.Games {
+		if l.Games[i].ID == gameID {
+			return &l.Games[i]
+		}
+	}
+	return nil
+}
+
+// pruneKept 把超出 KeptLimit 的最旧留底从游戏里拿掉，返回被拿掉的快照 ID。
+func pruneKept(g *Game) []string {
+	var kept []Snapshot
+	for _, snap := range g.Snapshots {
+		if snap.SlotID == "" {
+			kept = append(kept, snap)
+		}
+	}
+	if len(kept) <= KeptLimit {
+		return nil
+	}
+	byAge(kept)
+	oldest := kept[:len(kept)-KeptLimit]
+	drop := make(map[string]bool, len(oldest))
+	for _, snap := range oldest {
+		drop[snap.ID] = true
+	}
+	g.Snapshots = slices.DeleteFunc(g.Snapshots, func(snap Snapshot) bool { return drop[snap.ID] })
+	var ids []string
+	for _, snap := range oldest {
+		ids = append(ids, snap.ID)
+	}
+	return ids
+}
+
+// byAge 按创建时间从旧到新排，时间相同按 ID。
+func byAge(snaps []Snapshot) {
+	slices.SortStableFunc(snaps, func(a, b Snapshot) int {
+		if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+}
+
+// ArchivePath 返回一份快照的压缩包路径。
+func (s *Store) ArchivePath(id string) string {
+	return filepath.Join(s.SnapshotsDir(), id+".zip")
+}
+
+func (s *Store) metaPath(id string) string { return filepath.Join(s.SnapshotsDir(), id+".json") }
+
+// removeFiles 删掉一份快照的压缩包和元数据；删不掉的留着当孤儿文件，不影响索引。
+func (s *Store) removeFiles(id string) {
+	os.Remove(s.ArchivePath(id))
+	os.Remove(s.metaPath(id))
+}
+
+type ref struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// sidecar 是和压缩包配对的元数据文件。字段自足：将来上传时直接拿这一对文件，不用回头查索引。
+type sidecar struct {
+	Game     ref      `json:"game"`
+	Slot     *ref     `json:"slot"` // 留底没有插槽
+	SavePath string   `json:"savePath"`
+	Snapshot Snapshot `json:"snapshot"`
+}
+
+func newSidecar(g *Game, slot Slot, hasSlot bool, snap Snapshot) sidecar {
+	meta := sidecar{
+		Game:     ref{ID: g.ID, Name: g.Name},
+		SavePath: g.Path,
+		Snapshot: snap,
+	}
+	if hasSlot {
+		meta.Slot = &ref{ID: slot.ID, Name: slot.Name}
+	}
+	return meta
+}
+
+// normalize 把 JSON 里的 null 换成空切片，免得序列化出 null。
+func normalize(l *Library) {
+	l.Games = filled(l.Games)
+	l.Ignored = filled(l.Ignored)
+	for i := range l.Games {
+		g := &l.Games[i]
+		g.Slots = filled(g.Slots)
+		g.Snapshots = filled(g.Snapshots)
+		g.ExeNames = filled(g.ExeNames)
+	}
+}
+
+// filled 返回 s 的副本；s 为 nil 时返回空切片。
+func filled[S ~[]E, E any](s S) S {
+	if s == nil {
+		return S{}
+	}
+	return slices.Clone(s)
+}
+
+func cloneLibrary(l Library) (Library, error) {
+	data, err := json.Marshal(l)
+	if err != nil {
+		return Library{}, err
+	}
+	var out Library
+	err = json.Unmarshal(data, &out)
+	normalize(&out)
+	return out, err
+}
+
+func writeJSON(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}

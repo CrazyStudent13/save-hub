@@ -1,0 +1,480 @@
+// Package scan 在本机的常见位置嗅探游戏存档目录。
+//
+// 判断依据分三档，由强到弱：
+//
+//   - 内置预设：知名游戏的存档位置是确定知道的，名字、进程名、Steam AppID 都齐全。
+//   - 引擎特征：Unity 游戏的存档目录里有 Player.log，虚幻游戏的在 Saved 下，
+//     Ren'Py 和 Godot 各有固定位置。这些一定能确定是游戏，但名字只能取文件夹名。
+//   - 存档特征：文件夹里直接放着 .sav、.save 这类存档文件，或者有 Saves、SaveData
+//     这样的子目录。没有以上特征的只能靠用户手动添加。
+//
+// Steam 的安装清单用来给上面找到的目录补上游戏名对应的 AppID 和安装目录；
+// Steam 自己的 userdata 云存档缓存不在嗅探范围内。
+package scan
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+)
+
+// Roots 是嗅探会涉及的系统目录。不存在的留空。
+type Roots struct {
+	Home       string // 用户主目录
+	LocalLow   string // AppData\LocalLow，Unity 游戏的主阵地
+	Roaming    string // AppData\Roaming
+	Local      string // AppData\Local
+	Documents  string // 「文档」，可能被 OneDrive 挪走，所以不能拼路径
+	SavedGames string // 「保存的游戏」
+	Steam      string // Steam 安装目录，没装为空
+}
+
+// Candidate 是嗅探到的一个存档目录。
+type Candidate struct {
+	Name       string
+	Path       string
+	Kind       string   // 引擎线索：unity、unreal、renpy、godot、steam-emu
+	Trusted    bool     // 有预设或引擎特征做依据；否则只是像存档目录
+	ExeNames   []string // 游戏进程名，全小写带 .exe，用来判断游戏是否在运行
+	InstallDir string   // 游戏安装目录
+	SteamAppID string   // 外部标识
+
+	preset bool
+}
+
+// maxChildren 限制一层里最多往下看多少个子目录。 QQ、微信这类按账号开目录的
+// 软件动辄上千个，游戏厂商不会有那么多款游戏。
+const maxChildren = 80
+
+// Scan 嗅探一遍，返回找到的存档目录候选（按名称排序）。
+// 个别目录读不了不影响整体，直接跳过。
+func Scan(r Roots) []Candidate {
+	s := &sniffer{roots: r}
+	s.unity()
+	s.renpy()
+	s.godot()
+	s.steamEmu()
+	s.signals(r.Roaming, 2)
+	s.signals(r.Local, 1)
+	s.documents()
+	s.eachGame(r.SavedGames)
+
+	s.presets()
+	cands := s.finish()
+	attachSteam(cands, loadSteam(r.Steam))
+	slices.SortFunc(cands, func(a, b Candidate) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	return cands
+}
+
+// NormPath 把路径变成可以互相比较的形式。Windows 的路径不分大小写。
+func NormPath(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	p = filepath.Clean(p)
+	if runtime.GOOS == "windows" {
+		p = strings.ToLower(p)
+	}
+	return p
+}
+
+type sniffer struct {
+	roots Roots
+	cands []Candidate
+}
+
+func (s *sniffer) add(c Candidate) {
+	s.cands = append(s.cands, c)
+}
+
+// sub 列出 dir 下的子目录名和文件名。链接和目录联接一律不看，读不了返回 ok=false。
+func sub(dir string) (dirs, files []string, ok bool) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, nil, false
+	}
+	for _, e := range entries {
+		if e.Type()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			continue
+		}
+		if e.IsDir() {
+			dirs = append(dirs, e.Name())
+		} else if e.Type().IsRegular() {
+			files = append(files, e.Name())
+		}
+	}
+	return dirs, files, true
+}
+
+func isEmpty(dir string) bool {
+	empty := true
+	filepath.WalkDir(dir, func(_ string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.Type()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.IsDir() {
+			empty = false
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return empty
+}
+
+func fileExists(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.Mode().IsRegular()
+}
+
+func isDir(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.IsDir()
+}
+
+// gameChildren 返回 dir 下含文件、且不是噪音的子目录名。
+func gameChildren(dir string) []string {
+	dirs, _, ok := sub(dir)
+	if !ok {
+		return nil
+	}
+	var names []string
+	for _, name := range dirs {
+		if isNoise(name) || isEmpty(filepath.Join(dir, name)) {
+			continue
+		}
+		names = append(names, name)
+	}
+	return names
+}
+
+var devProject = regexp.MustCompile(`(?i)^(my project|new unity project)( \(\d+\))?$`)
+
+// unity 扫 LocalLow\<厂商>\<游戏>。带 Player.log 的是 Unity 游戏；没有的是别的
+// 软件留下的目录，收进来但标成未确认。
+func (s *sniffer) unity() {
+	vendors, _, ok := sub(s.roots.LocalLow)
+	if !ok {
+		return
+	}
+	for _, vendor := range vendors {
+		if isNoise(vendor) {
+			continue
+		}
+		vendorDir := filepath.Join(s.roots.LocalLow, vendor)
+		products, _, ok := sub(vendorDir)
+		if !ok {
+			continue
+		}
+		for _, product := range products {
+			if isNoise(product) || (vendor == "DefaultCompany" && devProject.MatchString(product)) {
+				continue
+			}
+			dir := filepath.Join(vendorDir, product)
+			if isEmpty(dir) {
+				continue
+			}
+			c := Candidate{Name: product, Path: dir, ExeNames: exeHint(product)}
+			if fileExists(filepath.Join(dir, "Player.log")) || fileExists(filepath.Join(dir, "Player-prev.log")) {
+				c.Kind, c.Trusted = "unity", true
+			}
+			s.add(c)
+		}
+	}
+}
+
+var renpyID = regexp.MustCompile(`-\d+$`)
+
+// renpy 扫 Roaming\RenPy\<游戏>-<数字>。
+func (s *sniffer) renpy() {
+	if s.roots.Roaming == "" {
+		return
+	}
+	dir := filepath.Join(s.roots.Roaming, "RenPy")
+	for _, name := range gameChildren(dir) {
+		s.add(Candidate{
+			Name:    renpyID.ReplaceAllString(name, ""),
+			Path:    filepath.Join(dir, name),
+			Kind:    "renpy",
+			Trusted: true,
+		})
+	}
+}
+
+// godot 扫 Roaming\Godot\app_userdata\<游戏>。
+func (s *sniffer) godot() {
+	dir := filepath.Join(s.roots.Roaming, "Godot", "app_userdata")
+	for _, name := range gameChildren(dir) {
+		s.add(Candidate{Name: name, Path: filepath.Join(dir, name), Kind: "godot", Trusted: true})
+	}
+}
+
+// steamEmu 扫 Roaming\Goldberg SteamEmu Saves\<appid>\remote。这类目录肯定是存档，
+// 但游戏名无从得知，只能拿 appid 当名字。
+func (s *sniffer) steamEmu() {
+	dirs, _, ok := sub(s.roots.Roaming)
+	if !ok {
+		return
+	}
+	for _, name := range dirs {
+		if !isSteamEmuRoot(name) {
+			continue
+		}
+		root := filepath.Join(s.roots.Roaming, name)
+		ids, _, ok := sub(root)
+		if !ok {
+			continue
+		}
+		for _, id := range ids {
+			remote := filepath.Join(root, id, "remote")
+			if isNoise(id) || isEmpty(remote) {
+				continue
+			}
+			s.add(Candidate{
+				Name:    fmt.Sprintf("Goldberg 存档 %s", id),
+				Path:    remote,
+				Kind:    "steam-emu",
+				Trusted: true,
+			})
+		}
+	}
+}
+
+// signals 在 root 下按存档特征找，最多下探 maxDepth 层。
+func (s *sniffer) signals(root string, maxDepth int) {
+	dirs, _, ok := sub(root)
+	if !ok {
+		return
+	}
+	for _, name := range dirs {
+		if isNoise(name) || isEngineRoot(name) {
+			continue
+		}
+		s.walk(filepath.Join(root, name), 1, maxDepth)
+	}
+}
+
+func (s *sniffer) walk(dir string, level, maxDepth int) {
+	dirs, files, ok := sub(dir)
+	if !ok {
+		return
+	}
+	name := filepath.Base(dir)
+	if c, found := signal(dir, name, dirs, files); found {
+		s.add(c)
+		return
+	}
+	if level >= maxDepth || len(dirs) > maxChildren {
+		return
+	}
+	for _, child := range dirs {
+		if isNoise(child) {
+			continue
+		}
+		s.walk(filepath.Join(dir, child), level+1, maxDepth)
+	}
+}
+
+// signal 判断 dir 像不像一个游戏的存档位置。
+func signal(dir, name string, dirs, files []string) (Candidate, bool) {
+	// 虚幻引擎的存档、配置、日志都在 Saved 下。
+	if slices.ContainsFunc(dirs, func(d string) bool { return strings.EqualFold(d, "Saved") }) &&
+		!isEmpty(filepath.Join(dir, "Saved")) {
+		return Candidate{Name: name, Path: filepath.Join(dir, "Saved"), Kind: "unreal", Trusted: true}, true
+	}
+	// 文件夹里直接放着存档文件。
+	if slices.ContainsFunc(files, func(f string) bool { return saveExts[strings.ToLower(filepath.Ext(f))] }) {
+		return Candidate{Name: name, Path: dir, Trusted: true}, true
+	}
+	// Ren'Py 这类引擎把全局进度存成一个叫 persistent 的文件，没有扩展名。
+	if slices.ContainsFunc(files, func(f string) bool { return strings.EqualFold(f, "persistent") }) {
+		return Candidate{Name: name, Path: dir, Trusted: true}, true
+	}
+	// 有专门放存档的子目录：只有一个就只管那一个，有好几个就整个文件夹一起管。
+	var saveDirs []string
+	for _, d := range dirs {
+		if saveDirNames[strings.ToLower(d)] && !isEmpty(filepath.Join(dir, d)) {
+			saveDirs = append(saveDirs, d)
+		}
+	}
+	switch len(saveDirs) {
+	case 0:
+		return Candidate{}, false
+	case 1:
+		return Candidate{Name: name, Path: filepath.Join(dir, saveDirs[0]), Trusted: true}, true
+	default:
+		return Candidate{Name: name, Path: dir, Trusted: true}, true
+	}
+}
+
+// documents 扫「文档」。My Games 下的每个文件夹都是一款游戏；
+// 其他位置按存档特征找，比如 Documents\<厂商>\<游戏>\SaveData。
+func (s *sniffer) documents() {
+	dirs, _, ok := sub(s.roots.Documents)
+	if !ok {
+		return
+	}
+	for _, name := range dirs {
+		dir := filepath.Join(s.roots.Documents, name)
+		if strings.EqualFold(name, "My Games") {
+			s.eachGame(dir)
+			continue
+		}
+		if isNoise(name) {
+			continue
+		}
+		s.walk(dir, 1, 2)
+	}
+}
+
+// eachGame 把 dir 下的每个子文件夹当成一款游戏的存档位置。
+func (s *sniffer) eachGame(dir string) {
+	for _, name := range gameChildren(dir) {
+		s.add(Candidate{Name: name, Path: filepath.Join(dir, name), Trusted: true})
+	}
+}
+
+func (s *sniffer) presets() {
+	for _, p := range presetList {
+		path := s.expand(p.path)
+		if path == "" || isEmpty(path) {
+			continue
+		}
+		c := Candidate{
+			Name:       p.name,
+			Path:       path,
+			Kind:       p.kind,
+			Trusted:    true,
+			ExeNames:   lowerAll(p.exe),
+			SteamAppID: p.steam,
+			preset:     true,
+		}
+		s.add(c)
+	}
+}
+
+func (s *sniffer) expand(rel string) string {
+	r := map[string]string{
+		"%USERPROFILE%":  s.roots.Home,
+		"%LOCALLOW%":     s.roots.LocalLow,
+		"%APPDATA%":      s.roots.Roaming,
+		"%LOCALAPPDATA%": s.roots.Local,
+		"%DOCUMENTS%":    s.roots.Documents,
+		"%SAVEDGAMES%":   s.roots.SavedGames,
+	}
+	for placeholder, root := range r {
+		if strings.HasPrefix(rel, placeholder) {
+			if root == "" {
+				return ""
+			}
+			return filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(rel, placeholder)))
+		}
+	}
+	return ""
+}
+
+// finish 合并指向同一目录的候选（以预设为准），再去掉和预设嵌套的候选。
+func (s *sniffer) finish() []Candidate {
+	var out []Candidate
+	index := map[string]int{}
+	add := func(c Candidate) {
+		key := NormPath(c.Path)
+		if i, ok := index[key]; ok {
+			out[i] = merge(out[i], c)
+			return
+		}
+		index[key] = len(out)
+		out = append(out, c)
+	}
+	for _, c := range s.cands {
+		if c.preset {
+			add(c)
+		}
+	}
+	for _, c := range s.cands {
+		if !c.preset {
+			add(c)
+		}
+	}
+	return dropNested(out)
+}
+
+// merge 合并同一目录的两个候选。base 是先入列的那个；新来的是预设时以它为准。
+func merge(base, c Candidate) Candidate {
+	if c.preset {
+		base, c = c, base
+	}
+	base.Trusted = base.Trusted || c.Trusted
+	base.ExeNames = union(base.ExeNames, c.ExeNames)
+	if base.Kind == "" {
+		base.Kind = c.Kind
+	}
+	if base.SteamAppID == "" {
+		base.SteamAppID = c.SteamAppID
+	}
+	if base.InstallDir == "" {
+		base.InstallDir = c.InstallDir
+	}
+	return base
+}
+
+// dropNested 去掉和某个预设目录互相嵌套的候选：那是同一款游戏被两种方式
+// 各找到一次，比如 Unity 特征找到 RimWorld 的外层目录，预设指向它的 Saves。
+func dropNested(cands []Candidate) []Candidate {
+	var presets []string
+	for _, c := range cands {
+		if c.preset {
+			presets = append(presets, NormPath(c.Path))
+		}
+	}
+	if len(presets) == 0 {
+		return cands
+	}
+	return slices.DeleteFunc(slices.Clone(cands), func(c Candidate) bool {
+		if c.preset {
+			return false
+		}
+		p := NormPath(c.Path)
+		return slices.ContainsFunc(presets, func(q string) bool {
+			return isWithin(p, q) || isWithin(q, p)
+		})
+	})
+}
+
+// isWithin 判断 child 是不是 parent 下面的路径。
+func isWithin(parent, child string) bool {
+	return strings.HasPrefix(child, parent+string(filepath.Separator))
+}
+
+func lowerAll(names []string) []string {
+	if len(names) == 0 {
+		return nil
+	}
+	return union(nil, names)
+}
+
+func union(a, b []string) []string {
+	if len(b) == 0 {
+		return a
+	}
+	out := slices.Clone(a)
+	for _, v := range b {
+		v = strings.ToLower(v)
+		if !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	slices.Sort(out)
+	return out
+}

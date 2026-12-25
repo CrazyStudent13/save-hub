@@ -1,0 +1,81 @@
+package service
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+// StorageInfo 是应用自己的存储目录的概况。
+type StorageInfo struct {
+	Root  string `json:"root"`
+	Count int    `json:"count"` // 快照份数
+	Used  int64  `json:"used"`  // 压缩包总共占的字节
+}
+
+// SetFolderPicker 接上系统的「选择文件夹」对话框。Wails 的对话框要等应用启动后才能弹，
+// 所以由 main.go 接，这里不直接依赖它。只给 Go 侧用，不暴露给前端。
+//
+//wails:ignore
+func (s *Service) SetFolderPicker(fn func() (string, error)) {
+	s.pickFolder = fn
+}
+
+// PickFolder 弹出系统的「选择文件夹」对话框，返回选中的路径。用户取消时返回空串。
+func (s *Service) PickFolder() (string, error) {
+	if s.pickFolder == nil {
+		return "", errors.New("没有接上文件夹选择对话框")
+	}
+	return s.pickFolder()
+}
+
+// OpenPath 在系统的文件管理器里打开一个文件夹。
+func (s *Service) OpenPath(path string) error {
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		return fmt.Errorf("文件夹不存在：%s", path)
+	}
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.Command("explorer.exe", path)
+	case "darwin":
+		cmd = exec.Command("open", path)
+	default:
+		cmd = exec.Command("xdg-open", path)
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("打不开文件夹：%w", err)
+	}
+	// 文件管理器不随本程序退出，不等它结束。
+	go cmd.Wait()
+	return nil
+}
+
+// Storage 返回存储目录的位置和占用。
+func (s *Service) Storage() (StorageInfo, error) {
+	if err := s.store.Err(); err != nil {
+		return StorageInfo{}, err
+	}
+	info := StorageInfo{Root: s.store.Root()}
+	entries, err := os.ReadDir(s.store.SnapshotsDir())
+	if err != nil {
+		return info, err
+	}
+	for _, e := range entries {
+		// tmp- 开头的是打包到一半的临时文件，不算快照。
+		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".zip") || strings.HasPrefix(e.Name(), "tmp-") {
+			continue
+		}
+		st, err := e.Info()
+		if err != nil {
+			continue
+		}
+		info.Count++
+		info.Used += st.Size()
+	}
+	return info, nil
+}

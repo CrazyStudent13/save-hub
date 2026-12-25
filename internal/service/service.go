@@ -1,0 +1,430 @@
+// Package service 是前端能调用的全部操作，把嗅探、存储、打包和运行检测串起来。
+package service
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/CrazyStudent13/save-hub/internal/gameproc"
+	"github.com/CrazyStudent13/save-hub/internal/scan"
+	"github.com/CrazyStudent13/save-hub/internal/store"
+)
+
+// MaxSourceBytes 是单份存档目录的上限。存档通常很小，超过这个数的多半是
+// 模拟经营、大战略或者重 mod 的游戏，第一版先不支持。
+const MaxSourceBytes int64 = 200 << 20
+
+// TimeLayout 是界面上时间的格式，本地时区。
+const TimeLayout = "2006-01-02 15:04"
+
+// ErrGameRunning 表示检测到游戏可能正在运行，已经拦下恢复。
+var ErrGameRunning = errors.New("检测到游戏可能正在运行")
+
+// playerLogInUse 是 Unity 游戏在运行时的一个旁证，用来在界面上说明原因。
+const playerLogInUse = "Player.log 正被占用"
+
+// procTable 是一张进程快照能回答的问题。gameproc.Table 实现了它，测试里换成桩。
+type procTable interface {
+	Running(exeNames []string, installDir string) []string
+}
+
+type Service struct {
+	store *store.Store
+	roots scan.Roots
+
+	// 这几个在测试里替换，好不去碰真实的进程表、文件占用、目录换入和对话框。
+	loadProcs  func() (procTable, error)
+	locked     func(files []string) []string
+	rename     func(oldpath, newpath string) error
+	pickFolder func() (string, error)
+}
+
+// New 建一个服务。roots 是嗅探要用的系统目录。
+// 存储打不开时传 store.Broken(err)：服务照常建得出来，每个操作都会把原因报给界面。
+func New(st *store.Store, roots scan.Roots) *Service {
+	s := &Service{store: st, roots: roots}
+	s.loadProcs = func() (procTable, error) { return gameproc.Load() }
+	s.locked = gameproc.Locked
+	s.rename = os.Rename
+	return s
+}
+
+// GameView 是给前端看的一款游戏：库里的条目加上此刻的本地状态。
+type GameView struct {
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	Path       string         `json:"path"`
+	Source     string         `json:"source"`     // auto：嗅探到的；manual：手动添加的
+	Trusted    bool           `json:"trusted"`    // false 表示嗅探时没有明确依据，界面标「未确认」
+	Kind       string         `json:"kind"`       // 引擎线索，如 unity
+	ExeNames   []string       `json:"exeNames"`   // 用来判断是否在运行的进程名
+	SteamAppID string         `json:"steamAppId"` // 外部标识
+	Slots      []store.Slot   `json:"slots"`
+	Snapshots  []SnapshotView `json:"snapshots"` // 新的在前
+	Present    bool           `json:"present"`   // 存档目录还在不在
+	TooLarge   bool           `json:"tooLarge"`  // 超过单份上限，备份不了
+	LocalSize  int64          `json:"localSize"`
+	LocalFiles int            `json:"localFiles"`
+	LocalTime  string         `json:"localTime"` // 最近一次改动的时间，目录里没有文件时为空
+	Running    []string       `json:"running"`   // 对得上的进程名；空表示没查到在运行
+}
+
+// SnapshotView 是给前端看的一份快照。
+type SnapshotView struct {
+	ID          string `json:"id"`
+	SlotID      string `json:"slotId"` // 留底为空
+	Origin      string `json:"origin"` // backup、pre-restore、replaced
+	Time        string `json:"time"`
+	Size        int64  `json:"size"`
+	ArchiveSize int64  `json:"archiveSize"`
+	FileCount   int    `json:"fileCount"`
+	Missing     bool   `json:"missing"` // 压缩包文件不在了
+}
+
+// RefreshResult 是一次嗅探合并后的结果。
+type RefreshResult struct {
+	Added int        `json:"added"` // 这次新发现的游戏数
+	Games []GameView `json:"games"`
+}
+
+// ListGames 返回全部游戏及其当前状态，按名称排序。
+func (s *Service) ListGames() ([]GameView, error) {
+	if err := s.store.Err(); err != nil {
+		return nil, err
+	}
+	lib := s.store.Library()
+	// 取不到进程表就当查不了，别因此让整个列表都出不来。
+	procs, _ := s.loadProcs()
+	views := make([]GameView, 0, len(lib.Games))
+	for _, g := range lib.Games {
+		views = append(views, s.view(g, procs))
+	}
+	slices.SortStableFunc(views, func(a, b GameView) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	return views, nil
+}
+
+// Refresh 嗅探一遍本机，把新发现的目录加进库、把已有条目的信息补全。
+// 用户移除过的目录不会加回来。
+func (s *Service) Refresh() (RefreshResult, error) {
+	cands := scan.Scan(s.roots)
+	added := 0
+	err := s.store.Update(func(l *store.Library) error {
+		for _, c := range cands {
+			key := scan.NormPath(c.Path)
+			if slices.Contains(l.Ignored, key) {
+				continue
+			}
+			if i := slices.IndexFunc(l.Games, func(g store.Game) bool { return scan.NormPath(g.Path) == key }); i >= 0 {
+				mergeInto(&l.Games[i], c)
+				continue
+			}
+			l.Games = append(l.Games, newAutoGame(c))
+			added++
+		}
+		return nil
+	})
+	if err != nil {
+		return RefreshResult{}, err
+	}
+	games, err := s.ListGames()
+	return RefreshResult{Added: added, Games: games}, err
+}
+
+// newAutoGame 把一个嗅探结果变成库里的条目。
+func newAutoGame(c scan.Candidate) store.Game {
+	return store.Game{
+		ID:         store.NewID(),
+		Name:       c.Name,
+		Path:       c.Path,
+		Source:     store.SourceAuto,
+		Trusted:    c.Trusted,
+		Kind:       c.Kind,
+		ExeNames:   c.ExeNames,
+		InstallDir: c.InstallDir,
+		SteamAppID: c.SteamAppID,
+		Slots:      store.DefaultSlots(),
+		Snapshots:  []store.Snapshot{},
+	}
+}
+
+// mergeInto 把嗅探到的新信息补进已有的条目。名字和路径不动，那是用户可能改过的。
+func mergeInto(g *store.Game, c scan.Candidate) {
+	g.Trusted = g.Trusted || c.Trusted
+	if g.Kind == "" {
+		g.Kind = c.Kind
+	}
+	if g.SteamAppID == "" {
+		g.SteamAppID = c.SteamAppID
+	}
+	if g.InstallDir == "" {
+		g.InstallDir = c.InstallDir
+	}
+	for _, exe := range c.ExeNames {
+		if !slices.Contains(g.ExeNames, exe) {
+			g.ExeNames = append(g.ExeNames, exe)
+		}
+	}
+	slices.Sort(g.ExeNames)
+}
+
+// AddGame 手动添加一个存档目录，名字先取文件夹名。已经加过的目录直接返回那条。
+// 只收绝对路径：空串或者相对路径会被理解成别的目录，恢复时整个替换掉就糟了。
+func (s *Service) AddGame(path string) (GameView, error) {
+	abs := filepath.Clean(strings.TrimSpace(path))
+	if abs == "" || abs == "." || !filepath.IsAbs(abs) {
+		return GameView{}, errors.New("存档目录必须是一个完整的绝对路径")
+	}
+	info, err := os.Stat(abs)
+	if err != nil || !info.IsDir() {
+		return GameView{}, fmt.Errorf("不是一个存在的文件夹：%s", path)
+	}
+	if err := s.checkSaveDir(abs); err != nil {
+		return GameView{}, err
+	}
+	key := scan.NormPath(abs)
+	// 用户亲手加回来的游戏，之后嗅探到也要照常更新它的信息，所以从忽略列表里拿掉。
+	if slices.Contains(s.store.Library().Ignored, key) {
+		if err := s.store.Unignore(key); err != nil {
+			return GameView{}, err
+		}
+	}
+	games := s.store.Library().Games
+	if i := slices.IndexFunc(games, func(g store.Game) bool { return scan.NormPath(g.Path) == key }); i >= 0 {
+		procs, _ := s.loadProcs()
+		return s.view(games[i], procs), nil
+	}
+	g, err := s.store.AddGame(store.Game{
+		ID:        store.NewID(),
+		Name:      filepath.Base(abs),
+		Path:      abs,
+		Source:    store.SourceManual,
+		Trusted:   true,
+		ExeNames:  []string{},
+		Slots:     store.DefaultSlots(),
+		Snapshots: []store.Snapshot{},
+	})
+	if err != nil {
+		return GameView{}, err
+	}
+	procs, _ := s.loadProcs()
+	return s.view(g, procs), nil
+}
+
+// RemoveGame 把游戏移出库，之后嗅探到它的目录也不再自动加回来。
+// 游戏还有快照时要先令 deleteSnapshots 为 true，把快照一并删掉。
+func (s *Service) RemoveGame(gameID string, deleteSnapshots bool) error {
+	g, ok := s.store.Library().Find(gameID)
+	if !ok {
+		return fmt.Errorf("%w：游戏 %s", store.ErrNotFound, gameID)
+	}
+	if err := s.store.RemoveGame(gameID, deleteSnapshots); err != nil {
+		return err
+	}
+	return s.store.Ignore(scan.NormPath(g.Path))
+}
+
+// RenameGame 改游戏名。
+func (s *Service) RenameGame(gameID string, name string) error {
+	return s.store.RenameGame(gameID, name)
+}
+
+// SetExeNames 设置用来判断游戏是否在运行的进程名。exeNames 是用户输入的一串，
+// 用逗号、分号或换行分开——不能按空格切，Stardew Valley.exe 这样的进程名自己就带空格。
+// 没写扩展名的按 .exe 补上。传空串就清空。
+func (s *Service) SetExeNames(gameID string, exeNames string) error {
+	split := func(r rune) bool {
+		return r == ',' || r == '，' || r == ';' || r == '；' || r == '\n' || r == '\r'
+	}
+	names := []string{}
+	for _, n := range strings.FieldsFunc(exeNames, split) {
+		n = strings.ToLower(strings.TrimSpace(n))
+		if n == "" {
+			continue
+		}
+		if filepath.Ext(n) == "" {
+			n += ".exe"
+		}
+		if !slices.Contains(names, n) {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	return s.store.SetExeNames(gameID, names)
+}
+
+// AddSlot 给游戏加一个空插槽。
+func (s *Service) AddSlot(gameID string) error {
+	_, err := s.store.AddSlot(gameID)
+	return err
+}
+
+// RenameSlot 改插槽名。
+func (s *Service) RenameSlot(gameID string, slotID string, name string) error {
+	return s.store.RenameSlot(gameID, slotID, name)
+}
+
+// RemoveSlot 删掉一个空插槽。
+func (s *Service) RemoveSlot(gameID string, slotID string) error {
+	return s.store.RemoveSlot(gameID, slotID)
+}
+
+// DeleteSnapshot 删除一份快照。插槽里的和留底的都可以删。
+func (s *Service) DeleteSnapshot(gameID string, snapshotID string) error {
+	return s.store.DeleteSnapshot(gameID, snapshotID)
+}
+
+// ClearKept 清空一款游戏的留底。
+func (s *Service) ClearKept(gameID string) error {
+	_, err := s.store.ClearKept(gameID)
+	return err
+}
+
+// view 把库里的条目和此刻的本地状态拼成前端要的样子。
+func (s *Service) view(g store.Game, procs procTable) GameView {
+	v := GameView{
+		ID:         g.ID,
+		Name:       g.Name,
+		Path:       g.Path,
+		Source:     g.Source,
+		Trusted:    g.Trusted,
+		Kind:       g.Kind,
+		ExeNames:   g.ExeNames,
+		SteamAppID: g.SteamAppID,
+		Slots:      g.Slots,
+		Snapshots:  []SnapshotView{},
+		Running:    []string{},
+	}
+	local := inspectDir(g.Path, MaxSourceBytes)
+	v.Present, v.TooLarge = local.Present, local.TooLarge
+	v.LocalSize, v.LocalFiles = local.Size, local.Files
+	if !local.Latest.IsZero() {
+		v.LocalTime = local.Latest.Format(TimeLayout)
+	}
+	v.Running = s.running(g, procs)
+
+	snaps := slices.Clone(g.Snapshots)
+	slices.SortStableFunc(snaps, func(a, b store.Snapshot) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	for _, snap := range snaps {
+		v.Snapshots = append(v.Snapshots, s.snapshotView(snap))
+	}
+	return v
+}
+
+func (s *Service) snapshotView(snap store.Snapshot) SnapshotView {
+	_, err := os.Stat(s.store.ArchivePath(snap.ID))
+	return SnapshotView{
+		ID:          snap.ID,
+		SlotID:      snap.SlotID,
+		Origin:      snap.Origin,
+		Time:        snap.CreatedAt.Format(TimeLayout),
+		Size:        snap.Size,
+		ArchiveSize: snap.ArchiveSize,
+		FileCount:   snap.FileCount,
+		Missing:     err != nil,
+	}
+}
+
+// running 返回说明这款游戏正在运行的线索。空数组表示没查到，不等于一定没在运行。
+func (s *Service) running(g store.Game, procs procTable) []string {
+	// 一律给数组不给 null，前端按数组处理。
+	hits := []string{}
+	if procs != nil {
+		hits = append(hits, procs.Running(g.ExeNames, g.InstallDir)...)
+	}
+	// Unity 游戏运行期间一直开着 Player.log，别的进程独占不到它。
+	if g.Kind == "unity" && len(s.locked([]string{filepath.Join(g.Path, "Player.log")})) > 0 {
+		hits = append(hits, playerLogInUse)
+	}
+	slices.Sort(hits)
+	return slices.Compact(hits)
+}
+
+// checkSaveDir 拒绝明显不能当存档目录的路径：盘符根目录、系统目录本身或它的上级、
+// 和应用自己的存储目录重叠的地方。恢复时会整个替换这个目录，选错了代价太大。
+func (s *Service) checkSaveDir(dir string) error {
+	dir = filepath.Clean(dir)
+	if !filepath.IsAbs(dir) {
+		return errors.New("存档目录必须是绝对路径")
+	}
+	if filepath.Dir(dir) == dir {
+		return errors.New("不能把整个盘当成一款游戏的存档目录")
+	}
+	if overlaps(s.store.Root(), dir) {
+		return errors.New("存档目录不能和 SaveHub 自己的存储目录重叠")
+	}
+	for _, root := range []string{s.roots.Home, s.roots.LocalLow, s.roots.Roaming, s.roots.Local, s.roots.Documents, s.roots.SavedGames} {
+		if root != "" && (scan.NormPath(dir) == scan.NormPath(root) || within(dir, root)) {
+			return fmt.Errorf("%s 是系统目录，不能整个当成一款游戏的存档", dir)
+		}
+	}
+	return nil
+}
+
+// overlaps 判断两个目录是不是同一个，或者其中一个在另一个里面。
+func overlaps(a, b string) bool {
+	return scan.NormPath(a) == scan.NormPath(b) || within(a, b) || within(b, a)
+}
+
+// within 判断 child 是不是 parent 下面的路径。
+func within(parent, child string) bool {
+	return strings.HasPrefix(scan.NormPath(child), scan.NormPath(parent)+string(filepath.Separator))
+}
+
+// localInfo 是存档目录此刻的样子。
+type localInfo struct {
+	Present  bool
+	TooLarge bool
+	Size     int64
+	Files    int
+	Latest   time.Time
+}
+
+// inspectDir 统计存档目录：在不在、多大、多少个文件、最近一次改动是什么时候。
+// 总大小一超过 limit 就不往下数了，反正这么大的目录备份不了。
+func inspectDir(dir string, limit int64) localInfo {
+	var info localInfo
+	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if p == dir {
+			info.Present = d.IsDir()
+			if !d.IsDir() {
+				return filepath.SkipAll
+			}
+			return nil
+		}
+		if d.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		st, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		info.Size += st.Size()
+		info.Files++
+		if t := st.ModTime(); t.After(info.Latest) {
+			info.Latest = t
+		}
+		if info.Size > limit {
+			info.TooLarge = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return info
+}
