@@ -1,3 +1,5 @@
+<img src="build/appicon.png" align="right" width="128" alt="SaveHub 图标">
+
 # SaveHub
 
 游戏存档管理桌面应用，Windows 单机版。它会自己找到本机的游戏存档目录，把存档备份到应用自己的存储里，需要的时候再恢复回本地。不登录，不联网。
