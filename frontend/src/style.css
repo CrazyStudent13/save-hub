@@ -888,6 +888,17 @@ button.row-title {
   width: 100%;
 }
 
+/* 没有分类时的一句提示，不带边框，免得看着像个输入框。 */
+.cat-empty {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.cat-hint {
+  margin: 6px 0 0;
+  color: var(--danger);
+}
+
 .cat-new {
   display: flex;
   gap: 8px;

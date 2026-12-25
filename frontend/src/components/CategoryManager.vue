@@ -16,20 +16,31 @@ const emit = defineEmits<{
 const dialog = ref<HTMLElement | null>(null)
 const onTrap = trapFocus(dialog)
 const newName = ref('')
+const nameHint = ref('') // 名字为空就点新建时的提示
+const newInput = ref<HTMLInputElement | null>(null)
 const editing = ref('') // 正在改名的分类；空表示没有
 const editName = ref('')
 const editInput = ref<HTMLInputElement | null>(null)
 
 onMounted(async () => {
   await nextTick()
-  dialog.value?.focus()
+  // 一打开就能直接打字建分类。
+  newInput.value?.focus()
 })
 
 function submitCreate() {
   const name = newName.value.trim()
-  if (!name) return
+  if (!name) {
+    // 按钮不再置灰：点了没名字就提示一声，把光标放回输入框。
+    nameHint.value = '先给分类起个名字'
+    newInput.value?.focus()
+    return
+  }
   emit('create', name)
   newName.value = ''
+  nameHint.value = ''
+  // 连着建几个的时候不用再点一遍输入框。
+  nextTick(() => newInput.value?.focus())
 }
 
 function startRename(name: string) {
@@ -65,10 +76,8 @@ function submitRename() {
         <h3>管理分类</h3>
         <p class="modal-message">删除分类只是把标签从游戏上拿掉，游戏和存档都不受影响。</p>
 
-        <div class="rows">
-          <div v-if="!categories.length" class="row-info" style="padding: 10px 12px">
-            还没有分类。在下面建一个，再到游戏上挂。
-          </div>
+        <p v-if="!categories.length" class="cat-empty">还没有分类，在下面起个名字建一个，再到游戏上挂。</p>
+        <div v-else class="rows">
           <div v-for="(c, i) in categories" :key="c.name" class="row cat-row">
             <template v-if="editing === c.name">
               <input ref="editInput" v-model="editName" @keydown.enter="submitRename" @blur="submitRename" />
@@ -89,9 +98,10 @@ function submitRename() {
         </div>
 
         <form class="cat-new" @submit.prevent="submitCreate">
-          <input v-model="newName" placeholder="新分类的名字" aria-label="新分类的名字" />
-          <button type="submit" class="primary" :disabled="!newName.trim()">新建</button>
+          <input ref="newInput" v-model="newName" placeholder="新分类的名字" aria-label="新分类的名字" @input="nameHint = ''" />
+          <button type="submit" class="primary">新建</button>
         </form>
+        <p v-if="nameHint" class="cat-hint" role="status">{{ nameHint }}</p>
 
         <div class="modal-actions">
           <button @click="emit('close')">关闭</button>
