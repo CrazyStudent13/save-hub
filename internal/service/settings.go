@@ -1,0 +1,125 @@
+package service
+
+import (
+	"fmt"
+
+	"github.com/CrazyStudent13/save-hub/internal/config"
+	"github.com/CrazyStudent13/save-hub/internal/scan"
+)
+
+// Version 是应用的版本号，和 build/config.yml 里的 info.version 保持一致。
+const Version = "0.1.0"
+
+// SettingsView 是给前端看的设置：设置文件的内容，加上存储此刻的概况。
+type SettingsView struct {
+	DataDir          string      `json:"dataDir"`
+	DataDirFixed     bool        `json:"dataDirFixed"`     // 位置由环境变量写死，不能改
+	DataDirIsDefault bool        `json:"dataDirIsDefault"` // 还在默认位置上
+	SettingsWritable bool        `json:"settingsWritable"` // false 时改动只在本次运行内有效
+	SettingsError    string      `json:"settingsError"`    // 设置文件损坏时的原因，正常时为空
+	Theme            string      `json:"theme"`
+	Storage          StorageInfo `json:"storage"`
+	StorageError     string      `json:"storageError"` // 存储打不开时的原因，正常时为空
+	Version          string      `json:"version"`
+}
+
+// GetSettings 返回当前的设置和存储的概况。设置文件读不了、存储打不开时也照常返回，
+// 把原因放在对应的字段里，界面据此提示，而不是整个设置窗口打不开。
+func (s *Service) GetSettings() SettingsView {
+	s.mu.Lock()
+	theme, settingsErr := s.settings.EffectiveTheme(), s.settingsEr
+	s.mu.Unlock()
+
+	view := SettingsView{
+		DataDirFixed:     s.env.DataDirFixed,
+		DataDirIsDefault: sameDir(s.store.Root(), s.env.DefaultDataDir),
+		SettingsWritable: s.env.SettingsWritable,
+		Theme:            theme,
+		Version:          Version,
+	}
+	if settingsErr != nil {
+		view.SettingsError = settingsErr.Error()
+	}
+	if st, err := s.Storage(); err == nil {
+		view.DataDir, view.Storage = st.Root, st
+	} else {
+		view.StorageError = err.Error()
+	}
+	return view
+}
+
+// SetTheme 设置主题：system 跟随系统，light、dark 固定。
+// 设置不能落盘时只在本次运行内有效。
+func (s *Service) SetTheme(theme string) error {
+	if !config.ValidTheme(theme) {
+		return fmt.Errorf("未知的主题：%s", theme)
+	}
+	if s.env.SettingsWritable {
+		// 只动主题这一个字段，存档库的位置等别的设置原样保留。
+		cur, _ := config.Load(s.env.SettingsPath)
+		cur.Theme = theme
+		if err := config.Save(s.env.SettingsPath, cur); err != nil {
+			return err
+		}
+		s.mu.Lock()
+		s.settingsEr = nil
+		s.mu.Unlock()
+	}
+	s.mu.Lock()
+	s.settings.Theme = theme
+	dark, changed := s.dark(theme), s.themeChanged
+	s.mu.Unlock()
+	if changed != nil {
+		changed(dark)
+	}
+	return nil
+}
+
+// IsDark 返回当前主题此刻是不是深色。启动时窗口还没建好，main.go 用它定窗口的底色。
+//
+//wails:ignore
+func (s *Service) IsDark() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.dark(s.settings.EffectiveTheme())
+}
+
+// SetThemeHooks 接上和主题有关的两件事：问系统此刻是不是深色，以及主题变了之后要做的事
+// （比如改窗口背景色）。由 main.go 接，只给 Go 侧用。
+//
+//wails:ignore
+func (s *Service) SetThemeHooks(systemDark func() bool, changed func(dark bool)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.systemDark, s.themeChanged = systemDark, changed
+}
+
+// SystemThemeChanged 在系统的深浅色切换时调用：主题设成跟随系统时，把变化通知出去。
+//
+//wails:ignore
+func (s *Service) SystemThemeChanged() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.settings.EffectiveTheme() != config.ThemeSystem {
+		return
+	}
+	if s.themeChanged != nil {
+		s.themeChanged(s.dark(config.ThemeSystem))
+	}
+}
+
+// dark 返回一个主题设置此刻是不是深色。只在锁内调用。
+func (s *Service) dark(theme string) bool {
+	switch theme {
+	case config.ThemeDark:
+		return true
+	case config.ThemeLight:
+		return false
+	}
+	return s.systemDark != nil && s.systemDark()
+}
+
+// sameDir 判断两个路径是不是同一个目录，不区分大小写和斜杠的方向。
+func sameDir(a, b string) bool {
+	return a != "" && scan.NormPath(a) == scan.NormPath(b)
+}

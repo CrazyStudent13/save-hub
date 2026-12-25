@@ -3,11 +3,11 @@ package main
 import (
 	"embed"
 	"log"
-	"os"
-	"path/filepath"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"github.com/CrazyStudent13/save-hub/internal/config"
 	"github.com/CrazyStudent13/save-hub/internal/scan"
 	"github.com/CrazyStudent13/save-hub/internal/service"
 	"github.com/CrazyStudent13/save-hub/internal/store"
@@ -16,9 +16,30 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+// 窗口的背景色，和界面 style.css 里的 --bg 保持一致：内容画出来之前、拉动窗口大小时露出来的是它。
+var (
+	lightBackground = application.NewRGB(244, 244, 244)
+	darkBackground  = application.NewRGB(31, 31, 31)
+)
+
+func background(dark bool) application.RGBA {
+	if dark {
+		return darkBackground
+	}
+	return lightBackground
+}
+
 func main() {
 	roots := scan.DefaultRoots()
-	svc := service.New(openStore(roots), roots)
+	// 设置文件放在固定的位置，不跟着存档库搬。两个位置都可以用环境变量指到别处，开发和测试时隔离用。
+	loc := config.Locate(roots.Local)
+	dataDir, fixed := config.ResolveDataDir(roots.Local)
+	svc := service.New(openStore(dataDir), roots, service.Env{
+		SettingsPath:     loc.Path,
+		SettingsWritable: loc.Writable,
+		DataDirFixed:     fixed,
+		DefaultDataDir:   config.DefaultDataDir(roots.Local),
+	})
 
 	app := application.New(application.Options{
 		Name:        "SaveHub",
@@ -38,20 +59,29 @@ func main() {
 		MinWidth:         880,
 		MinHeight:        560,
 		URL:              "/",
-		BackgroundColour: application.NewRGB(244, 244, 244),
+		BackgroundColour: background(svc.IsDark()),
 	})
 
-	svc.SetFolderPicker(func() (string, error) {
+	svc.SetFolderPicker(func(title, startDir string) (string, error) {
 		picker := app.Dialog.OpenFile().
-			SetTitle("选择存档目录").
+			SetTitle(title).
 			CanChooseDirectories(true).
 			CanChooseFiles(false).
 			AttachToWindow(window)
-		// 默认打开到「文档」。不指定的话它会落在程序的当前目录，对用户来说没有意义。
-		if roots.Documents != "" {
-			picker.SetDirectory(roots.Documents)
+		// 不指定起始目录的话它会落在程序的当前目录，对用户来说没有意义。
+		if startDir != "" {
+			picker.SetDirectory(startDir)
 		}
 		return picker.PromptForSingleSelection()
+	})
+
+	// 背景色跟着主题走，免得深色下窗口边缘和启动的一瞬间露出白底。
+	svc.SetThemeHooks(
+		func() bool { return app.Env.IsDarkMode() },
+		func(dark bool) { window.SetBackgroundColour(background(dark)) },
+	)
+	app.Event.OnApplicationEvent(events.Common.ThemeChanged, func(*application.ApplicationEvent) {
+		svc.SystemThemeChanged()
 	})
 
 	// 启动时先嗅探一遍，界面一出来看到的就是本机的游戏。
@@ -64,14 +94,8 @@ func main() {
 	}
 }
 
-// openStore 打开应用自己的存储，默认在 Local\SaveHub。
-// 环境变量 SAVEHUB_DATA_DIR 可以指到别处，开发和测试时免得碰真实数据。
-// 打不开也不拦着应用启动：原因会经由服务报给界面。
-func openStore(roots scan.Roots) *store.Store {
-	dataDir := os.Getenv("SAVEHUB_DATA_DIR")
-	if dataDir == "" {
-		dataDir = filepath.Join(roots.Local, "SaveHub")
-	}
+// openStore 打开 dataDir 下的应用存储。打不开也不拦着应用启动：原因会经由服务报给界面。
+func openStore(dataDir string) *store.Store {
 	st, err := store.Open(dataDir)
 	if err != nil {
 		return store.Broken(err)

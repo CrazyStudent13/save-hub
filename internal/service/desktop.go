@@ -17,20 +17,20 @@ type StorageInfo struct {
 	Used  int64  `json:"used"`  // 压缩包总共占的字节
 }
 
-// SetFolderPicker 接上系统的「选择文件夹」对话框。Wails 的对话框要等应用启动后才能弹，
-// 所以由 main.go 接，这里不直接依赖它。只给 Go 侧用，不暴露给前端。
+// SetFolderPicker 接上系统的「选择文件夹」对话框，参数是对话框的标题和打开时所在的目录。
+// Wails 的对话框要等应用启动后才能弹，所以由 main.go 接，这里不直接依赖它。只给 Go 侧用，不暴露给前端。
 //
 //wails:ignore
-func (s *Service) SetFolderPicker(fn func() (string, error)) {
+func (s *Service) SetFolderPicker(fn func(title, startDir string) (string, error)) {
 	s.pickFolder = fn
 }
 
-// PickFolder 弹出系统的「选择文件夹」对话框，返回选中的路径。用户取消时返回空串。
+// PickFolder 弹出系统的「选择文件夹」对话框，让用户挑一个游戏的存档目录。用户取消时返回空串。
 func (s *Service) PickFolder() (string, error) {
 	if s.pickFolder == nil {
 		return "", errors.New("没有接上文件夹选择对话框")
 	}
-	return s.pickFolder()
+	return s.pickFolder("选择存档目录", s.roots.Documents)
 }
 
 // OpenPath 在系统的文件管理器里打开一个文件夹。

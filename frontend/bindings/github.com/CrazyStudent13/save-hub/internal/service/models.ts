@@ -107,6 +107,41 @@ export interface RestoreResult {
 }
 
 /**
+ * SettingsView 是给前端看的设置：设置文件的内容，加上存储此刻的概况。
+ */
+export interface SettingsView {
+    "dataDir": string;
+
+    /**
+     * 位置由环境变量写死，不能改
+     */
+    "dataDirFixed": boolean;
+
+    /**
+     * 还在默认位置上
+     */
+    "dataDirIsDefault": boolean;
+
+    /**
+     * false 时改动只在本次运行内有效
+     */
+    "settingsWritable": boolean;
+
+    /**
+     * 设置文件损坏时的原因，正常时为空
+     */
+    "settingsError": string;
+    "theme": string;
+    "storage": StorageInfo;
+
+    /**
+     * 存储打不开时的原因，正常时为空
+     */
+    "storageError": string;
+    "version": string;
+}
+
+/**
  * SnapshotView 是给前端看的一份快照。
  */
 export interface SnapshotView {

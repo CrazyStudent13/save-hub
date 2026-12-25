@@ -32,9 +32,10 @@ type fixture struct {
 	svc   *Service
 	home  string
 	roots scan.Roots
+	env   Env
 }
 
-// newFixture 在临时目录里搭一套假的系统目录和一个空的存储；
+// newFixture 在临时目录里搭一套假的系统目录和一个空的存储，设置文件也在临时目录里；
 // 进程表和文件占用都是「什么都没在运行」。
 func newFixture(t *testing.T) fixture {
 	t.Helper()
@@ -51,10 +52,15 @@ func newFixture(t *testing.T) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := New(st, roots)
+	env := Env{
+		SettingsPath:     filepath.Join(home, "config", "settings.json"),
+		SettingsWritable: true,
+		DefaultDataDir:   filepath.Join(home, "savehub-data"),
+	}
+	svc := New(st, roots, env)
 	svc.loadProcs = func() (procTable, error) { return fakeProcs{}, nil }
 	svc.locked = func([]string) []string { return nil }
-	return fixture{t: t, svc: svc, home: home, roots: roots}
+	return fixture{t: t, svc: svc, home: home, roots: roots, env: env}
 }
 
 func (f fixture) write(path, content string) {
@@ -808,15 +814,23 @@ func TestStorageAndPickFolder(t *testing.T) {
 	if _, err := f.svc.PickFolder(); err == nil {
 		t.Error("without a picker wired up PickFolder should say so instead of doing nothing")
 	}
-	f.svc.SetFolderPicker(func() (string, error) { return `D:\Some Game\Saves`, nil })
+	var gotTitle, gotDir string
+	f.svc.SetFolderPicker(func(title, startDir string) (string, error) {
+		gotTitle, gotDir = title, startDir
+		return `D:\Some Game\Saves`, nil
+	})
 	if got, err := f.svc.PickFolder(); err != nil || got != `D:\Some Game\Saves` {
 		t.Errorf("PickFolder = %q, %v", got, err)
+	}
+	// 挑的是游戏的存档目录，所以对话框从「文档」打开。
+	if gotTitle != "选择存档目录" || gotDir != f.roots.Documents {
+		t.Errorf("picker asked for %q in %q", gotTitle, gotDir)
 	}
 }
 
 func TestBrokenStoreIsReportedNotHidden(t *testing.T) {
 	cause := errors.New("存档库索引已损坏")
-	svc := New(store.Broken(cause), scan.Roots{Home: t.TempDir()})
+	svc := New(store.Broken(cause), scan.Roots{Home: t.TempDir()}, Env{})
 
 	// 界面一打开就调这三个；它们必须把原因报上来，而不是装作一个空库。
 	if games, err := svc.ListGames(); !errors.Is(err, cause) || len(games) != 0 {

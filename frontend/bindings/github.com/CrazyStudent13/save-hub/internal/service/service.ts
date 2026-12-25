@@ -49,6 +49,14 @@ export function DeleteSnapshot(gameID: string, snapshotID: string): $Cancellable
 }
 
 /**
+ * GetSettings 返回当前的设置和存储的概况。设置文件读不了、存储打不开时也照常返回，
+ * 把原因放在对应的字段里，界面据此提示，而不是整个设置窗口打不开。
+ */
+export function GetSettings(): $CancellablePromise<$models.SettingsView> {
+    return $Call.ByID(981039114);
+}
+
+/**
  * ListGames 返回全部游戏及其当前状态，按名称排序。
  */
 export function ListGames(): $CancellablePromise<$models.GameView[] | null> {
@@ -63,7 +71,7 @@ export function OpenPath(path: string): $CancellablePromise<void> {
 }
 
 /**
- * PickFolder 弹出系统的「选择文件夹」对话框，返回选中的路径。用户取消时返回空串。
+ * PickFolder 弹出系统的「选择文件夹」对话框，让用户挑一个游戏的存档目录。用户取消时返回空串。
  */
 export function PickFolder(): $CancellablePromise<string> {
     return $Call.ByID(2789046844);
@@ -128,6 +136,14 @@ export function Restore(gameID: string, snapshotID: string): $CancellablePromise
  */
 export function SetExeNames(gameID: string, exeNames: string): $CancellablePromise<void> {
     return $Call.ByID(231046923, gameID, exeNames);
+}
+
+/**
+ * SetTheme 设置主题：system 跟随系统，light、dark 固定。
+ * 设置不能落盘时只在本次运行内有效。
+ */
+export function SetTheme(theme: string): $CancellablePromise<void> {
+    return $Call.ByID(1303339804, theme);
 }
 
 /**

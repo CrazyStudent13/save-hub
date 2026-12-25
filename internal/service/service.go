@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/CrazyStudent13/save-hub/internal/config"
 	"github.com/CrazyStudent13/save-hub/internal/gameproc"
 	"github.com/CrazyStudent13/save-hub/internal/scan"
 	"github.com/CrazyStudent13/save-hub/internal/store"
@@ -34,24 +36,43 @@ type procTable interface {
 	Running(exeNames []string, installDir string) []string
 }
 
+// Env 是服务要知道的外部位置：设置文件在哪、能不能写，存档库的位置是不是被写死的。
+// 由 main.go 按环境变量算好传进来，测试里指到临时目录。
+type Env struct {
+	SettingsPath     string // 设置文件的完整路径
+	SettingsWritable bool   // false 时不读写设置文件，改动只在本次运行内有效
+	DataDirFixed     bool   // 存档库的位置由环境变量写死，界面不让改
+	DefaultDataDir   string // 用户没选过位置时存档库所在的地方
+}
+
 type Service struct {
 	store *store.Store
 	roots scan.Roots
+	env   Env
 
-	// 这几个在测试里替换，好不去碰真实的进程表、文件占用、目录换入和对话框。
-	loadProcs  func() (procTable, error)
-	locked     func(files []string) []string
-	rename     func(oldpath, newpath string) error
-	pickFolder func() (string, error)
+	mu         sync.Mutex
+	settings   config.Settings
+	settingsEr error // 设置文件损坏时的原因，读得出设置后清掉
+
+	// 这几个在测试里替换，好不去碰真实的进程表、文件占用、目录换入、对话框和窗口。
+	loadProcs    func() (procTable, error)
+	locked       func(files []string) []string
+	rename       func(oldpath, newpath string) error
+	pickFolder   func(title, startDir string) (string, error)
+	systemDark   func() bool // 系统此刻是不是深色
+	themeChanged func(dark bool)
 }
 
-// New 建一个服务。roots 是嗅探要用的系统目录。
+// New 建一个服务。roots 是嗅探要用的系统目录，env 说明设置和存档库的位置。
 // 存储打不开时传 store.Broken(err)：服务照常建得出来，每个操作都会把原因报给界面。
-func New(st *store.Store, roots scan.Roots) *Service {
-	s := &Service{store: st, roots: roots}
+func New(st *store.Store, roots scan.Roots, env Env) *Service {
+	s := &Service{store: st, roots: roots, env: env}
 	s.loadProcs = func() (procTable, error) { return gameproc.Load() }
 	s.locked = gameproc.Locked
 	s.rename = os.Rename
+	if env.SettingsWritable {
+		s.settings, s.settingsEr = config.Load(env.SettingsPath)
+	}
 	return s
 }
 
