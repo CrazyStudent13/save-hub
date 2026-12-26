@@ -32,7 +32,7 @@ feat(app): 恢复存档前自动保留当前本地存档
 - **type**：`feat` 新功能 / `fix` 修复 / `refactor` 重构（行为不变）/ `perf` 性能 / `style` 纯样式 / `docs` 文档 / `test` 测试 / `chore` 工程杂项 / `revert` 回滚；不要自造。
 - **scope 必填**，只能是：`app` `frontend` `repo`。
   - `app`：Go 侧，即 `main.go` 和 `internal/`。
-  - `frontend`：前端，即 `frontend/src/` 和 `frontend/index.html`。
+  - `frontend`：前端，即 `views/src/` 和 `views/index.html`。
   - `repo`：仓库级的东西，比如 `.gitignore`、`.agents/`、`AGENTS.md`、`README.md`、`build/` 下的构建配置。
   - 两侧都动了，选主要的那一侧；分不出主次就用 `repo`。禁止复合或自造 scope。
 - 主题用中文动宾结构，说清对象 / 结果；禁止「优化」「更新」「修复问题」「update」等空话；一个提交只讲一个主改动，不用 `+` / `/` 串事项，不贴文件列表。
@@ -42,11 +42,11 @@ feat(app): 恢复存档前自动保留当前本地存档
 ## 提交流程
 
 1. `git status --short` + `git diff --cached --name-only` 核对，只 `git add` 本次相关的路径；不要 `git add -A` / `git add .`。
-2. 不入库的东西都已经在 `.gitignore` 里（`bin/`、`frontend/dist/`、`frontend/node_modules/`、`.task/`、`.zcode/` 等）。`frontend/bindings/` 是 Go 侧生成的绑定，**必须入库**，跟着产生它的 Go 改动放进同一个提交。
+2. 不入库的东西都已经在 `.gitignore` 里（`bin/`、`views/dist/`、`views/node_modules/`、`.task/`、`.zcode/` 等）。`views/bindings/` 是 Go 侧生成的绑定，**必须入库**，跟着产生它的 Go 改动放进同一个提交。
 3. 独立目的拆成多个提交；尽量让每个提交都能单独构建。
 4. 提交前跑过相关检查，并在汇报里如实说明（没跑就说没跑）：Go 侧 `go vet . ./internal/...` 和 `go test ./internal/...`，前端 `npx vue-tsc --noEmit`，两侧都动了就 `wails3 build`。
 5. 用 `git commit -F <message-file>` 提交，文件按上面的格式写；不要 `git commit -am`。
-6. 提交信息由 `.githooks/commit-msg` 自动校验：失败了就按提示改 message 再提交，不要用 `--no-verify` 绕过。新克隆里钩子还没启用时，在仓库根目录执行 `git config core.hooksPath .githooks`（在 `frontend/` 里 `npm install` 的 `prepare` 脚本会自动设置，所以第一次构建之后就会生效）。
+6. 提交信息由 `.githooks/commit-msg` 自动校验：失败了就按提示改 message 再提交，不要用 `--no-verify` 绕过。新克隆里钩子还没启用时，在仓库根目录执行 `git config core.hooksPath .githooks`（在 `views/` 里 `npm install` 的 `prepare` 脚本会自动设置，所以第一次构建之后就会生效）。
 7. 用户只说「提交」就不 push、不打 tag、不改已有历史；推送、发版要用户另行发话。
 
 ## 特例

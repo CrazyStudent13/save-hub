@@ -1,6 +1,6 @@
 # 这几个文件每次构建都会被工具以 LF 重写：前端绑定由 wails3 生成，go.mod 和 go.sum 由 go mod tidy 写出。
 # 固定按 LF 检出。否则在 Windows 上 autocrlf 检出的是 CRLF，构建后它们会被标成已修改，内容却没有差异。
-frontend/bindings/** text eol=lf
+views/bindings/** text eol=lf
 go.mod text eol=lf
 go.sum text eol=lf
 

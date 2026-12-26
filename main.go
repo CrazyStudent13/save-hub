@@ -17,7 +17,7 @@ import (
 	"github.com/CrazyStudent13/save-hub/internal/store"
 )
 
-//go:embed all:frontend/dist
+//go:embed all:views/dist
 var assets embed.FS
 
 // 窗口的背景色，和界面 style.css 里的 --bg 保持一致：内容画出来之前、拉动窗口大小时露出来的是它。

@@ -17,7 +17,7 @@ tasks:
       - task: install:frontend:deps:{{.PACKAGE_MANAGER}}
 
   install:frontend:deps:npm:
-    dir: frontend
+    dir: views
     sources:
       - package.json
       - package-lock.json
@@ -30,7 +30,7 @@ tasks:
       - npm install
 
   install:frontend:deps:bun:
-    dir: frontend
+    dir: views
     sources:
       - package.json
       - bun.lock
@@ -44,7 +44,7 @@ tasks:
       - bun install
 
   install:frontend:deps:pnpm:
-    dir: frontend
+    dir: views
     sources:
       - package.json
       - pnpm-lock.yaml
@@ -57,7 +57,7 @@ tasks:
       - pnpm install
 
   install:frontend:deps:yarn:
-    dir: frontend
+    dir: views
     sources:
       - package.json
       - yarn.lock
@@ -74,11 +74,11 @@ tasks:
     summary: Build the frontend project
     # darwin:build:universal runs its per-arch builds as parallel deps, each of
     # which depends on this task. Without run:once the two executions race:
-    # one regenerates frontend/bindings (-clean deletes it first) while the
+    # one regenerates views/bindings (-clean deletes it first) while the
     # other's bundler is reading it, failing intermittently with
     # 'Could not resolve "./bindings/<pkg>"' (#4637).
     run: once
-    dir: frontend
+    dir: views
     sources:
       - "**/*"
       - exclude: node_modules/**/*
@@ -109,28 +109,28 @@ tasks:
       SCRIPT: "{{.SCRIPT}}"
 
   frontend:run:npm:
-    dir: frontend
+    dir: views
     cmds:
       - npm run {{.SCRIPT}} -q
     vars:
       SCRIPT: "{{.SCRIPT}}"
 
   frontend:run:yarn:
-    dir: frontend
+    dir: views
     cmds:
       - yarn {{.SCRIPT}}
     vars:
       SCRIPT: "{{.SCRIPT}}"
 
   frontend:run:pnpm:
-    dir: frontend
+    dir: views
     cmds:
       - pnpm run {{.SCRIPT}}
     vars:
       SCRIPT: "{{.SCRIPT}}"
 
   frontend:run:bun:
-    dir: frontend
+    dir: views
     cmds:
       - bun run {{.SCRIPT}}
     vars:
@@ -143,15 +143,16 @@ tasks:
       - task: go:mod:tidy
     sources:
       - "**/*.[jt]s"
-      - exclude: frontend/**/*
-      - frontend/bindings/**/*  # Rerun when switching between dev/production mode causes changes in output
+      - exclude: views/**/*
+      - views/bindings/**/*  # Rerun when switching between dev/production mode causes changes in output
       - "**/*.go"
       - go.mod
       - go.sum
     generates:
-      - frontend/bindings/**/*
+      - views/bindings/**/*
     cmds:
-      - wails3 generate bindings -f '{{.BUILD_FLAGS}}' -clean=true{{if eq .OBFUSCATED "true"}} -obfuscated{{end}} -ts -i
+      # -d 是输出目录。wails3 的默认值写死是 frontend/bindings，目录改名后必须显式给出。
+      - wails3 generate bindings -f '{{.BUILD_FLAGS}}' -clean=true -d views/bindings{{if eq .OBFUSCATED "true"}} -obfuscated{{end}} -ts -i
 
   generate:icons:
     summary: Generates the Windows `.ico` and Mac `.icns` from `appicon.png`.
@@ -173,22 +174,22 @@ tasks:
       - task: frontend:dev:{{.PACKAGE_MANAGER}}
 
   frontend:dev:npm:
-    dir: frontend
+    dir: views
     cmds:
       - npm run dev -- --port {{.VITE_PORT}} --strictPort
 
   frontend:dev:yarn:
-    dir: frontend
+    dir: views
     cmds:
       - yarn dev --port {{.VITE_PORT}} --strictPort
 
   frontend:dev:pnpm:
-    dir: frontend
+    dir: views
     cmds:
       - pnpm dev --port {{.VITE_PORT}} --strictPort
 
   frontend:dev:bun:
-    dir: frontend
+    dir: views
     cmds:
       - bun run dev --port {{.VITE_PORT}} --strictPort
 
