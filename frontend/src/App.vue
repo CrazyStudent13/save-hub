@@ -196,9 +196,31 @@ onMounted(() => {
   window.addEventListener('keydown', onKeydown)
   initTheme()
   start()
+  runningTimer = setInterval(() => {
+    if (!document.hidden) pollRunning()
+  }, runningPollMs)
 })
 
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  clearInterval(runningTimer)
+})
+
+// ---- 运行状态 ----
+// 「谁在运行」只在整表刷新时才算一遍，游戏从外面启动了或者退出了，列表上的绿色不会自己变。
+// 所以定时只查这一件事：Go 侧只看进程表和文件占用，不碰存档目录，很轻；结果直接改到列表上。
+// 窗口最小化的时候不打扰；查不了就保持原样，等下一轮。
+const runningPollMs = 3000
+let runningTimer: ReturnType<typeof setInterval> | undefined
+
+async function pollRunning() {
+  try {
+    const running = (await Service.RunningGames()) ?? {}
+    for (const g of games.value) g.running = running[g.id] ?? []
+  } catch {
+    // 这一轮查不到就算了，下一轮再试。
+  }
+}
 
 // ---- 工具栏 ----
 async function onRefresh() {
