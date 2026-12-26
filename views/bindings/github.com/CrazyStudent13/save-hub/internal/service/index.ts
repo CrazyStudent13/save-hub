@@ -16,6 +16,7 @@ export type {
     RestoreResult,
     SettingsView,
     SnapshotFile,
+    SnapshotFileSummary,
     SnapshotFileText,
     SnapshotView,
     StorageInfo

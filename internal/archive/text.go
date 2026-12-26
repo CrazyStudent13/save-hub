@@ -18,42 +18,51 @@ import (
 // maxBytes 是最多读多少字节，maxChars 是最多返回多少个字；truncated 表示还有内容没展示完。
 // 这里只读，不用来恢复；认不出文字时返回空串。
 func PreviewFile(dir, name string, maxBytes int64, maxChars int) (text string, truncated bool, err error) {
-	rel, err := safeRel(name)
+	data, more, err := ReadFileHead(dir, name, maxBytes)
 	if err != nil {
 		return "", false, err
+	}
+	text, cut := readableText(data, maxChars)
+	return text, more || cut, nil
+}
+
+// ReadFileHead 打开一份备份里的一个文件，只读开头 maxBytes 个字节。more 表示文件后面还有没读的。
+// 只读，不用来恢复。文件不是普通文件时算作没有这个文件。
+func ReadFileHead(dir, name string, maxBytes int64) (data []byte, more bool, err error) {
+	rel, err := safeRel(name)
+	if err != nil {
+		return nil, false, err
 	}
 	p := filepath.Join(dir, filepath.FromSlash(rel))
 	info, err := os.Lstat(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		if _, dirErr := os.Stat(dir); dirErr == nil {
-			return "", false, ErrEntryNotFound
+			return nil, false, ErrEntryNotFound
 		}
-		return "", false, err
+		return nil, false, err
 	}
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	if !info.Mode().IsRegular() {
-		return "", false, ErrEntryNotFound
+		return nil, false, ErrEntryNotFound
 	}
 	f, err := os.Open(p)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	defer f.Close()
 	if maxBytes <= 0 {
 		maxBytes = 64 << 10
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	data, err = io.ReadAll(io.LimitReader(f, maxBytes+1))
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
-	more := int64(len(data)) > maxBytes
-	if more {
-		data = data[:maxBytes]
+	if int64(len(data)) > maxBytes {
+		return data[:maxBytes], true, nil
 	}
-	text, cut := readableText(data, maxChars)
-	return text, more || cut, nil
+	return data, false, nil
 }
 
 // readableText 把一段字节里认得出的文字抽出来：连续的可打印字符算一串，控制字符当分隔。

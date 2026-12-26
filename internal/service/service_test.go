@@ -12,6 +12,7 @@ import (
 	"github.com/CrazyStudent13/save-hub/internal/archive"
 	"github.com/CrazyStudent13/save-hub/internal/scan"
 	"github.com/CrazyStudent13/save-hub/internal/store"
+	"github.com/CrazyStudent13/save-hub/internal/summary"
 )
 
 // fakeProcs 是进程表的桩：里面是「正在运行」的进程名。
@@ -596,6 +597,61 @@ func TestSnapshotFileTextShowsReadableText(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := f.svc.SnapshotFileText(g.ID, backup.SnapshotID, "slot1.dat"); err == nil || !strings.Contains(err.Error(), "不见了") {
+		t.Errorf("missing snapshot: err = %v", err)
+	}
+}
+
+// 摘要：认得出格式的给「字段 → 值」，认不出的说明一声、不算错；点错了都报清楚，只读不动任何东西。
+func TestSnapshotFileSummaryReadsByFormat(t *testing.T) {
+	f := newFixture(t)
+	save := f.newSaveDir("Knight", "{\"days\":43,\"money\":500}")
+	saveBytes := f.read(filepath.Join(save, "slot1.dat"))
+	g := f.add(save)
+	backup := f.backup(g)
+
+	got, err := f.svc.SnapshotFileSummary(g.ID, backup.SnapshotID, "slot1.dat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Format != summary.FormatJSON || got.Note != "" || got.Root == nil || len(got.Root.Children) != 2 {
+		t.Fatalf("summary = %+v, want JSON with two fields", got)
+	}
+	if c := got.Root.Children[0]; c.Name != "days" || c.Value != "43" || c.Kind != summary.Scalar {
+		t.Errorf("first field = %+v, want days = 43", c)
+	}
+	// 概况里按「像进度」的优先级给：钱排在日子前面，两项都在。
+	if len(got.Brief) != 2 || got.Brief[0].Name != "money" || got.Brief[1].Name != "days" || got.Hidden != 0 {
+		t.Errorf("brief = %+v hidden = %d, want money, days", got.Brief, got.Hidden)
+	}
+	if after := f.read(filepath.Join(save, "slot1.dat")); after != saveBytes {
+		t.Errorf("summarizing must not touch the save: %q", after)
+	}
+
+	// 配置式的文本和认不出格式的二进制。
+	f.write(filepath.Join(save, "cfg.ini"), "[player]\nmoney=500\n")
+	f.write(filepath.Join(save, "bin.dat"), "\x00\x01\x02\x03")
+	g = f.get(g.ID)
+	backup = f.backup(g)
+	if got, err = f.svc.SnapshotFileSummary(g.ID, backup.SnapshotID, "cfg.ini"); err != nil || got.Format != summary.FormatINI {
+		t.Errorf("ini file: summary = %+v err = %v, want ini", got, err)
+	}
+	if got, err = f.svc.SnapshotFileSummary(g.ID, backup.SnapshotID, "bin.dat"); err != nil || got.Format != "" || got.Root != nil || got.Note == "" {
+		t.Errorf("binary file: summary = %+v err = %v, want no format and a note", got, err)
+	}
+
+	if _, err := f.svc.SnapshotFileSummary("nope", backup.SnapshotID, "slot1.dat"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("unknown game: err = %v", err)
+	}
+	if _, err := f.svc.SnapshotFileSummary(g.ID, "nope", "slot1.dat"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("unknown snapshot: err = %v", err)
+	}
+	if _, err := f.svc.SnapshotFileSummary(g.ID, backup.SnapshotID, "nope.dat"); err == nil || !strings.Contains(err.Error(), "没有") {
+		t.Errorf("unknown file: err = %v", err)
+	}
+	if err := os.RemoveAll(f.svc.store.SnapshotDir(backup.SnapshotID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SnapshotFileSummary(g.ID, backup.SnapshotID, "slot1.dat"); err == nil || !strings.Contains(err.Error(), "不见了") {
 		t.Errorf("missing snapshot: err = %v", err)
 	}
 }

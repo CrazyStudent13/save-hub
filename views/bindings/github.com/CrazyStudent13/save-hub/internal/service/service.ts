@@ -277,6 +277,14 @@ export function SetTheme(theme: string): $CancellablePromise<void> {
 }
 
 /**
+ * SnapshotFileSummary 读一份备份里某个文件，按它的格式整理成摘要，给人挑备份的时候看个大概。
+ * 只读，不碰游戏里的存档。认不出格式不算错：Format 为空、Note 里说明，界面可以退回去看原始文字。
+ */
+export function SnapshotFileSummary(gameID: string, snapshotID: string, name: string): $CancellablePromise<$models.SnapshotFileSummary> {
+    return $Call.ByID(1106140357, gameID, snapshotID, name);
+}
+
+/**
  * SnapshotFileText 抓一份备份里某个文件开头能认出来的文字，给界面在弹窗里显示。
  * 只读，不碰游戏里的存档；认不出文字时 Text 为空，不算错。
  */

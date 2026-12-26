@@ -4,6 +4,9 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as summary$0 from "../summary/models.js";
 
 /**
  * BackupResult 是一次备份的结果。
@@ -240,6 +243,36 @@ export interface SnapshotFile {
      * 备份时这个文件的修改时间
      */
     "modified": string;
+}
+
+/**
+ * SnapshotFileSummary 是一份备份里某个文件的摘要。
+ */
+export interface SnapshotFileSummary {
+    /**
+     * json、ini、text、dotnet；认不出时为空
+     */
+    "format": string;
+
+    /**
+     * 「字段 → 值」的树；认不出格式时为空
+     */
+    "root": summary$0.Node | null;
+
+    /**
+     * 要说明的事，比如文件后面有认不出的内容；没有就空
+     */
+    "note": string;
+
+    /**
+     * 概况：挑出来像进度的顶层字段，最多几项
+     */
+    "brief": summary$0.Brief[] | null;
+
+    /**
+     * 没放进概况的顶层字段数
+     */
+    "hidden": number;
 }
 
 /**

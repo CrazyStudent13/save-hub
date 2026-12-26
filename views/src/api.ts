@@ -9,10 +9,12 @@ import type {
   RestoreResult,
   SettingsView,
   SnapshotFile,
+  SnapshotFileSummary,
   SnapshotView,
   StorageInfo,
 } from '../bindings/github.com/CrazyStudent13/save-hub/internal/service'
 import type { Slot } from '../bindings/github.com/CrazyStudent13/save-hub/internal/store/models'
+import type { Node as SummaryNode } from '../bindings/github.com/CrazyStudent13/save-hub/internal/summary/models'
 
 export {
   Service,
@@ -24,8 +26,18 @@ export {
   type SettingsView,
   type Slot,
   type SnapshotFile,
+  type SnapshotFileSummary,
   type SnapshotView,
   type StorageInfo,
+  type SummaryNode,
+}
+
+// 摘要认出来的格式对应的说法。值和 Go 侧的 Format 常量一致。
+export const formatLabel: Record<string, string> = {
+  json: 'JSON',
+  ini: '配置文件',
+  text: '纯文本',
+  dotnet: '.NET 序列化',
 }
 
 // 更换存放位置的两种方式。值和 Go 侧的 ModeSwitch、ModeMigrate 一致。
@@ -85,14 +97,36 @@ export function currentSnapshotIn(game: Game): SnapshotView | undefined {
 // 一个「加载状态」：没开始、正在做、做完了、出错了。
 export type LoadState = 'idle' | 'loading' | 'ready' | 'error'
 
-// 当前备份里的文件列表，加上点开看文字的状态。由主界面维护，详情页只管显示。
-export interface SaveFilesState {
-  files: SnapshotFile[]
-  listState: LoadState
-  listError: string
-  open: string // 展开了文字预览的文件名；空表示没展开
+// 点开一个文件之后显示的东西：按格式整理的摘要；认不出格式时退回去看原始文字。
+export interface FileView {
+  state: LoadState
+  error: string
+  summary: SnapshotFileSummary | null
+  rawWanted: boolean // 认不出格式时，要不要看原始文字
   text: string
   textMore: boolean
   textState: LoadState
   textError: string
+}
+
+export function emptyFileView(): FileView {
+  return {
+    state: 'idle',
+    error: '',
+    summary: null,
+    rawWanted: false,
+    text: '',
+    textMore: false,
+    textState: 'idle',
+    textError: '',
+  }
+}
+
+// 当前备份里的文件列表，加上点开看摘要的状态。由主界面维护，详情页只管显示。
+export interface SaveFilesState {
+  files: SnapshotFile[]
+  listState: LoadState
+  listError: string
+  open: string // 展开了摘要的文件名；空表示没展开
+  view: FileView
 }

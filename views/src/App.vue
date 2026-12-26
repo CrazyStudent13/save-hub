@@ -9,9 +9,10 @@ import CategoryMenu from './components/CategoryMenu.vue'
 import ContextMenu, { type MenuItem } from './components/ContextMenu.vue'
 import FileRestoreDialog from './components/FileRestoreDialog.vue'
 import { initTheme } from './theme'
-import { Service, currentSnapshotIn, errText, formatSize, normalizeGame } from './api'
+import { Service, currentSnapshotIn, emptyFileView, errText, formatSize, normalizeGame } from './api'
 import type {
   CategoryView,
+  FileView,
   Game,
   SaveFilesState,
   SettingsView,
@@ -351,7 +352,7 @@ async function onSetExe(game: Game) {
   const value = await ask({
     title: '设置游戏进程名',
     message:
-      'SaveHub 靠进程名判断游戏是不是在运行。填游戏主程序的名字，多个用逗号分开，没写 .exe 的会自动补上。\n留空则不再按进程名判断。',
+      'SaveHub 靠进程判断游戏是不是在运行：程序在游戏的安装目录里就算，不在的话看名字对不对得上这里填的。\n填游戏主程序的名字，多个用逗号分开，没写 .exe 的会自动补上。留空则只按安装目录判断。',
     inputLabel: '进程名',
     value: game.exeNames.join(', '),
     placeholder: '例如 hollow_knight.exe',
@@ -483,28 +484,22 @@ async function onSync(game: Game) {
   })
 }
 
-// 当前备份里的文件。主界面的「存档」直接一行一个文件：点恢复只放回那一个文件，点文字看里面能认出来的字。
+// 当前备份里的文件。主界面的「存档」直接一行一个文件：点恢复只放回那一个文件，点摘要看里面大概存了什么。
 const currentSnapshot = computed(() => (selected.value ? currentSnapshotIn(selected.value) ?? null : null))
 const saveFiles = reactive<SaveFilesState>({
   files: [],
   listState: 'idle',
   listError: '',
   open: '',
-  text: '',
-  textMore: false,
-  textState: 'idle',
-  textError: '',
+  view: emptyFileView(),
 })
 let saveFilesSeq = 0
-let saveTextSeq = 0
+let saveViewSeq = 0
 
-function clearSaveText() {
-  saveTextSeq++
+function clearFileView() {
+  saveViewSeq++
   saveFiles.open = ''
-  saveFiles.text = ''
-  saveFiles.textMore = false
-  saveFiles.textState = 'idle'
-  saveFiles.textError = ''
+  saveFiles.view = emptyFileView()
 }
 
 async function loadCurrentFiles() {
@@ -513,7 +508,7 @@ async function loadCurrentFiles() {
   const seq = ++saveFilesSeq
   saveFiles.files = []
   saveFiles.listError = ''
-  clearSaveText()
+  clearFileView()
   if (!game || !snap) {
     saveFiles.listState = 'idle'
     return
@@ -547,30 +542,53 @@ watch(
   },
 )
 
-async function onShowFileText(file: string) {
+// 点一个文件的「摘要」：按格式整理出「字段 → 值」。认不出格式的，Go 侧会说明一声，不算错。
+async function onShowFileSummary(file: string) {
   const game = selected.value
   const snap = currentSnapshot.value
   if (!game || !snap) return
   if (saveFiles.open === file) {
-    clearSaveText()
+    clearFileView()
     return
   }
-  const seq = ++saveTextSeq
+  const seq = ++saveViewSeq
   saveFiles.open = file
-  saveFiles.text = ''
-  saveFiles.textMore = false
-  saveFiles.textState = 'loading'
-  saveFiles.textError = ''
+  saveFiles.view = { ...emptyFileView(), state: 'loading' }
+  try {
+    const result = await Service.SnapshotFileSummary(game.id, snap.id, file)
+    if (seq !== saveViewSeq || saveFiles.open !== file) return
+    saveFiles.view.summary = result ?? null
+    saveFiles.view.state = 'ready'
+  } catch (err) {
+    if (seq !== saveViewSeq || saveFiles.open !== file) return
+    saveFiles.view.state = 'error'
+    saveFiles.view.error = errText(err)
+  }
+}
+
+// 认不出格式的文件，用户想看看原始文字。
+async function onShowFileRaw() {
+  const game = selected.value
+  const snap = currentSnapshot.value
+  const file = saveFiles.open
+  if (!game || !snap || !file) return
+  const seq = saveViewSeq
+  const view = saveFiles.view
+  view.rawWanted = true
+  view.text = ''
+  view.textMore = false
+  view.textState = 'loading'
+  view.textError = ''
   try {
     const result = await Service.SnapshotFileText(game.id, snap.id, file)
-    if (seq !== saveTextSeq || saveFiles.open !== file) return
-    saveFiles.text = result?.text ?? ''
-    saveFiles.textMore = result?.truncated ?? false
-    saveFiles.textState = 'ready'
+    if (seq !== saveViewSeq || saveFiles.view !== view) return
+    view.text = result?.text ?? ''
+    view.textMore = result?.truncated ?? false
+    view.textState = 'ready'
   } catch (err) {
-    if (seq !== saveTextSeq || saveFiles.open !== file) return
-    saveFiles.textState = 'error'
-    saveFiles.textError = errText(err)
+    if (seq !== saveViewSeq || saveFiles.view !== view) return
+    view.textState = 'error'
+    view.textError = errText(err)
   }
 }
 
@@ -636,41 +654,48 @@ const fileRestore = ref<{ gameId: string; snap: SnapshotView; where: string } | 
 const fileList = ref<SnapshotFile[]>([])
 const fileListState = ref<'loading' | 'ready' | 'error'>('loading')
 const fileListError = ref('')
-// 弹窗里选中的文件能认出来的文字。点一个文件才去读，只读不写。
-const fileText = ref('')
-const fileTextMore = ref(false)
-const fileTextState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
-const fileTextError = ref('')
-let fileTextSeq = 0
+// 弹窗里选中的文件的摘要；认不出格式时退回去看原始文字。点一个文件才去读，只读不写。
+const fileView = ref<FileView>(emptyFileView())
+let fileViewSeq = 0
 // 弹窗开着的时候，游戏还在不在运行要以列表里此刻的状态为准（每三秒会刷新一遍）。
 const fileRestoreGame = computed(() => games.value.find((g) => g.id === fileRestore.value?.gameId) ?? null)
 
-function resetFileText() {
-  fileTextSeq++
-  fileText.value = ''
-  fileTextMore.value = false
-  fileTextState.value = 'idle'
-  fileTextError.value = ''
+function resetFileView() {
+  fileViewSeq++
+  fileView.value = emptyFileView()
 }
 
 async function onPickFile(file: string) {
   const target = fileRestore.value
   if (!target) return
-  const seq = ++fileTextSeq
-  fileText.value = ''
-  fileTextMore.value = false
-  fileTextState.value = 'loading'
-  fileTextError.value = ''
+  const seq = ++fileViewSeq
+  const stale = () => seq !== fileViewSeq || fileRestore.value?.snap.id !== target.snap.id
+  fileView.value = { ...emptyFileView(), state: 'loading' }
+  // 后面改的是 fileView.value 本身（响应式代理），改赋进去的那个原始对象界面不会跟着更新。
+  const view = fileView.value
   try {
-    const result = await Service.SnapshotFileText(target.gameId, target.snap.id, file)
-    if (seq !== fileTextSeq || fileRestore.value?.snap.id !== target.snap.id) return
-    fileText.value = result?.text ?? ''
-    fileTextMore.value = result?.truncated ?? false
-    fileTextState.value = 'ready'
+    const result = await Service.SnapshotFileSummary(target.gameId, target.snap.id, file)
+    if (stale()) return
+    view.summary = result ?? null
+    view.state = 'ready'
+    if (result?.root) return
+    // 认不出格式：这里是为了认文件，直接退回去看原始文字。
+    view.rawWanted = true
+    view.textState = 'loading'
+    const text = await Service.SnapshotFileText(target.gameId, target.snap.id, file)
+    if (stale()) return
+    view.text = text?.text ?? ''
+    view.textMore = text?.truncated ?? false
+    view.textState = 'ready'
   } catch (err) {
-    if (seq !== fileTextSeq || fileRestore.value?.snap.id !== target.snap.id) return
-    fileTextState.value = 'error'
-    fileTextError.value = errText(err)
+    if (stale()) return
+    if (view.rawWanted) {
+      view.textState = 'error'
+      view.textError = errText(err)
+    } else {
+      view.state = 'error'
+      view.error = errText(err)
+    }
   }
 }
 
@@ -680,7 +705,7 @@ async function openFileRestore(game: Game, snap: SnapshotView) {
   fileList.value = []
   fileListState.value = 'loading'
   fileListError.value = ''
-  resetFileText()
+  resetFileView()
   try {
     const files = (await Service.SnapshotFiles(game.id, snap.id)) ?? []
     // 读清单的这会儿用户可能已经关了弹窗，或者换了一份备份。
@@ -698,7 +723,7 @@ async function openFileRestore(game: Game, snap: SnapshotView) {
 
 function closeFileRestore() {
   fileRestore.value = null
-  resetFileText()
+  resetFileView()
 }
 
 async function onRestoreFile(file: string) {
@@ -790,7 +815,8 @@ async function onRestoreFile(file: string) {
           @sync="selected && onSync(selected)"
           @restore="(snap) => selected && onRestore(selected, snap)"
           @restore-file="(file) => selected && onRestoreSaveFile(selected, file)"
-          @show-file-text="onShowFileText"
+          @show-file-summary="onShowFileSummary"
+          @show-file-raw="onShowFileRaw"
           @restore-files="(snap) => selected && openFileRestore(selected, snap)"
           @delete-snapshot="(snap) => selected && onDeleteSnapshot(selected, snap)"
           @launch="selected && onLaunch(selected)"
@@ -856,10 +882,7 @@ async function onRestoreFile(file: string) {
       :error="fileListError"
       :running="fileRestoreGame.running"
       :busy="busy"
-      :text="fileText"
-      :text-state="fileTextState"
-      :text-error="fileTextError"
-      :text-more="fileTextMore"
+      :view="fileView"
       @close="closeFileRestore"
       @restore="onRestoreFile"
       @pick="onPickFile"

@@ -3,8 +3,9 @@
 // 真正动手的都在父组件里，这里只收集意图。
 import { computed, nextTick, ref, watch } from 'vue'
 import DialogFrame from './DialogFrame.vue'
+import FileViewPanel from './FileViewPanel.vue'
 import { formatSize } from '../api'
-import type { SnapshotFile } from '../api'
+import type { FileView, SnapshotFile } from '../api'
 
 const props = defineProps<{
   where: string // 这份备份在哪儿：「存档 3」里的备份，或者这份留底
@@ -14,10 +15,7 @@ const props = defineProps<{
   error: string
   running: string[] // 说明游戏正在运行的线索；空表示没查到在运行
   busy: boolean
-  text: string // 选中的文件里能认出来的文字
-  textState: 'idle' | 'loading' | 'ready' | 'error'
-  textError: string
-  textMore: boolean // 文字只显示了开头一部分
+  view: FileView // 选中的文件的摘要；认不出格式时是原始文字
 }>()
 const emit = defineEmits<{ close: []; restore: [file: string]; pick: [file: string] }>()
 
@@ -43,7 +41,7 @@ const shown = computed(() => {
   return props.files.filter((f) => f.name.toLowerCase().includes(q))
 })
 
-// 选中一个文件：告诉父组件，好去读它里面能认出来的文字。
+// 选中一个文件：告诉父组件，好去读它的摘要。
 function pick(name: string) {
   if (selected.value === name) return
   selected.value = name
@@ -118,17 +116,12 @@ const actionTitle = computed(() => {
         </div>
 
         <div class="file-preview">
-          <div class="file-preview-label">文件里能认出来的文字</div>
-          <p v-if="textState === 'idle'" class="file-note">点选一个文件，这里显示它里面能认出来的文字。</p>
-          <p v-else-if="textState === 'loading'" class="file-note">正在认字…</p>
-          <p v-else-if="textState === 'error'" class="file-note error">{{ textError }}</p>
-          <p v-else-if="!text" class="file-note">这个文件里没有能认出来的文字，可能不是文本格式。</p>
-          <pre v-else class="file-text">{{ text }}</pre>
+          <div class="file-preview-label">文件里存了什么</div>
+          <p v-if="view.state === 'idle'" class="file-note">点选一个文件，这里显示它的摘要。</p>
+          <FileViewPanel v-else :view="view" />
         </div>
 
-        <p v-if="textState === 'ready' && text && textMore" class="file-note">内容太多，只显示了开头一部分。</p>
-
-        <p class="file-note file-hint">SaveHub 认不出哪个文件对应游戏里的哪个存档，认不准就按修改时间和上面的文字找。</p>
+        <p class="file-note file-hint">SaveHub 认不出哪个文件对应游戏里的哪个存档，认不准就按修改时间和上面的摘要找。</p>
       </template>
 
       <!-- 读不到文件、或者本来就没有文件时，没有什么可选，底下的提示和按钮就不摆了。 -->

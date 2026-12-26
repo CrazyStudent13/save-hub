@@ -4,6 +4,7 @@ import { currentSnapshotIn, formatSize, originLabel } from '../api'
 import type { CategoryView, Game, SaveFilesState, SnapshotView } from '../api'
 import CategoryMenu from './CategoryMenu.vue'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
+import FileViewPanel from './FileViewPanel.vue'
 
 const props = defineProps<{ game: Game; busy: boolean; categories: CategoryView[]; files: SaveFilesState }>()
 
@@ -11,7 +12,8 @@ const emit = defineEmits<{
   sync: []
   restore: [snapshot: SnapshotView]
   restoreFile: [file: string] // 只把当前备份里的某一个文件放回游戏
-  showFileText: [file: string] // 展开/收起一个文件里能认出来的文字
+  showFileSummary: [file: string] // 展开/收起一个文件的摘要
+  showFileRaw: [] // 认不出格式时，退回去看原始文字
   restoreFiles: [snapshot: SnapshotView] // 留底里挑文件：列出这份备份里的文件，挑一个放回去
   deleteSnapshot: [snapshot: SnapshotView]
   launch: []
@@ -224,7 +226,7 @@ function summary(snap: SnapshotView): string {
       </div>
       <p v-else class="save-empty muted">还没有备份。点「同步存档」把游戏现在的存档存进来。</p>
 
-      <!-- 当前备份里的每个存档文件各占一行：点「恢复」只放回这一个，「文字」看里面能认出来的字。 -->
+      <!-- 当前备份里的每个存档文件各占一行：点「恢复」只放回这一个，点「摘要」看看里面大概存了什么。 -->
       <div v-if="current && !current.missing" class="save-files">
         <p v-if="files.listState === 'idle' || files.listState === 'loading'" class="save-file-note">
           正在读取备份里的存档…
@@ -248,21 +250,16 @@ function summary(snap: SnapshotView): string {
                 </button>
                 <button
                   :disabled="busy"
-                  :title="files.open === f.name ? '收起文字' : '看看这个文件里能认出来的文字'"
-                  @click="emit('showFileText', f.name)"
+                  :title="files.open === f.name ? '收起摘要' : '看看这个文件里大概存了什么'"
+                  :aria-expanded="files.open === f.name"
+                  @click="emit('showFileSummary', f.name)"
                 >
-                  {{ files.open === f.name ? '收起文字' : '文字' }}
+                  {{ files.open === f.name ? '收起' : '摘要' }}
                 </button>
               </div>
             </div>
-            <div v-if="files.open === f.name" class="save-file-text">
-              <p v-if="files.textState === 'loading' || files.textState === 'idle'" class="file-note">正在认字…</p>
-              <p v-else-if="files.textState === 'error'" class="file-note error">{{ files.textError }}</p>
-              <p v-else-if="!files.text" class="file-note">这个文件里没有能认出来的文字，可能不是文本格式。</p>
-              <template v-else>
-                <pre class="file-text">{{ files.text }}</pre>
-                <p v-if="files.textMore" class="file-note">内容太多，只显示了开头一部分。</p>
-              </template>
+            <div v-if="files.open === f.name" class="save-file-view">
+              <FileViewPanel :view="files.view" @raw="emit('showFileRaw')" />
             </div>
           </div>
         </div>

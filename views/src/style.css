@@ -773,18 +773,162 @@ input::placeholder {
   overflow-wrap: anywhere;
 }
 
-.save-file-text {
+.save-file-view {
   padding: 8px 12px 10px;
   border-top: 1px solid var(--border);
   background: var(--bg);
 }
 
-.save-file-text .file-note {
+.save-file-view .file-note {
   margin: 0;
 }
 
-.save-file-text .file-text + .file-note {
+.save-file-view .file-text + .file-note {
   margin-top: 4px;
+}
+
+/* ---- 摘要：格式和说明，下面是「字段 → 值」的树 ----
+   列表和对象默认收起，只给一行概况，点一下展开。 */
+.summary {
+  font-size: 13px;
+}
+
+.summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.summary-format {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.summary .file-note {
+  margin: 0 0 4px;
+}
+
+.summary-tree {
+  padding: 4px 0;
+}
+
+.sum-leaf {
+  display: flex;
+  gap: 8px;
+  min-height: 22px;
+  line-height: 22px;
+}
+
+/* 字段名太长时换行，别把值挤没。 */
+.sum-name {
+  flex: none;
+  max-width: 45%;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* 概况那一行高度是定的，名字不换行，长了截断加省略号。 */
+.sum-row .sum-name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sum-value {
+  min-width: 0;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.sum-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 22px;
+  padding: 0 4px 0 0;
+  line-height: 22px;
+  border-radius: var(--radius);
+}
+
+/* 能展开的那一行是个按钮，看着要和普通的一行一样。 */
+button.sum-row {
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+button.sum-row:hover:not(:disabled) {
+  background: var(--panel-hover);
+}
+
+.sum-twist {
+  flex: none;
+  width: 10px;
+  color: var(--muted);
+}
+
+.sum-kind {
+  flex: none;
+  color: var(--accent);
+}
+
+.sum-count {
+  flex: none;
+  color: var(--muted);
+}
+
+/* 预览太长就截断，悬停看全。 */
+.sum-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sum-children {
+  margin-left: 5px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+}
+
+/* 列表里全是数字或字符串时，展开后挨个排成一段。 */
+.sum-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+
+.sum-more {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 22px;
+}
+
+/* 概况底下那一行：没列出来的数量、说明和「全部内容」按钮。 */
+.summary-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin-top: 4px;
+}
+
+.summary-foot .file-note {
+  margin: 0;
+  font-size: 12px;
+}
+
+.summary-foot button.link {
+  font-size: 13px;
 }
 
 .banner {
