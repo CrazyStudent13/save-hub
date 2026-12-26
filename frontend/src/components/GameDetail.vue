@@ -58,6 +58,14 @@ const engineLabel: Record<string, string> = {
   'steam-emu': 'Steam 模拟器',
 }
 
+// 头部的分类标签，按分类总名单的顺序排，和左边分类树里一致。
+const gameTags = computed(() =>
+  [...props.game.categories].sort(
+    (a, b) =>
+      props.categories.findIndex((c) => c.name === a) - props.categories.findIndex((c) => c.name === b),
+  ),
+)
+
 function summary(snap: SnapshotView): string {
   return `${snap.fileCount} 个文件 · ${formatSize(snap.size)}`
 }
@@ -79,6 +87,9 @@ function summary(snap: SnapshotView): string {
             本地 {{ game.localFiles }} 个文件 · {{ formatSize(game.localSize) }}
             <template v-if="game.localTime"> · 改动于 {{ game.localTime }}</template>
           </span>
+        </div>
+        <div v-if="gameTags.length" class="detail-tags">
+          <span v-for="c in gameTags" :key="c" class="chip">{{ c }}</span>
         </div>
       </div>
       <div class="detail-actions">

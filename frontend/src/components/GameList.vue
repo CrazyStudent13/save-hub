@@ -7,7 +7,7 @@ import type { CategoryView, Game } from '../api'
 // games 是已经按分类和搜索条件筛过的列表，筛选在 App.vue 里做，选中哪一款也以它为准。
 // total 是库里全部游戏数，用来区分「一个游戏都没有」和「筛不出东西来」。
 // uncategorized 是没挂任何分类的游戏数（按全库算，不是按筛过的）。
-// categories 是分类总名单，筛选下拉和行上的小标签都用它定顺序。
+// categories 是分类总名单，筛选下拉和分类树都用它定顺序。
 const props = defineProps<{
   games: Game[]
   total: number
@@ -103,7 +103,6 @@ const groups = computed(() => {
         v-for="g in games"
         :key="g.id"
         :game="g"
-        :categories="categories"
         :selected-id="selectedId"
         @select="$emit('select', $event)"
         @menu="(game, x, y) => $emit('menu', game, x, y)"
@@ -125,7 +124,6 @@ const groups = computed(() => {
             v-for="g in group.games"
             :key="group.name + g.id"
             :game="g"
-            :categories="categories"
             :selected-id="selectedId"
             @select="$emit('select', $event)"
             @menu="(game, x, y) => $emit('menu', game, x, y)"

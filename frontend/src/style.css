@@ -531,19 +531,26 @@ input::placeholder {
   color: var(--danger);
 }
 
-/* 行上的分类小标签。 */
+/* 分类小标签：只在右侧详情头部显示。 */
 .chip {
   flex: none;
-  max-width: 72px;
+  max-width: 160px;
   overflow: hidden;
-  padding: 0 4px;
+  padding: 0 6px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   color: var(--muted);
   font-size: 11px;
-  line-height: 16px;
+  line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.detail-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
 }
 
 /* ---- 右侧详情 ---- */
