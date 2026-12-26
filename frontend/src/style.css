@@ -16,6 +16,7 @@
   --warn-border: #e6c36a;
   --warn-text: #6a4a00;
   --selected: #e3ecfa;
+  --text-dim: #8a8a8a;
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
   --radius: 4px;
   font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB",
@@ -40,6 +41,7 @@
   --warn-border: #7d6722;
   --warn-text: #f1d78a;
   --selected: #33415a;
+  --text-dim: #868686;
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
 }
 
@@ -476,14 +478,16 @@ input::placeholder {
   font-weight: 600;
 }
 
-/* 未安装的游戏整行变灰：图标去色减淡，名字用次要色，和已安装的区分开。 */
+/* 不能确定还装着的游戏整行变灰：卸载了的，或者没找到安装目录的。
+   名字用明显的浅灰、字号放大一点，图标去色减淡，和确定装着的一眼能分开。 */
 .game-item.missing .game-icon {
   filter: grayscale(1);
-  opacity: 0.45;
+  opacity: 0.4;
 }
 
 .game-item.missing .game-name {
-  color: var(--muted);
+  color: var(--text-dim);
+  font-size: 14px;
 }
 
 .running-dot {

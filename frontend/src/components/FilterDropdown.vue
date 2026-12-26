@@ -3,7 +3,8 @@
 // （原生下拉的弹出部分样式改不了，和圆角按钮拼在一起很难看）。
 import { computed, ref } from 'vue'
 
-export type FilterOption = { value: string | null; label: string }
+// short 是按钮上显示的简短说法（侧栏窄，带计数的全名放不下）；不填就用 label。
+export type FilterOption = { value: string | null; label: string; short?: string }
 
 const props = defineProps<{ options: FilterOption[] }>()
 const model = defineModel<string | null>({ required: true })
@@ -37,8 +38,8 @@ function pick(value: string | null) {
 </script>
 
 <template>
-  <button ref="btn" class="filter-btn" :aria-label="current?.label" @click="toggle">
-    <span class="filter-label">{{ current?.label }}</span>
+  <button ref="btn" class="filter-btn" :aria-label="current?.label" :title="current?.label" @click="toggle">
+    <span class="filter-label">{{ current?.short ?? current?.label }}</span>
     <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M2.5 4.5L6 8l3.5-3.5" />
     </svg>

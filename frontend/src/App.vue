@@ -25,7 +25,7 @@ const settings = ref<SettingsView | null>(null)
 const categories = ref<CategoryView[]>([])
 // null 是全部分类，空串是未分类，其他是分类名。
 const catFilter = ref<string | null>(null)
-// null 是全部状态；installed 是本地已安装，uninstalled 是本地未安装。
+// null 是全部状态；installed、uninstalled、unknown 和 Go 侧的 InstallState 一致。
 const statusFilter = ref<string | null>(null)
 const catMgrOpen = ref(false)
 // 列表行上右键弹出的菜单和它里面的「设置分类」面板。
@@ -35,15 +35,18 @@ const rowCatMenu = ref<{ x: number; y: number; game: Game } | null>(null)
 const selected = computed(() => games.value.find((g) => g.id === selectedId.value) ?? null)
 // 没挂任何分类的游戏数，按全库算。
 const uncategorizedCount = computed(() => games.value.filter((g) => !g.categories.length).length)
-// 安装状态数，按全库算，给筛选下拉当提示。
-const installedCount = computed(() => games.value.filter((g) => g.installed).length)
-const uninstalledCount = computed(() => games.value.length - installedCount.value)
+// 三种安装状态的数量，按全库算，给筛选下拉用。
+function countInstallState(state: string): number {
+  return games.value.filter((g) => g.installState === state).length
+}
+const installedCount = computed(() => countInstallState('installed'))
+const uninstalledCount = computed(() => countInstallState('uninstalled'))
+const unknownCount = computed(() => countInstallState('unknown'))
 
 // 状态、分类和搜索框一起作用后的列表，左侧显示的就是它。
 const shownGames = computed(() => {
   const matched = games.value.filter((g) => {
-    if (statusFilter.value === 'installed' && !g.installed) return false
-    if (statusFilter.value === 'uninstalled' && g.installed) return false
+    if (statusFilter.value !== null && g.installState !== statusFilter.value) return false
     if (catFilter.value === null) return true
     if (catFilter.value === '') return g.categories.length === 0
     return g.categories.includes(catFilter.value)
@@ -491,6 +494,7 @@ async function onClearKept(game: Game) {
         :uncategorized="uncategorizedCount"
         :installed-count="installedCount"
         :uninstalled-count="uninstalledCount"
+        :unknown-count="unknownCount"
         :selected-id="selectedId"
         @select="selectedId = $event"
         @manage-categories="catMgrOpen = true"

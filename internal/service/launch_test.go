@@ -202,31 +202,38 @@ func TestLaunchGameErrors(t *testing.T) {
 	}
 }
 
-func TestViewInstalledFlags(t *testing.T) {
+func TestViewInstallState(t *testing.T) {
 	f := newFixture(t)
 
 	// 有安装目录且还在：已安装、能启动。
 	live := f.addLaunchGame("装着的", "", filepath.Join(f.home, "games", "live"), "")
 	f.write(filepath.Join(f.home, "games", "live", "game.exe"), "exe")
 	live = f.get(live.ID)
-	if !live.Installed || !live.CanLaunch {
-		t.Errorf("live install: installed=%v canLaunch=%v, want true true", live.Installed, live.CanLaunch)
+	if live.InstallState != InstallYes || !live.CanLaunch {
+		t.Errorf("live install: state=%q canLaunch=%v, want installed and launchable", live.InstallState, live.CanLaunch)
 	}
 
-	// 安装目录没了、存档还在：算未安装。
+	// 安装目录没了、存档还在：未安装。
 	dead := f.addLaunchGame("卸载过的", "", filepath.Join(f.home, "games", "dead"), "")
 	dead = f.get(dead.ID)
-	if dead.Installed || dead.CanLaunch {
-		t.Errorf("dead install: installed=%v canLaunch=%v, want false false", dead.Installed, dead.CanLaunch)
+	if dead.InstallState != InstallNo || dead.CanLaunch {
+		t.Errorf("dead install: state=%q canLaunch=%v, want uninstalled and not launchable", dead.InstallState, dead.CanLaunch)
 	}
 
-	// 手动添加、没有安装线索：拿存档目录在不在凑合判断，算已安装，但启动不了。
+	// 没有任何安装线索、存档目录还在：不知道装没装，不能当成已安装。
 	manual := f.add(f.newSaveDir("手动游戏", "save"))
-	if !manual.Installed {
-		t.Error("a manual game with a present save dir should count as installed")
+	if manual.Present != true || manual.InstallState != InstallUnknown {
+		t.Errorf("no install info: present=%v state=%q, want unknown", manual.Present, manual.InstallState)
 	}
 	if manual.CanLaunch {
 		t.Error("a manual game without install info should not be launchable")
+	}
+
+	// Steam 的安装清单里有它：算装着，启动交给 Steam。
+	steam := f.addLaunchGame("Steam 游戏", "", "", "12345")
+	steam = f.get(steam.ID)
+	if steam.InstallState != InstallYes || !steam.CanLaunch {
+		t.Errorf("steam game: state=%q canLaunch=%v, want installed and launchable", steam.InstallState, steam.CanLaunch)
 	}
 }
 
@@ -308,20 +315,20 @@ func TestSetInstallDir(t *testing.T) {
 		t.Fatalf("SetInstallDir: %v", err)
 	}
 	got := f.get(g.ID)
-	if got.InstallDir != dir || !got.Installed || !got.CanLaunch {
-		t.Errorf("installed=%v canLaunch=%v installDir=%q, want all set", got.Installed, got.CanLaunch, got.InstallDir)
+	if got.InstallDir != dir || got.InstallState != InstallYes || !got.CanLaunch {
+		t.Errorf("state=%q canLaunch=%v installDir=%q, want installed, launchable, %s", got.InstallState, got.CanLaunch, got.InstallDir, dir)
 	}
 
 	// 不存在的目录不能指定。
 	if err := f.svc.SetInstallDir(g.ID, filepath.Join(f.home, "nope")); err == nil {
 		t.Error("setting a nonexistent dir should fail")
 	}
-	// 清空：退回按存档目录凑合判断，启动不了。
+	// 清空：回到不知道装没装，启动不了。
 	if err := f.svc.SetInstallDir(g.ID, ""); err != nil {
 		t.Fatalf("clear SetInstallDir: %v", err)
 	}
 	got = f.get(g.ID)
-	if got.InstallDir != "" || !got.Installed || got.CanLaunch {
-		t.Errorf("after clearing: installDir=%q installed=%v canLaunch=%v", got.InstallDir, got.Installed, got.CanLaunch)
+	if got.InstallDir != "" || got.InstallState != InstallUnknown || got.CanLaunch {
+		t.Errorf("after clearing: installDir=%q state=%q canLaunch=%v", got.InstallDir, got.InstallState, got.CanLaunch)
 	}
 }

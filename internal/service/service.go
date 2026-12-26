@@ -86,27 +86,27 @@ func New(st *store.Store, roots scan.Roots, env Env) *Service {
 
 // GameView 是给前端看的一款游戏：库里的条目加上此刻的本地状态。
 type GameView struct {
-	ID         string         `json:"id"`
-	Name       string         `json:"name"`
-	Path       string         `json:"path"`
-	Source     string         `json:"source"`     // auto：嗅探到的；manual：手动添加的
-	Trusted    bool           `json:"trusted"`    // false 表示嗅探时没有明确依据、也没从界面启动过，界面标「未确认」
-	Kind       string         `json:"kind"`       // 引擎线索，如 unity
-	ExeNames   []string       `json:"exeNames"`   // 用来判断是否在运行的进程名
-	SteamAppID string         `json:"steamAppId"` // 外部标识
-	InstallDir string         `json:"installDir"` // 安装目录：Steam 清单、注册表、按名字猜的，或者用户指定的
-	Categories []string       `json:"categories"` // 挂着的分类名
-	IconURL    string         `json:"iconUrl"`    // 图标的地址，提取不到时为空，界面显示占位符
-	Slots      []store.Slot   `json:"slots"`
-	Snapshots  []SnapshotView `json:"snapshots"` // 新的在前
-	Present    bool           `json:"present"`   // 存档目录还在不在
-	TooLarge   bool           `json:"tooLarge"`  // 超过单份上限，备份不了
-	Installed  bool           `json:"installed"` // 本地装没装：有安装目录线索的看目录在不在，没有的看存档目录在不在
-	CanLaunch  bool           `json:"canLaunch"` // 知不知道怎么启动这款游戏
-	LocalSize  int64          `json:"localSize"`
-	LocalFiles int            `json:"localFiles"`
-	LocalTime  string         `json:"localTime"` // 最近一次改动的时间，目录里没有文件时为空
-	Running    []string       `json:"running"`   // 对得上的进程名；空表示没查到在运行
+	ID           string         `json:"id"`
+	Name         string         `json:"name"`
+	Path         string         `json:"path"`
+	Source       string         `json:"source"`     // auto：嗅探到的；manual：手动添加的
+	Trusted      bool           `json:"trusted"`    // false 表示嗅探时没有明确依据、也没从界面启动过，界面标「未确认」
+	Kind         string         `json:"kind"`       // 引擎线索，如 unity
+	ExeNames     []string       `json:"exeNames"`   // 用来判断是否在运行的进程名
+	SteamAppID   string         `json:"steamAppId"` // 外部标识
+	InstallDir   string         `json:"installDir"` // 安装目录：Steam 清单、注册表、按名字猜的，或者用户指定的
+	Categories   []string       `json:"categories"` // 挂着的分类名
+	IconURL      string         `json:"iconUrl"`    // 图标的地址，提取不到时为空，界面显示占位符
+	Slots        []store.Slot   `json:"slots"`
+	Snapshots    []SnapshotView `json:"snapshots"`    // 新的在前
+	Present      bool           `json:"present"`      // 存档目录还在不在
+	TooLarge     bool           `json:"tooLarge"`     // 超过单份上限，备份不了
+	InstallState string         `json:"installState"` // InstallYes、InstallNo 或 InstallUnknown
+	CanLaunch    bool           `json:"canLaunch"`    // 知不知道怎么启动这款游戏
+	LocalSize    int64          `json:"localSize"`
+	LocalFiles   int            `json:"localFiles"`
+	LocalTime    string         `json:"localTime"` // 最近一次改动的时间，目录里没有文件时为空
+	Running      []string       `json:"running"`   // 对得上的进程名；空表示没查到在运行
 }
 
 // SnapshotView 是给前端看的一份快照。
@@ -402,15 +402,7 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 	if !local.Latest.IsZero() {
 		v.LocalTime = local.Latest.Format(TimeLayout)
 	}
-	// 装没装：有安装目录线索的按目录还在不在算，卸载后目录会跟着消失；
-	// 没线索的（手动添加、只凭存档目录认出来的）拿存档目录在不在凑合判断，
-	// 界面上把这种也算作「已安装」，只是没法那么笃定。
-	v.Installed = local.Present
-	if g.InstallDir != "" {
-		_, err := os.Stat(g.InstallDir)
-		v.Installed = err == nil
-	}
-	v.CanLaunch = g.SteamAppID != "" || (g.InstallDir != "" && v.Installed)
+	v.InstallState, v.CanLaunch = installState(g)
 	v.Running = s.running(g, procs)
 
 	snaps := slices.Clone(g.Snapshots)
@@ -433,6 +425,34 @@ func (s *Service) snapshotView(snap store.Snapshot) SnapshotView {
 		FileCount:   snap.FileCount,
 		Missing:     err != nil,
 	}
+}
+
+// 装没装的三个结论。
+const (
+	InstallYes     = "installed"   // 安装目录还在，确实装着
+	InstallNo      = "uninstalled" // 记过安装目录，它已经不在了
+	InstallUnknown = "unknown"     // 没有任何安装目录的线索，不知道装没装
+)
+
+// installState 判断游戏此刻装没装，顺便说清知不知道怎么启动它。
+//
+// 有安装目录的按目录在不在算，卸载后目录会跟着消失。没线索的不拿存档目录凑合：
+// 卸载游戏不会删存档，拿「存档还在」当「已安装」会把卸掉的游戏当成装着，
+// 用户看着是已安装、启动按钮却是灰的。这时老实说不知道，界面上标「未找到」。
+func installState(g store.Game) (state string, canLaunch bool) {
+	if g.InstallDir != "" {
+		if info, err := os.Stat(g.InstallDir); err == nil && info.IsDir() {
+			return InstallYes, true
+		}
+		if g.SteamAppID != "" {
+			return InstallYes, true // Steam 的安装清单里有它，目录对不上也让 Steam 去启动
+		}
+		return InstallNo, false
+	}
+	if g.SteamAppID != "" {
+		return InstallYes, true
+	}
+	return InstallUnknown, false
 }
 
 // running 返回说明这款游戏正在运行的线索。空数组表示没查到，不等于一定没在运行。

@@ -134,9 +134,9 @@ export interface GameView {
     "tooLarge": boolean;
 
     /**
-     * 本地装没装：有安装目录线索的看目录在不在，没有的看存档目录在不在
+     * InstallYes、InstallNo 或 InstallUnknown
      */
-    "installed": boolean;
+    "installState": string;
 
     /**
      * 知不知道怎么启动这款游戏
