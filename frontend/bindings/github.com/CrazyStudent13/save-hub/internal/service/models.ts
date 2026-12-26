@@ -142,14 +142,13 @@ export interface GameView {
 }
 
 /**
- * RefreshResult 是一次嗅探合并后的结果。
+ * RefreshResult 是一次嗅探合并后的结果。列表本身由前端另行调 ListGames 取。
  */
 export interface RefreshResult {
     /**
      * 这次新发现的游戏数
      */
     "added": number;
-    "games": GameView[] | null;
 }
 
 /**

@@ -116,11 +116,15 @@ type SnapshotView struct {
 	Missing     bool   `json:"missing"` // 压缩包文件不在了
 }
 
-// RefreshResult 是一次嗅探合并后的结果。
+// RefreshResult 是一次嗅探合并后的结果。列表本身由前端另行调 ListGames 取。
 type RefreshResult struct {
-	Added int        `json:"added"` // 这次新发现的游戏数
-	Games []GameView `json:"games"`
+	Added int `json:"added"` // 这次新发现的游戏数
 }
+
+// viewWorkers 是同时统计多少款游戏。各款游戏的存档目录互不依赖，并发把
+// 等磁盘和等文件系统应答的时间重叠起来；目录都很小，再多并发没有收益，
+// 反而容易招来杀毒软件对每个文件的盘查。
+const viewWorkers = 8
 
 // ListGames 返回全部游戏及其当前状态，按名称排序。
 func (s *Service) ListGames() ([]GameView, error) {
@@ -130,10 +134,20 @@ func (s *Service) ListGames() ([]GameView, error) {
 	lib := s.store.Library()
 	// 取不到进程表就当查不了，别因此让整个列表都出不来。
 	procs, _ := s.loadProcs()
-	views := make([]GameView, 0, len(lib.Games))
-	for _, g := range lib.Games {
-		views = append(views, s.view(g, procs))
+	// 每款游戏的统计互不依赖，一起做；结果按下标写进各自的格子，不用加锁。
+	views := make([]GameView, len(lib.Games))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, viewWorkers)
+	for i, g := range lib.Games {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			views[i] = s.view(g, procs)
+		}()
 	}
+	wg.Wait()
 	slices.SortStableFunc(views, func(a, b GameView) int {
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
@@ -164,9 +178,9 @@ func (s *Service) Refresh() (RefreshResult, error) {
 		return RefreshResult{}, err
 	}
 	// 图标是提取出来缓存住的，缺谁的补谁的，有缓存的不重复提。
+	// 列表前端随后会调 ListGames 另取，这里不重复算。
 	s.extractIcons(s.store.Library())
-	games, err := s.ListGames()
-	return RefreshResult{Added: added, Games: games}, err
+	return RefreshResult{Added: added}, nil
 }
 
 // newAutoGame 把一个嗅探结果变成库里的条目。

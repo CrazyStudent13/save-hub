@@ -90,12 +90,8 @@ func TestIconExtractionFailuresAreSilent(t *testing.T) {
 	f.svc.extractIcon = func(exe, dest string, size int) error {
 		return os.ErrPermission
 	}
-	res, err := f.svc.Refresh()
-	if err != nil {
+	if _, err := f.svc.Refresh(); err != nil {
 		t.Fatalf("Refresh: %v", err)
-	}
-	if len(res.Games) == 0 {
-		t.Fatal("the refresh should still list the game")
 	}
 	if got := f.get(g.ID); got.IconURL != "" {
 		t.Errorf("iconUrl = %q, want empty when extraction failed", got.IconURL)

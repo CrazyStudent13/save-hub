@@ -116,7 +116,23 @@ func (f fixture) newUnityGame(name, content string) GameView {
 	if err != nil || res.Added != 1 {
 		f.t.Fatalf("refresh: added %d, err %v", res.Added, err)
 	}
-	return res.Games[0]
+	return f.byName(name)
+}
+
+// byName 从列表里按名字取一款游戏的视图。
+func (f fixture) byName(name string) GameView {
+	f.t.Helper()
+	games, err := f.svc.ListGames()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	for _, g := range games {
+		if g.Name == name {
+			return g
+		}
+	}
+	f.t.Fatalf("game %q is not listed", name)
+	return GameView{}
 }
 
 func (f fixture) add(saveDir string) GameView {
@@ -570,18 +586,18 @@ func TestRefreshAddsMergesAndHonoursIgnore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Added != 2 || len(res.Games) != 2 {
-		t.Fatalf("first refresh: added %d, listed %d, want 2 and 2", res.Added, len(res.Games))
+	if res.Added != 2 {
+		t.Fatalf("first refresh: added %d, want 2", res.Added)
 	}
-	hk := res.Games[0]
-	if hk.Name != "Hollow Knight" || hk.Source != store.SourceAuto || !hk.Trusted || hk.Kind != "unity" || hk.SteamAppID != "367520" {
+	hk := f.byName("Hollow Knight")
+	if hk.Source != store.SourceAuto || !hk.Trusted || hk.Kind != "unity" || hk.SteamAppID != "367520" {
 		t.Errorf("Hollow Knight = %+v", hk)
 	}
 	if len(hk.Slots) != 3 || !hk.Present || hk.LocalFiles != 1 || hk.Running == nil {
 		t.Errorf("a freshly found game should have three empty slots and its local state filled in: %+v", hk)
 	}
-	mc := res.Games[1]
-	if mc.Name != "示例游戏" || mc.Trusted {
+	mc := f.byName("示例游戏")
+	if mc.Trusted {
 		t.Errorf("a Unity folder without Player.log should come in as unconfirmed: %+v", mc)
 	}
 
@@ -595,8 +611,12 @@ func TestRefreshAddsMergesAndHonoursIgnore(t *testing.T) {
 	}
 	// 列表按名称排序，改了名字次序会变，所以按 ID 找，不按下标。
 	renamed, _ := f.svc.store.Library().Find(hk.ID)
-	if res.Added != 0 || len(res.Games) != 2 || renamed.Name != "空洞骑士" {
-		t.Fatalf("second refresh should add nothing and keep the custom name: added %d, renamed = %+v", res.Added, renamed)
+	games, err := f.svc.ListGames()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Added != 0 || len(games) != 2 || renamed.Name != "空洞骑士" {
+		t.Fatalf("second refresh should add nothing and keep the custom name: added %d, listed %d, renamed = %+v", res.Added, len(games), renamed)
 	}
 
 	// 移除之后不会被加回来；新装的游戏会被加进来。
@@ -608,8 +628,12 @@ func TestRefreshAddsMergesAndHonoursIgnore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	games, err = f.svc.ListGames()
+	if err != nil {
+		t.Fatal(err)
+	}
 	var names []string
-	for _, g := range res.Games {
+	for _, g := range games {
 		names = append(names, g.Name)
 	}
 	if res.Added != 1 || !slices.Equal(names, []string{"Pikmin", "空洞骑士"}) {
@@ -668,8 +692,11 @@ func TestRemoveGameWithSnapshotsNeedsExplicitConsent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Added != 0 || len(res.Games) != 0 {
-		t.Errorf("the removed game came back on refresh: %+v", res.Games)
+	if res.Added != 0 {
+		t.Errorf("the removed game should not be re-added: added %d", res.Added)
+	}
+	if games, _ := f.svc.ListGames(); len(games) != 0 {
+		t.Errorf("the removed game came back on refresh: %+v", games)
 	}
 }
 
