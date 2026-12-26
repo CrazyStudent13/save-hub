@@ -31,23 +31,36 @@ const unconfirmedTitle =
 
 // 悬停提示里带上名字、分类和安装状态，行太窄看不全的时候有用。
 function rowTitle(game: Game): string {
-  const cats = game.categories.length ? `\n分类：${game.categories.join('、')}` : ''
-  return `${game.name}${cats}\n状态：${stateLabel(game)}\n${game.path}`
+  const lines = [game.name]
+  if (game.categories.length) lines.push(`分类：${game.categories.join('、')}`)
+  lines.push(`状态：${stateLabel(game)}`)
+  if (game.running.length) {
+    lines.push('游戏可能正在运行。退出游戏之前不能恢复存档；这时备份出来的存档可能不完整')
+  }
+  lines.push(game.path)
+  return lines.join('\n')
 }
 </script>
 
 <template>
   <li
     class="game-item"
-    :class="{ selected: game.id === selectedId, missing: game.installState !== 'installed' }"
+    :class="{
+      selected: game.id === selectedId,
+      missing: game.installState !== 'installed',
+      running: game.running.length > 0,
+    }"
     :title="rowTitle(game)"
     @click="$emit('select', game.id)"
     @contextmenu.prevent="$emit('menu', game, $event.clientX, $event.clientY)"
   >
-    <span v-if="game.running.length" class="running-dot" title="检测到游戏可能正在运行" />
     <img v-if="game.iconUrl" class="game-icon" :src="game.iconUrl" alt="" loading="lazy" />
     <span v-else class="game-icon placeholder" aria-hidden="true">{{ game.name.slice(0, 1).toUpperCase() }}</span>
-    <span class="game-name">{{ game.name }}</span>
+    <span class="game-title">
+      <span class="game-name">{{ game.name }}</span>
+      <!-- 照 Steam 的写法。名字和后缀分开放：名字再长也是它先截断，「正在运行」始终露出来。 -->
+      <span v-if="game.running.length" class="running-suffix">- 正在运行</span>
+    </span>
     <span v-if="!game.trusted" class="badge" :title="unconfirmedTitle">未确认</span>
     <span class="game-count">{{ used(game) }}/{{ game.slots.length }}</span>
   </li>

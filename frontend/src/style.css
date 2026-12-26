@@ -17,6 +17,7 @@
   --warn-text: #6a4a00;
   --selected: #e3ecfa;
   --text-dim: #8a8a8a;
+  --running: #2e8b3c;
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
   --radius: 4px;
   font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB",
@@ -42,6 +43,7 @@
   --warn-text: #f1d78a;
   --selected: #33415a;
   --text-dim: #868686;
+  --running: #7ddb8a;
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
 }
 
@@ -490,12 +492,9 @@ input::placeholder {
   font-size: 14px;
 }
 
-.running-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--warn-border);
+/* 游戏可能在运行：照 Steam 的做法，名字后面跟上「- 正在运行」，整行绿字。恢复存档前要先退出游戏。 */
+.game-item.running .game-name {
+  color: var(--running);
 }
 
 /* 游戏图标：提取到了显示小图，没有的显示名字首字的占位块。 */
@@ -517,12 +516,25 @@ input::placeholder {
   user-select: none;
 }
 
-.game-name {
+/* 名字和「正在运行」一起占满剩下的宽度：名字先截断，后缀始终露出来。 */
+.game-title {
+  display: flex;
   flex: 1;
+  align-items: baseline;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.game-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.running-suffix {
+  flex: none;
+  margin-left: 6px;
+  color: var(--running);
 }
 
 .game-count {
