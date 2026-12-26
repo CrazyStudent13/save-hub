@@ -34,7 +34,7 @@ const playerLogInUse = "Player.log 正被占用"
 
 // procTable 是一张进程快照能回答的问题。gameproc.Table 实现了它，测试里换成桩。
 type procTable interface {
-	Running(exeNames []string, installDir string) []string
+	Running(exeNames, installExes []string, installDir string) []string
 }
 
 // Env 是服务要知道的外部位置：设置文件在哪、能不能写，存档库的位置是不是被写死的。
@@ -166,6 +166,9 @@ func (s *Service) Refresh() (RefreshResult, error) {
 	guesses := scan.GuessDirs()
 	added := 0
 	err := s.store.Update(func(l *store.Library) error {
+		for i := range l.Games {
+			splitDiscoveredExes(&l.Games[i])
+		}
 		for _, c := range cands {
 			key := scan.NormPath(c.Path)
 			if slices.Contains(l.Ignored, key) {
@@ -193,17 +196,18 @@ func (s *Service) Refresh() (RefreshResult, error) {
 // newAutoGame 把一个嗅探结果变成库里的条目。
 func newAutoGame(c scan.Candidate) store.Game {
 	return store.Game{
-		ID:         store.NewID(),
-		Name:       c.Name,
-		Path:       c.Path,
-		Source:     store.SourceAuto,
-		Trusted:    c.Trusted,
-		Kind:       c.Kind,
-		ExeNames:   c.ExeNames,
-		InstallDir: c.InstallDir,
-		SteamAppID: c.SteamAppID,
-		Slots:      store.DefaultSlots(),
-		Snapshots:  []store.Snapshot{},
+		ID:          store.NewID(),
+		Name:        c.Name,
+		Path:        c.Path,
+		Source:      store.SourceAuto,
+		Trusted:     c.Trusted,
+		Kind:        c.Kind,
+		ExeNames:    c.ExeNames,
+		InstallDir:  c.InstallDir,
+		InstallExes: nonNil(c.InstallExes),
+		SteamAppID:  c.SteamAppID,
+		Slots:       store.DefaultSlots(),
+		Snapshots:   []store.Snapshot{},
 	}
 }
 
@@ -224,12 +228,44 @@ func mergeInto(g *store.Game, c scan.Candidate) {
 			g.InstallDir = c.InstallDir
 		}
 	}
+	if len(c.InstallExes) > 0 {
+		g.InstallExes = c.InstallExes
+	}
 	for _, exe := range c.ExeNames {
 		if !slices.Contains(g.ExeNames, exe) {
 			g.ExeNames = append(g.ExeNames, exe)
 		}
 	}
 	slices.Sort(g.ExeNames)
+}
+
+// splitDiscoveredExes 把旧版本的条目挪到现在的存法上，每个条目只做一次。
+//
+// 旧版本把安装目录里翻到的进程名并进了 ExeNames，检测时一律按名字认，别家软件的同名进程
+// 就能冒充这款游戏：QQ 的 crashpad_handler.exe 让荒野大镖客 2 一直显示在运行（它的安装目录里
+// 碰巧也有这个名字）。现在这些名字放在 InstallExes 里，只在拿不到进程路径时才按名字算。
+// 哪些是翻来的看安装目录：目录里找得到这个名字的，就是当年从里面收的。预设和引擎特征
+// 给出的名字也在其中，不过 mergeInto 随后会从嗅探结果把它们补回 ExeNames。
+// 旧条目的 InstallExes 是 nil（那时没有这一栏），新条目一律是数组，借这一点只做一次。
+func splitDiscoveredExes(g *store.Game) {
+	if g.InstallExes != nil {
+		return
+	}
+	g.InstallExes = []string{}
+	if g.InstallDir == "" {
+		return
+	}
+	found := nonNil(scan.ExesIn(g.InstallDir))
+	g.InstallExes = found
+	g.ExeNames = slices.DeleteFunc(g.ExeNames, func(exe string) bool { return slices.Contains(found, exe) })
+}
+
+// nonNil 让数组不留 null：没有就是空数组。
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }
 
 // AddGame 手动添加一个存档目录，名字先取文件夹名。已经加过的目录直接返回那条。
@@ -259,14 +295,15 @@ func (s *Service) AddGame(path string) (GameView, error) {
 		return s.view(games[i], procs), nil
 	}
 	g, err := s.store.AddGame(store.Game{
-		ID:        store.NewID(),
-		Name:      filepath.Base(abs),
-		Path:      abs,
-		Source:    store.SourceManual,
-		Trusted:   true,
-		ExeNames:  []string{},
-		Slots:     store.DefaultSlots(),
-		Snapshots: []store.Snapshot{},
+		ID:          store.NewID(),
+		Name:        filepath.Base(abs),
+		Path:        abs,
+		Source:      store.SourceManual,
+		Trusted:     true,
+		ExeNames:    []string{},
+		InstallExes: []string{},
+		Slots:       store.DefaultSlots(),
+		Snapshots:   []store.Snapshot{},
 	})
 	if err != nil {
 		return GameView{}, err
@@ -325,14 +362,15 @@ func (s *Service) SetInstallDir(gameID string, dir string) error {
 	}
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
-		return s.store.SetInstallDir(gameID, "")
+		return s.store.SetInstallDir(gameID, "", nil)
 	}
 	dir = filepath.Clean(dir)
 	info, err := os.Stat(dir)
 	if err != nil || !info.IsDir() {
 		return fmt.Errorf("不是一个存在的文件夹：%s", dir)
 	}
-	return s.store.SetInstallDir(gameID, dir)
+	// 目录里的 exe 名跟着目录一起换，判断在不在运行时用得上。
+	return s.store.SetInstallDir(gameID, dir, scan.ExesIn(dir))
 }
 
 // PickInstallDir 弹出系统的「选择文件夹」对话框，让用户指定一款游戏的安装目录。取消时返回空串。
@@ -458,7 +496,7 @@ func (s *Service) running(g store.Game, procs procTable) []string {
 	// 一律给数组不给 null，前端按数组处理。
 	hits := []string{}
 	if procs != nil {
-		hits = append(hits, procs.Running(g.ExeNames, g.InstallDir)...)
+		hits = append(hits, procs.Running(g.ExeNames, g.InstallExes, g.InstallDir)...)
 	}
 	// Unity 游戏运行期间一直开着 Player.log，别的进程独占不到它。
 	if g.Kind == "unity" && len(s.locked([]string{filepath.Join(g.Path, "Player.log")})) > 0 {

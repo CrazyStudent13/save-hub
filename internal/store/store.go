@@ -75,18 +75,19 @@ type Snapshot struct {
 
 // Game 是库里的一个游戏条目，对应本机的一个存档目录。
 type Game struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	Path       string     `json:"path"`
-	Source     string     `json:"source"`     // auto：嗅探到的；manual：用户手动添加的
-	Trusted    bool       `json:"trusted"`    // 嗅探时有明确的引擎特征或预设依据，或者用户从界面成功启动过
-	Kind       string     `json:"kind"`       // 引擎线索，如 unity
-	ExeNames   []string   `json:"exeNames"`   // 用来判断游戏是否在运行的进程名，全小写
-	InstallDir string     `json:"installDir"` // 游戏安装目录，按路径判断是否在运行
-	SteamAppID string     `json:"steamAppId"` // 外部标识，日后对服务端的游戏列表用
-	Categories []string   `json:"categories"` // 挂着的分类名，按总名单的顺序排
-	Slots      []Slot     `json:"slots"`
-	Snapshots  []Snapshot `json:"snapshots"`
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	Path        string     `json:"path"`
+	Source      string     `json:"source"`      // auto：嗅探到的；manual：用户手动添加的
+	Trusted     bool       `json:"trusted"`     // 嗅探时有明确的引擎特征或预设依据，或者用户从界面成功启动过
+	Kind        string     `json:"kind"`        // 引擎线索，如 unity
+	ExeNames    []string   `json:"exeNames"`    // 预设或用户给的进程名，全小写：名字对上就算游戏在运行
+	InstallDir  string     `json:"installDir"`  // 游戏安装目录，按路径判断是否在运行
+	InstallExes []string   `json:"installExes"` // 安装目录里翻到的全部 exe 名，全小写。只在拿不到进程路径时才按名字认，见 gameproc.Running
+	SteamAppID  string     `json:"steamAppId"`  // 外部标识，日后对服务端的游戏列表用
+	Categories  []string   `json:"categories"`  // 挂着的分类名，按总名单的顺序排
+	Slots       []Slot     `json:"slots"`
+	Snapshots   []Snapshot `json:"snapshots"`
 }
 
 // Library 是整个索引。
@@ -408,6 +409,9 @@ func (s *Store) AddGame(g Game) (Game, error) {
 	if g.ExeNames == nil {
 		g.ExeNames = []string{}
 	}
+	if g.InstallExes == nil {
+		g.InstallExes = []string{}
+	}
 	if g.Categories == nil {
 		g.Categories = []string{}
 	}
@@ -453,13 +457,15 @@ func (s *Store) SetExeNames(gameID string, names []string) error {
 }
 
 // SetInstallDir 手动指定游戏的安装目录，传空串清掉。装没装、能不能启动都以它为准。
-func (s *Store) SetInstallDir(gameID, dir string) error {
+// installExes 是新目录里的 exe 名，跟着目录一起换；没有就传 nil。
+func (s *Store) SetInstallDir(gameID, dir string, installExes []string) error {
 	return s.Update(func(l *Library) error {
 		g := l.game(gameID)
 		if g == nil {
 			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
 		}
 		g.InstallDir = dir
+		g.InstallExes = filled(installExes)
 		return nil
 	})
 }

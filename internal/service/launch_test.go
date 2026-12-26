@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -318,6 +319,10 @@ func TestSetInstallDir(t *testing.T) {
 	if got.InstallDir != dir || got.InstallState != InstallYes || !got.CanLaunch {
 		t.Errorf("state=%q canLaunch=%v installDir=%q, want installed, launchable, %s", got.InstallState, got.CanLaunch, got.InstallDir, dir)
 	}
+	// 目录里的 exe 名跟着记下来，判断在不在运行时用得上。
+	if stored, _ := f.svc.store.Library().Find(g.ID); !slices.Equal(stored.InstallExes, []string{"game.exe"}) {
+		t.Errorf("InstallExes = %v, want the exes of the new dir", stored.InstallExes)
+	}
 
 	// 不存在的目录不能指定。
 	if err := f.svc.SetInstallDir(g.ID, filepath.Join(f.home, "nope")); err == nil {
@@ -330,5 +335,8 @@ func TestSetInstallDir(t *testing.T) {
 	got = f.get(g.ID)
 	if got.InstallDir != "" || got.InstallState != InstallUnknown || got.CanLaunch {
 		t.Errorf("after clearing: installDir=%q state=%q canLaunch=%v", got.InstallDir, got.InstallState, got.CanLaunch)
+	}
+	if stored, _ := f.svc.store.Library().Find(g.ID); stored.InstallExes == nil || len(stored.InstallExes) != 0 {
+		t.Errorf("after clearing: InstallExes = %v, want an empty array", stored.InstallExes)
 	}
 }

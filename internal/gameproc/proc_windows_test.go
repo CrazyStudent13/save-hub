@@ -21,14 +21,14 @@ func TestLoadSeesThisProcess(t *testing.T) {
 	}
 	own := strings.ToLower(filepath.Base(self))
 
-	if got := tbl.Running([]string{strings.ToUpper(own)}, ""); len(got) == 0 {
+	if got := tbl.Running([]string{strings.ToUpper(own)}, nil, ""); len(got) == 0 {
 		t.Errorf("the test process itself (%s) should be found running", own)
 	}
 	// 自己的进程没提权，路径应该拿得到，安装目录规则也要能命中。
-	if got := tbl.Running([]string{"definitely-not-running.exe"}, filepath.Dir(self)); len(got) == 0 {
+	if got := tbl.Running([]string{"definitely-not-running.exe"}, nil, filepath.Dir(self)); len(got) == 0 {
 		t.Errorf("the test process should be matched by its own directory %s", filepath.Dir(self))
 	}
-	if got := tbl.Running([]string{strings.ToUpper(own)}, filepath.Join(filepath.Dir(self), "nowhere")); len(got) == 0 {
+	if got := tbl.Running([]string{strings.ToUpper(own)}, nil, filepath.Join(filepath.Dir(self), "nowhere")); len(got) == 0 {
 		t.Error("exe-name rule should work independently of a non-matching install dir")
 	}
 }

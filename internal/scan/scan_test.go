@@ -285,11 +285,13 @@ func TestScanAttachesSteamInstallInfo(t *testing.T) {
 		t.Errorf("InstallDir = %q, want %q", c.InstallDir, want)
 	}
 	if runtime.GOOS == "windows" {
-		if !slices.Contains(c.ExeNames, "unrealexample.exe") {
-			t.Errorf("ExeNames %v should include the game's exe", c.ExeNames)
+		if !slices.Contains(c.InstallExes, "unrealexample.exe") {
+			t.Errorf("InstallExes %v should include the game's exe", c.InstallExes)
 		}
-		if slices.Contains(c.ExeNames, "vc_redist.x64.exe") {
-			t.Errorf("ExeNames %v should not include redistributable installers", c.ExeNames)
+		// 安装目录里翻到的名字不再并进 ExeNames：它们只在拿不到进程路径时才按名字认，
+		// 按名字认会被别家软件的同名进程冒充（见 gameproc 的测试）。
+		if len(c.ExeNames) != 0 {
+			t.Errorf("ExeNames %v should stay empty for a game known only from its save dir", c.ExeNames)
 		}
 	}
 }
@@ -410,9 +412,9 @@ func TestExesInStopsAtThreeLevels(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := exesIn(dir)
+	got := ExesIn(dir)
 	if !slices.Equal(got, []string{"one.exe", "top.exe", "two.exe"}) {
-		t.Errorf("exesIn = %v, want the three within depth 3 only", got)
+		t.Errorf("ExesIn = %v, want the three within depth 3 only", got)
 	}
 }
 
@@ -428,7 +430,7 @@ func TestScanRealMachine(t *testing.T) {
 	roots := DefaultRoots()
 	t.Logf("roots: %+v", roots)
 	for _, c := range Scan(roots) {
-		t.Logf("%-5v %-8v %-28q %s  exe=%v install=%q appid=%s",
-			c.Trusted, c.Kind, c.Name, c.Path, c.ExeNames, c.InstallDir, c.SteamAppID)
+		t.Logf("%-5v %-8v %-28q %s  exe=%v found=%v install=%q appid=%s",
+			c.Trusted, c.Kind, c.Name, c.Path, c.ExeNames, c.InstallExes, c.InstallDir, c.SteamAppID)
 	}
 }

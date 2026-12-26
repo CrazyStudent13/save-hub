@@ -108,7 +108,7 @@ func attachSteam(cands []Candidate, apps map[string]steamApp) {
 		if c.InstallDir == "" {
 			c.InstallDir = apps[c.SteamAppID].InstallDir
 		}
-		c.ExeNames = union(c.ExeNames, exesIn(c.InstallDir))
+		c.InstallExes = union(c.InstallExes, ExesIn(c.InstallDir))
 	}
 }
 
@@ -134,9 +134,10 @@ func normName(s string) string {
 // maxExes 是从安装目录里最多收多少个进程名。
 const maxExes = 60
 
-// exesIn 收集 dir 下的 exe 文件名（全小写），最多下探三层。
-// 运行库安装包这类永远不会在游戏运行时出现的程序不算。
-func exesIn(dir string) []string {
+// ExesIn 收集 dir 下的 exe 文件名（全小写），最多下探三层。
+// 这里不挑：哪些名字能拿来认进程由 gameproc.Running 决定，旧版本的库还要靠这份全名单
+// 把混进去的进程名认出来（见 service 的 splitDiscoveredExes）。
+func ExesIn(dir string) []string {
 	if dir == "" {
 		return nil
 	}
@@ -158,18 +159,13 @@ func exesIn(dir string) []string {
 			return nil
 		}
 		name := strings.ToLower(d.Name())
-		if strings.HasSuffix(name, ".exe") && !isRedist(name) && len(names) < maxExes {
+		if strings.HasSuffix(name, ".exe") && len(names) < maxExes {
 			names = append(names, name)
 		}
 		return nil
 	})
 	slices.Sort(names)
 	return names
-}
-
-// isRedist 判断是不是运行库安装包这类不该当成游戏进程的程序。
-func isRedist(name string) bool {
-	return strings.Contains(name, "redist") || strings.Contains(name, "dxsetup") || strings.Contains(name, "prereq")
 }
 
 // depthUnder 数 p 在 dir 下面第几层，dir 的直接子项是第 0 层。

@@ -35,13 +35,14 @@ type Roots struct {
 
 // Candidate 是嗅探到的一个存档目录。
 type Candidate struct {
-	Name       string
-	Path       string
-	Kind       string   // 引擎线索：unity、unreal、renpy、godot、steam-emu
-	Trusted    bool     // 有预设或引擎特征做依据；否则只是像存档目录
-	ExeNames   []string // 游戏进程名，全小写带 .exe，用来判断游戏是否在运行
-	InstallDir string   // 游戏安装目录
-	SteamAppID string   // 外部标识
+	Name        string
+	Path        string
+	Kind        string   // 引擎线索：unity、unreal、renpy、godot、steam-emu
+	Trusted     bool     // 有预设或引擎特征做依据；否则只是像存档目录
+	ExeNames    []string // 预设或引擎特征给出的进程名，全小写带 .exe：名字对上就算游戏在运行
+	InstallDir  string   // 游戏安装目录
+	InstallExes []string // 安装目录里翻到的全部 exe 名：只在拿不到进程路径时才拿来按名字认，见 gameproc.Running
+	SteamAppID  string   // 外部标识
 
 	preset bool
 }
@@ -86,7 +87,7 @@ func attachInstalled(cands []Candidate, dirs map[string]string) {
 		}
 		if dir, ok := dirs[normName(c.Name)]; ok {
 			c.InstallDir = dir
-			c.ExeNames = union(c.ExeNames, exesIn(dir))
+			c.InstallExes = union(c.InstallExes, ExesIn(dir))
 		}
 	}
 }
@@ -442,6 +443,7 @@ func merge(base, c Candidate) Candidate {
 	}
 	base.Trusted = base.Trusted || c.Trusted
 	base.ExeNames = union(base.ExeNames, c.ExeNames)
+	base.InstallExes = union(base.InstallExes, c.InstallExes)
 	if base.Kind == "" {
 		base.Kind = c.Kind
 	}

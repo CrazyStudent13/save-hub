@@ -15,15 +15,19 @@ import (
 )
 
 // fakeProcs 是进程表的桩：里面是「正在运行」的进程名。
+// 桩里没有路径的概念：给了的进程名按名字算；安装目录里翻到的也按名字算，等价于路径拿不到。
+// 通用名字的挑剔在真的 gameproc 里，那里有自己的测试。
 type fakeProcs map[string]bool
 
-func (f fakeProcs) Running(exeNames []string, _ string) []string {
+func (f fakeProcs) Running(exeNames, installExes []string, _ string) []string {
 	var hits []string
-	for _, n := range exeNames {
-		if f[strings.ToLower(n)] {
-			hits = append(hits, strings.ToLower(n))
+	for _, n := range slices.Concat(exeNames, installExes) {
+		n = strings.ToLower(strings.TrimSpace(n))
+		if n != "" && f[n] && !slices.Contains(hits, n) {
+			hits = append(hits, n)
 		}
 	}
+	slices.Sort(hits)
 	return hits
 }
 
