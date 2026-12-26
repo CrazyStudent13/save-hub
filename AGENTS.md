@@ -94,4 +94,8 @@
   - 验证情况：`internal/config`、`internal/store`、`internal/service` 的分类/设置/搬迁都有单元测试（游戏名用虚构的）；用 `SAVEHUB_CONFIG_DIR` 隔离跑过真实界面，搬过位置、换过主题、建过分类，都截图核对过。
 - 2026-12-26：便携数据目录和游戏图标。
   - **便携数据目录**：`internal/config` 的默认位置改为 exe 旁边的 `data`（写不进去退回 `Local\SaveHub`），`SeedPortable` 首次使用时把老位置的库复制过来。图标的来源链在 `internal/service/icons.go`：游戏自带的 InstallDir（Steam 清单、注册表已安装程序，见 `internal/scan/uninstall_windows.go`）→ 按名字在磁盘前三层里猜（`internal/scan/guess_windows.go`，全名相等优先，唯一包含其次，多了不要）。图标提取在 `internal/icon`（SHDefExtractIcon + HICON 转 PNG，只支持 Windows）。缓存在 `<数据目录>\icons\<游戏ID>.png`，经 `main.go` 的资源中间件以 `/icons/<id>.png` 提供给界面；没有图标的游戏 `iconUrl` 为空，界面显示首字占位块。覆盖情况取决于游戏安装目录的名字能否对上存档目录的名字（本机约三分之一），这是已知的诚实限制。
+- 2026-12-26：列表刷新提速。
+  - 实测过慢的原因：大头不是统计目录本身（45 款游戏一遍才约 50 毫秒），而是所有统计一个接一个串着等，加上每次嗅探把列表算了两遍。改法是并发：`ListGames` 里各款游戏的统计互不依赖，最多 8 路一起做（`service.go` 的 `viewWorkers`）；`Refresh` 不再随结果附完整列表（`RefreshResult` 去掉了 `games` 字段），前端随后自会调 `ListGames`。本机实测一遍从约 86 毫秒降到约 36 毫秒，冷启动差距更大。
+  - 统计结果只给界面看，备份和恢复的安全检查（留底、拦运行）都是动手前当场另查的，不依赖列表数字，所以并发不影响那两条硬规则。
+  - 本机没有 gcc，`go test -race` 跑不了（竞态检测需要 C 编译器），并发正确性靠「每个 goroutine 只写自己的下标、共享数据走锁或只读」来保证。
 - 下一步：用户试用这一版，按反馈调整嗅探规则和预设（`internal/scan/` 里的 `noise.go`、`preset.go`）。登录与云备份在这之后。
