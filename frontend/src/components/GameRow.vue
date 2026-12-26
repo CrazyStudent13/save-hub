@@ -14,17 +14,18 @@ function used(game: Game): number {
   return game.slots.filter((slot) => snapshotIn(game, slot.id)).length
 }
 
-// 悬停提示里带上名字和分类，行太窄看不全的时候有用。
+// 悬停提示里带上名字、分类和安装状态，行太窄看不全的时候有用。
 function rowTitle(game: Game): string {
   const cats = game.categories.length ? `\n分类：${game.categories.join('、')}` : ''
-  return `${game.name}${cats}\n${game.path}`
+  const state = game.installed ? '本地已安装' : '本地未安装'
+  return `${game.name}${cats}\n状态：${state}\n${game.path}`
 }
 </script>
 
 <template>
   <li
     class="game-item"
-    :class="{ selected: game.id === selectedId }"
+    :class="{ selected: game.id === selectedId, missing: !game.installed }"
     :title="rowTitle(game)"
     @click="$emit('select', game.id)"
     @contextmenu.prevent="$emit('menu', game, $event.clientX, $event.clientY)"
@@ -33,8 +34,7 @@ function rowTitle(game: Game): string {
     <img v-if="game.iconUrl" class="game-icon" :src="game.iconUrl" alt="" loading="lazy" />
     <span v-else class="game-icon placeholder" aria-hidden="true">{{ game.name.slice(0, 1).toUpperCase() }}</span>
     <span class="game-name">{{ game.name }}</span>
-    <span v-if="!game.present" class="badge" title="存档目录不存在，游戏可能已卸载">目录不存在</span>
-    <span v-if="!game.trusted" class="badge">未确认</span>
+    <span v-if="!game.trusted" class="badge" title="扫描时没找到明确的存档特征，请自己确认这确实是存档目录">未确认</span>
     <span class="game-count">{{ used(game) }}/{{ game.slots.length }}</span>
   </li>
 </template>

@@ -278,9 +278,10 @@ input::placeholder {
   border-right: 1px solid var(--border);
 }
 
-/* 分类筛选：自定义下拉加管理入口。 */
+/* 筛选：状态下拉、分类下拉加管理入口。 */
 .sidebar-filter {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 8px;
   border-bottom: 1px solid var(--border);
@@ -291,6 +292,12 @@ input::placeholder {
   font-size: 12px;
   padding: 0 8px;
   color: var(--muted);
+}
+
+/* 两个下拉并排分这一行的宽度，「管理分类」实在挤不下就换行。 */
+.sidebar-filter .filter-btn {
+  flex: 1 1 0;
+  min-width: 72px;
 }
 
 /* 自定义下拉：按钮和弹出的选项都是同一套圆角。 */
@@ -469,6 +476,16 @@ input::placeholder {
   font-weight: 600;
 }
 
+/* 未安装的游戏整行变灰：图标去色减淡，名字用次要色，和已安装的区分开。 */
+.game-item.missing .game-icon {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+.game-item.missing .game-name {
+  color: var(--muted);
+}
+
 .running-dot {
   flex: none;
   width: 8px;
@@ -551,6 +568,15 @@ input::placeholder {
   flex-wrap: wrap;
   gap: 4px;
   margin-top: 6px;
+}
+
+/* 安装目录路径可能很长，掐断省着点地方，完整路径放悬停提示里。 */
+.install-dir {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ---- 右侧详情 ---- */

@@ -11,8 +11,10 @@ const emit = defineEmits<{
   backup: [slotId: string]
   restore: [snapshot: SnapshotView]
   deleteSnapshot: [snapshot: SnapshotView]
+  launch: []
   renameGame: []
   setExe: []
+  setInstallDir: []
   removeGame: []
   addSlot: []
   renameSlot: [slot: Slot]
@@ -29,16 +31,20 @@ function openCatMenu(e: MouseEvent) {
   catMenu.value = { x: rect.left, y: rect.bottom + 4 }
 }
 
-// 「更多」收着低频的操作：进程名和移除。
+// 「更多」收着低频的操作：安装目录、进程名和移除。
 const moreMenu = ref<{ x: number; y: number } | null>(null)
 function openMore(e: MouseEvent) {
   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
   moreMenu.value = { x: rect.left, y: rect.bottom + 4 }
 }
-const moreItems: MenuItem[] = [
+const moreItems = computed<MenuItem[]>(() => [
+  {
+    label: props.game.installDir ? '重新指定安装目录…' : '指定安装目录…',
+    action: () => emit('setInstallDir'),
+  },
   { label: '进程名…', action: () => emit('setExe') },
   { label: '移除…', danger: true, action: () => emit('removeGame') },
-]
+])
 
 // 每个插槽和它里面放着的快照配成一对，模板里不用反复查找。
 const slotRows = computed(() =>
@@ -83,6 +89,9 @@ function summary(snap: SnapshotView): string {
         <div class="detail-meta">
           <span v-if="game.kind">{{ engineLabel[game.kind] ?? game.kind }}</span>
           <span v-if="game.steamAppId">Steam {{ game.steamAppId }}</span>
+          <span v-if="game.installDir" class="install-dir" :title="game.installDir">
+            安装于 {{ game.installDir }}
+          </span>
           <span v-if="game.present">
             本地 {{ game.localFiles }} 个文件 · {{ formatSize(game.localSize) }}
             <template v-if="game.localTime"> · 改动于 {{ game.localTime }}</template>
@@ -93,6 +102,13 @@ function summary(snap: SnapshotView): string {
         </div>
       </div>
       <div class="detail-actions">
+        <button
+          :disabled="busy || !game.canLaunch"
+          :title="game.canLaunch ? '启动这款游戏，顺便确认它是不是真的还装着' : '没有找到安装信息，不知道怎么启动'"
+          @click="emit('launch')"
+        >
+          启动
+        </button>
         <button :disabled="!game.present" title="在文件管理器里打开存档目录" @click="emit('openPath', game.path)">
           打开目录
         </button>

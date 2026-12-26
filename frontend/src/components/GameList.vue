@@ -4,25 +4,37 @@ import FilterDropdown from './FilterDropdown.vue'
 import GameRow from './GameRow.vue'
 import type { CategoryView, Game } from '../api'
 
-// games 是已经按分类和搜索条件筛过的列表，筛选在 App.vue 里做，选中哪一款也以它为准。
+// games 是已经按状态、分类和搜索条件筛过的列表，筛选在 App.vue 里做，选中哪一款也以它为准。
 // total 是库里全部游戏数，用来区分「一个游戏都没有」和「筛不出东西来」。
 // uncategorized 是没挂任何分类的游戏数（按全库算，不是按筛过的）。
+// installedCount / uninstalledCount 是按全库算的安装状态数，给状态下拉当提示。
 // categories 是分类总名单，筛选下拉和分类树都用它定顺序。
 const props = defineProps<{
   games: Game[]
   total: number
   categories: CategoryView[]
   uncategorized: number
+  installedCount: number
+  uninstalledCount: number
   selectedId: string | null
 }>()
 const query = defineModel<string>('query', { default: '' })
 // null 是全部分类；空串是未分类（分类名不可能是空串）；其他值是分类名。
 const filter = defineModel<string | null>('filter', { default: null })
+// null 是全部状态；installed 是本地已安装，uninstalled 是本地未安装。
+const status = defineModel<string | null>('status', { default: null })
 defineEmits<{
   select: [id: string]
   manageCategories: []
   menu: [game: Game, x: number, y: number]
 }>()
+
+// ---- 安装状态的选项 ----
+const statusOptions = computed(() => [
+  { value: null as string | null, label: '全部状态' },
+  { value: 'installed' as string | null, label: `已安装（${props.installedCount}）` },
+  { value: 'uninstalled' as string | null, label: `未安装（${props.uninstalledCount}）` },
+])
 
 // ---- 分类筛选的选项 ----
 const filterOptions = computed(() => [
@@ -94,6 +106,7 @@ const groups = computed(() => {
       </div>
     </div>
     <div class="sidebar-filter">
+      <FilterDropdown v-model="status" :options="statusOptions" />
       <FilterDropdown v-model="filter" :options="filterOptions" />
       <button class="mini" title="新建、改名、删除分类或调整顺序" @click="$emit('manageCategories')">管理分类</button>
     </div>

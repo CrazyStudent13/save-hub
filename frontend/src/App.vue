@@ -21,10 +21,12 @@ const settingsOpen = ref(false)
 const settingsPage = ref<SettingsPage>('storage')
 const settings = ref<SettingsView | null>(null)
 
-// ---- 分类 ----
+// ---- 筛选 ----
 const categories = ref<CategoryView[]>([])
 // null 是全部分类，空串是未分类，其他是分类名。
 const catFilter = ref<string | null>(null)
+// null 是全部状态；installed 是本地已安装，uninstalled 是本地未安装。
+const statusFilter = ref<string | null>(null)
 const catMgrOpen = ref(false)
 // 列表行上右键弹出的菜单和它里面的「设置分类」面板。
 const rowMenu = ref<{ x: number; y: number; game: Game } | null>(null)
@@ -33,17 +35,22 @@ const rowCatMenu = ref<{ x: number; y: number; game: Game } | null>(null)
 const selected = computed(() => games.value.find((g) => g.id === selectedId.value) ?? null)
 // 没挂任何分类的游戏数，按全库算。
 const uncategorizedCount = computed(() => games.value.filter((g) => !g.categories.length).length)
+// 安装状态数，按全库算，给筛选下拉当提示。
+const installedCount = computed(() => games.value.filter((g) => g.installed).length)
+const uninstalledCount = computed(() => games.value.length - installedCount.value)
 
-// 搜索框和分类筛选一起作用后的列表，左侧显示的就是它。
+// 状态、分类和搜索框一起作用后的列表，左侧显示的就是它。
 const shownGames = computed(() => {
-  const byCat = games.value.filter((g) => {
+  const matched = games.value.filter((g) => {
+    if (statusFilter.value === 'installed' && !g.installed) return false
+    if (statusFilter.value === 'uninstalled' && g.installed) return false
     if (catFilter.value === null) return true
     if (catFilter.value === '') return g.categories.length === 0
     return g.categories.includes(catFilter.value)
   })
   const q = query.value.trim().toLowerCase()
-  if (!q) return byCat
-  return byCat.filter(
+  if (!q) return matched
+  return matched.filter(
     (g) =>
       g.name.toLowerCase().includes(q) ||
       g.path.toLowerCase().includes(q) ||
@@ -241,6 +248,14 @@ async function onStorageChanged() {
 }
 
 // ---- 游戏级操作 ----
+// 启动游戏只是把进程拉起来，不动库里的数据；拉起来之后再刷新一遍，运行状态的小红点就能亮。
+async function onLaunch(game: Game) {
+  await run(async () => {
+    await Service.LaunchGame(game.id)
+    return `已尝试启动「${game.name}」，游戏窗口可能要等几秒才出来`
+  })
+}
+
 async function onRenameGame(game: Game) {
   const name = await ask({ title: '重命名游戏', inputLabel: '名称', value: game.name, required: true })
   if (name === null || name === game.name) return
@@ -258,6 +273,17 @@ async function onSetExe(game: Game) {
   })
   if (value === null || value === game.exeNames.join(', ')) return
   await run(() => Service.SetExeNames(game.id, value))
+}
+
+// 手动指定安装目录：嗅探猜不出安装位置的游戏，用户自己指一次，
+// 之后「装没装」的判断和「启动」按钮就以它为准。
+async function onSetInstallDir(game: Game) {
+  await run(async () => {
+    const path = await Service.PickInstallDir()
+    if (!path) return
+    await Service.SetInstallDir(game.id, path)
+    return `已把「${game.name}」的安装目录设为 ${path}`
+  })
 }
 
 async function onRemoveGame(game: Game) {
@@ -458,10 +484,13 @@ async function onClearKept(game: Game) {
       <GameList
         v-model:query="query"
         v-model:filter="catFilter"
+        v-model:status="statusFilter"
         :games="shownGames"
         :total="games.length"
         :categories="categories"
         :uncategorized="uncategorizedCount"
+        :installed-count="installedCount"
+        :uninstalled-count="uninstalledCount"
         :selected-id="selectedId"
         @select="selectedId = $event"
         @manage-categories="catMgrOpen = true"
@@ -483,8 +512,10 @@ async function onClearKept(game: Game) {
           @backup="(slotId) => selected && onBackup(selected, slotId)"
           @restore="(snap) => selected && onRestore(selected, snap)"
           @delete-snapshot="(snap) => selected && onDeleteSnapshot(selected, snap)"
+          @launch="selected && onLaunch(selected)"
           @rename-game="selected && onRenameGame(selected)"
           @set-exe="selected && onSetExe(selected)"
+          @set-install-dir="selected && onSetInstallDir(selected)"
           @remove-game="selected && onRemoveGame(selected)"
           @change-categories="(names) => selected && onSetCategories(selected, names)"
           @add-slot="selected && onAddSlot(selected)"
