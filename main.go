@@ -43,6 +43,8 @@ func main() {
 	if os.Getenv(config.EnvConfigDir) == "" && os.Getenv(config.EnvDataDir) == "" && !fixed &&
 		dataDir == config.DefaultDataDir(roots.Local) {
 		config.SeedPortable(dataDir, filepath.Join(roots.Local, "SaveHub"))
+		// 种子可能带来了「库在别处」的老设置，拿它重新决定一次库的位置，本次启动就直接用对。
+		dataDir, _ = config.ResolveDataDir(roots.Local)
 	}
 	svc := service.New(openStore(dataDir), roots, service.Env{
 		SettingsPath:     loc.Path,

@@ -114,11 +114,16 @@ func baseDir(envConfigDir, portableDir, local string) string {
 	return filepath.Join(local, "SaveHub")
 }
 
-// SeedPortable 第一次在 exe 旁边建自己的目录时，把老的默认目录里的存档库原样复制过来，
-// 应用不用从头再扫一遍，老目录原样保留当备份。目标已经有库、来源没有库、或者出错，都不动任何东西。
+// SeedPortable 第一次在 exe 旁边建自己的目录时，把老的默认目录里的设置和存档库原样复制过来，
+// 应用不用从头再扫一遍，老目录原样保留当备份。目标已有的东西不覆盖；来源没有、或者出错，都不动任何东西。
 func SeedPortable(portableDir, legacyDir string) {
 	if sameDir(portableDir, legacyDir) {
 		return
+	}
+	// 设置和库分开看：库可能早就按设置搬去了别处，老位置只剩设置文件，
+	// 而里面正记着库的新位置，不把它带过来，便携模式就会把自己的库忘掉。
+	if _, err := os.Stat(filepath.Join(portableDir, FileName)); err != nil {
+		copySeedFile(filepath.Join(legacyDir, FileName), filepath.Join(portableDir, FileName))
 	}
 	if _, err := os.Stat(filepath.Join(portableDir, libraryName)); err == nil {
 		return // 目标已经有库了
@@ -130,7 +135,6 @@ func SeedPortable(portableDir, legacyDir string) {
 		return
 	}
 	copySeedFile(filepath.Join(legacyDir, libraryName), filepath.Join(portableDir, libraryName))
-	copySeedFile(filepath.Join(legacyDir, FileName), filepath.Join(portableDir, FileName))
 	seedDir(filepath.Join(legacyDir, "snapshots"), filepath.Join(portableDir, "snapshots"))
 }
 
@@ -140,6 +144,7 @@ func copySeedFile(src, dest string) {
 	if err != nil {
 		return
 	}
+	os.MkdirAll(filepath.Dir(dest), 0o755)
 	os.WriteFile(dest, data, 0o644)
 }
 

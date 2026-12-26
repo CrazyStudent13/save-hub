@@ -161,6 +161,40 @@ func TestSeedPortableSkipsEmptySources(t *testing.T) {
 	}
 }
 
+// 库已经按设置搬去别处的老用户，老位置只剩设置文件；种子要把设置带过来，
+// 不然便携模式找不到设置，会把「库在别处」这件事忘掉。
+func TestSeedPortableCarriesSettingsWhenLibraryMovedAway(t *testing.T) {
+	portable := filepath.Join(t.TempDir(), "app", "data")
+	legacy := filepath.Join(t.TempDir(), "Local", "SaveHub")
+	if err := os.MkdirAll(legacy, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(legacy, FileName), []byte(`{"dataDir":"D:\\Savehub"}`), 0o644)
+
+	SeedPortable(portable, legacy)
+
+	if data, err := os.ReadFile(filepath.Join(portable, FileName)); err != nil || string(data) != `{"dataDir":"D:\\Savehub"}` {
+		t.Errorf("seeded settings = %q, %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(portable, libraryName)); !os.IsNotExist(err) {
+		t.Error("no library should be seeded when the legacy dir has none")
+	}
+
+	// 目标已经有库（比如先扫出了一份）时，设置同样要补上，库则不能动。
+	other := filepath.Join(t.TempDir(), "app2", "data")
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(other, libraryName), []byte(`{"version":1}`), 0o644)
+	SeedPortable(other, legacy)
+	if data, err := os.ReadFile(filepath.Join(other, FileName)); err != nil || string(data) != `{"dataDir":"D:\\Savehub"}` {
+		t.Errorf("seeded settings = %q, %v", data, err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(other, libraryName)); string(data) != `{"version":1}` {
+		t.Errorf("the scanned library should be left alone: %q", data)
+	}
+}
+
 func TestResolveDataDirPrecedence(t *testing.T) {
 	local := filepath.Join(t.TempDir(), "Local")
 	t.Setenv(EnvConfigDir, "")
