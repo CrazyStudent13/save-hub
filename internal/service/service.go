@@ -1,4 +1,4 @@
-// Package service 是前端能调用的全部操作，把嗅探、存储、打包和运行检测串起来。
+// Package service 是前端能调用的全部操作，把嗅探、存储和运行检测串起来。
 package service
 
 import (
@@ -111,14 +111,13 @@ type GameView struct {
 
 // SnapshotView 是给前端看的一份快照。
 type SnapshotView struct {
-	ID          string `json:"id"`
-	SlotID      string `json:"slotId"` // 留底为空
-	Origin      string `json:"origin"` // backup、pre-restore、replaced
-	Time        string `json:"time"`
-	Size        int64  `json:"size"`
-	ArchiveSize int64  `json:"archiveSize"`
-	FileCount   int    `json:"fileCount"`
-	Missing     bool   `json:"missing"` // 压缩包文件不在了
+	ID        string `json:"id"`
+	SlotID    string `json:"slotId"` // 留底为空
+	Origin    string `json:"origin"` // backup、pre-restore、replaced
+	Time      string `json:"time"`
+	Size      int64  `json:"size"`
+	FileCount int    `json:"fileCount"`
+	Missing   bool   `json:"missing"` // 备份文件不在了
 }
 
 // RefreshResult 是一次嗅探合并后的结果。列表本身由前端另行调 ListGames 取。
@@ -414,16 +413,15 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 }
 
 func (s *Service) snapshotView(snap store.Snapshot) SnapshotView {
-	_, err := os.Stat(s.store.ArchivePath(snap.ID))
+	info, err := os.Stat(s.store.SnapshotDir(snap.ID))
 	return SnapshotView{
-		ID:          snap.ID,
-		SlotID:      snap.SlotID,
-		Origin:      snap.Origin,
-		Time:        snap.CreatedAt.Format(TimeLayout),
-		Size:        snap.Size,
-		ArchiveSize: snap.ArchiveSize,
-		FileCount:   snap.FileCount,
-		Missing:     err != nil,
+		ID:        snap.ID,
+		SlotID:    snap.SlotID,
+		Origin:    snap.Origin,
+		Time:      snap.CreatedAt.Format(TimeLayout),
+		Size:      snap.Size,
+		FileCount: snap.FileCount,
+		Missing:   err != nil || !info.IsDir(),
 	}
 }
 

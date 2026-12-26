@@ -223,6 +223,38 @@ export interface SettingsView {
 }
 
 /**
+ * SnapshotFile 是一份备份里的一个文件，给「单独恢复」挑选用。
+ */
+export interface SnapshotFile {
+    /**
+     * 备份里的相对路径，斜杠分隔
+     */
+    "name": string;
+
+    /**
+     * 字节数
+     */
+    "size": number;
+
+    /**
+     * 备份时这个文件的修改时间
+     */
+    "modified": string;
+}
+
+/**
+ * SnapshotFileText 是一份备份里某个文件能认出来的文字。
+ */
+export interface SnapshotFileText {
+    "text": string;
+
+    /**
+     * 文件比较大或者文字很长，还有没展示完的
+     */
+    "truncated": boolean;
+}
+
+/**
  * SnapshotView 是给前端看的一份快照。
  */
 export interface SnapshotView {
@@ -239,11 +271,10 @@ export interface SnapshotView {
     "origin": string;
     "time": string;
     "size": number;
-    "archiveSize": number;
     "fileCount": number;
 
     /**
-     * 压缩包文件不在了
+     * 备份文件不在了
      */
     "missing": boolean;
 }
@@ -260,7 +291,7 @@ export interface StorageInfo {
     "count": number;
 
     /**
-     * 压缩包总共占的字节
+     * 快照文件总共占的字节
      */
     "used": number;
 

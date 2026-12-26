@@ -97,12 +97,11 @@ func TestCheckDataDirDescribesWhatIsThere(t *testing.T) {
 	if _, err := other.AddGame(store.Game{Name: "Sample Puzzle", Path: filepath.Join(f.home, "saves", "puzzle")}); err != nil {
 		t.Fatal(err)
 	}
-	tmp, err := other.TempFile()
+	snapDir, err := other.TempDir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	tmp.Close()
-	if _, err := other.AddSnapshot(racing.ID, racing.Slots[0].ID, store.Snapshot{Hash: "x"}, tmp.Name()); err != nil {
+	if _, err := other.AddSnapshot(racing.ID, racing.Slots[0].ID, store.Snapshot{Hash: "x"}, snapDir); err != nil {
 		t.Fatal(err)
 	}
 	got, err = f.svc.CheckDataDir(filepath.Join(f.home, "other"))
@@ -218,9 +217,9 @@ func TestChangeDataDirMigrateMovesEverySnapshot(t *testing.T) {
 		t.Errorf("data dir = %q, want %q", f.svc.store.Root(), target)
 	}
 
-	// 每一份快照的压缩包和元数据都成对到了新位置，索引也在。
+	// 每一份快照的文件夹和元数据都成对到了新位置，索引也在。
 	for _, id := range []string{first.SnapshotID, second.SnapshotID, third.SnapshotID} {
-		for _, name := range []string{id + ".zip", id + ".json"} {
+		for _, name := range []string{id, id + ".json"} {
 			if _, err := os.Stat(filepath.Join(store.SnapshotsPath(target), name)); err != nil {
 				t.Errorf("%s should have been moved: %v", name, err)
 			}

@@ -25,7 +25,8 @@ export function AddSlot(gameID: string): $CancellablePromise<void> {
 }
 
 /**
- * Backup 把游戏当前的本地存档打进 slotID 这个插槽。插槽里原有的快照不删，转为留底。
+ * Backup 把游戏当前的本地存档复制进 slotID 这个存档位。界面现在只用「同步存档」，
+ * 这个方法留给按存档位备份的调用方；存档位里原有的备份不删，转为留底。
  * 
  * 备份只读本地目录，所以游戏在运行时也放行，但会在结果里带上线索，
  * 让界面提醒用户：游戏可能正写到一半，这份存档不一定是完整的。
@@ -209,13 +210,29 @@ export function RenameSlot(gameID: string, slotID: string, name: string): $Cance
  * 顺序是固定的，任何一步失败都不会让本地存档停在半新半旧的状态：
  * 
  *  1. 游戏在运行就拦下。
- *  2. 校验存档包。
+ *  2. 校验备份里的文件和记录的校验值对得上。
  *  3. 把本地当前的存档留一份底。留不了就中止，本地存档一个字节都不动。
- *  4. 把存档包解到旁边的临时目录。
+ *  4. 把备份复制到旁边的临时目录。
  *  5. 原目录挪开、临时目录顶上；顶不上就把原目录挪回来。
  */
 export function Restore(gameID: string, snapshotID: string): $CancellablePromise<$models.RestoreResult> {
     return $Call.ByID(841505937, gameID, snapshotID);
+}
+
+/**
+ * RestoreFiles 把备份里名为 files 的那几个文件放回游戏的本地存档目录，别的不动。
+ * 很多游戏是一个存档位一个文件，靠它就能单独恢复游戏里的某一个存档位。
+ * 
+ * 顺序和 Restore 一样，任何一步失败都不会让本地存档停在半新半旧的状态：
+ * 
+ *  1. 游戏在运行就拦下。
+ *  2. 校验备份，并认一下要的文件都在里面。
+ *  3. 把本地此刻的整套存档留一份底。留不了就中止，本地存档一个字节都不动。
+ *  4. 要的文件复制到旁边的临时目录。
+ *  5. 一个一个换入：原文件挪开、新的顶上。中途失败，已经换好的全部换回来。
+ */
+export function RestoreFiles(gameID: string, snapshotID: string, files: string[] | null): $CancellablePromise<$models.RestoreResult> {
+    return $Call.ByID(2107194572, gameID, snapshotID, files);
 }
 
 /**
@@ -260,8 +277,32 @@ export function SetTheme(theme: string): $CancellablePromise<void> {
 }
 
 /**
+ * SnapshotFileText 抓一份备份里某个文件开头能认出来的文字，给界面在弹窗里显示。
+ * 只读，不碰游戏里的存档；认不出文字时 Text 为空，不算错。
+ */
+export function SnapshotFileText(gameID: string, snapshotID: string, name: string): $CancellablePromise<$models.SnapshotFileText> {
+    return $Call.ByID(2328883868, gameID, snapshotID, name);
+}
+
+/**
+ * SnapshotFiles 列出一份备份里的全部文件。留底里的也可以列：它和存档位里的是同一种包。
+ */
+export function SnapshotFiles(gameID: string, snapshotID: string): $CancellablePromise<$models.SnapshotFile[] | null> {
+    return $Call.ByID(116163624, gameID, snapshotID);
+}
+
+/**
  * Storage 返回存储目录的位置、占用和所在磁盘的剩余空间。
  */
 export function Storage(): $CancellablePromise<$models.StorageInfo> {
     return $Call.ByID(2203897126);
+}
+
+/**
+ * SyncBackup 是界面上的「同步存档」：把游戏此刻的整个存档目录复制成一份备份，
+ * 放进这个游戏唯一的那个存档位（当前备份）。原来那份当前备份转为留底；
+ * 本地存档和当前备份一模一样就不重复存。界面会把这份备份里的文件一个个列出来。
+ */
+export function SyncBackup(gameID: string): $CancellablePromise<$models.BackupResult> {
+    return $Call.ByID(2571595308, gameID);
 }

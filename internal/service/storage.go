@@ -207,8 +207,8 @@ func (s *Service) ChangeDataDir(path string, mode string) (ChangeResult, error) 
 	return res, nil
 }
 
-// migrate 把 old 里的快照和索引复制到 next，每一份压缩包都校验过才算搬完。
-// 返回写进 next 的文件，调用方失败时拿它收拾残局。old 一个字节都不动。
+// migrate 把 old 里的快照和索引复制到 next，每一份备份都校验过才算搬完。
+// 返回写进 next 的路径，调用方失败时拿它收拾残局。old 一个字节都不动。
 // 索引最后写：它一到，这个文件夹才是一个完整的库。
 func (s *Service) migrate(old, next string, lib store.Library) ([]string, error) {
 	if err := os.MkdirAll(store.SnapshotsPath(next), 0o755); err != nil {
@@ -222,27 +222,27 @@ func (s *Service) migrate(old, next string, lib store.Library) ([]string, error)
 	srcDir, dstDir := store.SnapshotsPath(old), store.SnapshotsPath(next)
 	for _, g := range lib.Games {
 		for _, snap := range g.Snapshots {
-			zip, meta := filepath.Join(srcDir, snap.ID+".zip"), filepath.Join(srcDir, snap.ID+".json")
-			if _, err := os.Stat(zip); errors.Is(err, os.ErrNotExist) {
-				// 压缩包早就不在了，界面上本来就标着「丢失」。索引照搬，不替用户做决定。
+			srcSnap := filepath.Join(srcDir, snap.ID)
+			if _, err := os.Stat(srcSnap); errors.Is(err, os.ErrNotExist) {
+				// 备份早就不在了，界面上本来就标着「丢失」。索引照搬，不替用户做决定。
 				continue
 			}
-			for _, src := range []string{zip, meta} {
-				if _, err := os.Stat(src); errors.Is(err, os.ErrNotExist) {
-					continue
-				}
-				dst := filepath.Join(dstDir, filepath.Base(src))
-				if err := copyFile(src, dst); err != nil {
-					return fail(fmt.Errorf("复制 %s 失败：%w", filepath.Base(src), err))
-				}
-				written = append(written, dst)
-			}
-			hash, err := archive.FileHash(filepath.Join(dstDir, snap.ID+".zip"))
+			dstSnap := filepath.Join(dstDir, snap.ID)
+			written = append(written, dstSnap)
+			stats, err := archive.CopyDir(srcSnap, dstSnap, MaxSourceBytes)
 			if err != nil {
-				return fail(fmt.Errorf("读不到复制过去的 %s：%w", snap.ID, err))
+				return fail(fmt.Errorf("复制 %s 失败：%w", snap.ID, err))
 			}
-			if hash != snap.Hash {
+			if stats.Hash != snap.Hash {
 				return fail(fmt.Errorf("%s 复制过去之后校验对不上，没有搬", snap.ID))
+			}
+			meta := filepath.Join(srcDir, snap.ID+".json")
+			if _, err := os.Stat(meta); err == nil {
+				dstMeta := filepath.Join(dstDir, snap.ID+".json")
+				if err := copyFile(meta, dstMeta); err != nil {
+					return fail(fmt.Errorf("复制 %s 失败：%w", filepath.Base(meta), err))
+				}
+				written = append(written, dstMeta)
 			}
 		}
 	}

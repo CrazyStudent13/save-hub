@@ -29,9 +29,9 @@ const (
 // 顺序是固定的，任何一步失败都不会让本地存档停在半新半旧的状态：
 //
 //  1. 游戏在运行就拦下。
-//  2. 校验存档包。
+//  2. 校验备份里的文件和记录的校验值对得上。
 //  3. 把本地当前的存档留一份底。留不了就中止，本地存档一个字节都不动。
-//  4. 把存档包解到旁边的临时目录。
+//  4. 把备份复制到旁边的临时目录。
 //  5. 原目录挪开、临时目录顶上；顶不上就把原目录挪回来。
 func (s *Service) Restore(gameID string, snapshotID string) (RestoreResult, error) {
 	var res RestoreResult
@@ -59,17 +59,9 @@ func (s *Service) Restore(gameID string, snapshotID string) (RestoreResult, erro
 		return res, fmt.Errorf("%w：%s。请先退出游戏再恢复", ErrGameRunning, strings.Join(hits, "、"))
 	}
 
-	// 2. 校验存档包。
-	archivePath := s.store.ArchivePath(snap.ID)
-	hash, err := archive.FileHash(archivePath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return res, fmt.Errorf("存档包文件不见了：%s", archivePath)
-	}
-	if err != nil {
-		return res, fmt.Errorf("读取存档包失败：%w", err)
-	}
-	if hash != snap.Hash {
-		return res, errors.New("存档包和记录的校验值对不上，可能已经损坏。为安全起见没有恢复")
+	// 2. 校验备份。
+	if err := s.checkSnapshot(snap); err != nil {
+		return res, err
 	}
 
 	// 3. 留底。
@@ -84,16 +76,16 @@ func (s *Service) Restore(gameID string, snapshotID string) (RestoreResult, erro
 		res.KeptID = keptID
 	}
 
-	// 4. 解到旁边的临时目录。
+	// 4. 复制到旁边的临时目录。
 	staging, old := target+stagingSuffix, target+oldSuffix
 	os.RemoveAll(staging)
 	os.RemoveAll(old)
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return res, fmt.Errorf("已中止，本地存档没有改动：%w", err)
 	}
-	if err := archive.Extract(archivePath, staging); err != nil {
+	if _, err := archive.CopyDir(s.store.SnapshotDir(snap.ID), staging, MaxSourceBytes); err != nil {
 		os.RemoveAll(staging)
-		return res, fmt.Errorf("解压存档包失败，已中止，本地存档没有改动：%w", err)
+		return res, fmt.Errorf("读取备份失败，已中止，本地存档没有改动：%w", err)
 	}
 
 	// 5. 换入。
@@ -123,20 +115,37 @@ func (s *Service) Restore(gameID string, snapshotID string) (RestoreResult, erro
 	return res, nil
 }
 
+// checkSnapshot 确认一份快照的目录还在、里面文件的内容和记录的校验值对得上。
+// 整份恢复和单独恢复都先过这一关。
+func (s *Service) checkSnapshot(snap store.Snapshot) error {
+	dir := s.store.SnapshotDir(snap.ID)
+	stats, err := archive.InspectDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("备份文件不见了：%s", dir)
+	}
+	if err != nil {
+		return fmt.Errorf("读取备份失败：%w", err)
+	}
+	if stats.Hash != snap.Hash {
+		return errors.New("备份里的文件和记录的校验值对不上，可能已经损坏。为安全起见没有恢复")
+	}
+	return nil
+}
+
 // keepCurrent 把游戏此刻的本地存档存进留底，返回快照 ID。
 // 目录里一个文件都没有就不留——没什么可丢的。
 func (s *Service) keepCurrent(g store.Game) (string, error) {
-	tmp, stats, err := s.pack(g)
+	tmp, stats, err := s.copySave(g)
 	if err != nil {
 		return "", fmt.Errorf("恢复前留底失败：%w", err)
 	}
 	if stats.FileCount == 0 {
-		os.Remove(tmp)
+		os.RemoveAll(tmp)
 		return "", nil
 	}
 	kept, err := s.store.AddSnapshot(g.ID, "", newSnapshot(store.OriginPreRestore, stats), tmp)
 	if err != nil {
-		os.Remove(tmp)
+		os.RemoveAll(tmp)
 		return "", fmt.Errorf("恢复前留底失败：%w", err)
 	}
 	return kept.ID, nil

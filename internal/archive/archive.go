@@ -1,9 +1,10 @@
-// Package archive 把一个存档目录打成单个 zip 压缩包，并原样解回去。
+// Package archive 管理一份存档备份：把存档目录原样复制成一份备份、校验内容、
+// 列出备份里的文件、取出其中的一个。备份就是一个文件夹，里面直接放着当时的存档文件。
 package archive
 
 import (
-	"archive/zip"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -12,37 +13,47 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 )
 
-// ErrTooLarge 表示待打包的目录超过了大小上限。
+// ErrTooLarge 表示要备份的目录超过了大小上限。
 var ErrTooLarge = errors.New("存档目录超过大小上限")
 
-// Stats 是一次打包的结果。
+// ErrEntryNotFound 表示备份里没有这个文件。
+var ErrEntryNotFound = errors.New("备份里没有这个文件")
+
+// Stats 是一份存档目录的统计。
 type Stats struct {
-	Size        int64  // 解压后的总字节数
-	ArchiveSize int64  // 压缩包的字节数
-	FileCount   int    // 文件数
-	Hash        string // 压缩包内容的 SHA-256，十六进制
+	Size      int64  // 文件总字节数
+	FileCount int    // 文件数
+	Hash      string // 内容哈希：相对路径、大小和文件内容一起算的 SHA-256，十六进制；不含修改时间
 }
 
-type counter struct{ n int64 }
-
-func (c *counter) Write(p []byte) (int, error) {
-	c.n += int64(len(p))
-	return len(p), nil
+// Entry 是备份里的一个文件。
+type Entry struct {
+	Name     string    // 备份里的相对路径，斜杠分隔
+	Size     int64     // 字节数
+	Modified time.Time // 文件当时的修改时间
 }
 
-// PackDir 把 dir 下的全部文件（保持相对路径和修改时间）写成 zip 包写到 w。
-// 目录本身不占条目，符号链接和目录联接一律跳过。
-// 文件总字节数一旦超过 limit 就中止并返回 ErrTooLarge。
-func PackDir(dir string, w io.Writer, limit int64) (Stats, error) {
-	hasher := sha256.New()
-	size := &counter{}
-	zw := zip.NewWriter(io.MultiWriter(w, hasher, size))
+type fileItem struct {
+	rel  string // 相对路径，斜杠分隔
+	path string
+	info fs.FileInfo
+}
+
+// collectFiles 按名字顺序列出 dir 里的全部普通文件。符号链接和目录联接不跟。
+// limit > 0 时，文件总字节数超过 limit 就返回 ErrTooLarge。
+func collectFiles(dir string, limit int64) ([]fileItem, int64, error) {
+	if info, err := os.Stat(dir); err != nil {
+		return nil, 0, err
+	} else if !info.IsDir() {
+		return nil, 0, fmt.Errorf("%s 不是文件夹", dir)
+	}
+	var items []fileItem
 	var total int64
-	count := 0
-
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -61,132 +72,196 @@ func PackDir(dir string, w io.Writer, limit int64) (Stats, error) {
 		if err != nil {
 			return err
 		}
-		if total+info.Size() > limit {
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		if limit > 0 && total+info.Size() > limit {
 			return fmt.Errorf("%w（上限 %s）", ErrTooLarge, FormatSize(limit))
 		}
 		rel, err := filepath.Rel(dir, p)
 		if err != nil {
 			return err
 		}
-		hdr, err := zip.FileInfoHeader(info)
-		if err != nil {
-			return err
-		}
-		hdr.Name = filepath.ToSlash(rel)
-		hdr.Method = zip.Deflate
-		entry, err := zw.CreateHeader(hdr)
-		if err != nil {
-			return err
-		}
-		f, err := os.Open(p)
-		if err != nil {
-			// 只读等属性不该挡住读取，但权限不足时如实报错。
-			return fmt.Errorf("读取 %s 失败：%w", rel, err)
-		}
-		n, copyErr := io.Copy(entry, f)
-		closeErr := f.Close()
-		if copyErr != nil {
-			return copyErr
-		}
-		if closeErr != nil {
-			return closeErr
-		}
-		total += n
-		count++
+		total += info.Size()
+		items = append(items, fileItem{rel: filepath.ToSlash(rel), path: p, info: info})
 		return nil
 	})
 	if err != nil {
-		return Stats{}, err
+		return nil, 0, err
 	}
-	if err := zw.Close(); err != nil {
-		return Stats{}, err
-	}
-	return Stats{
-		Size:        total,
-		ArchiveSize: size.n,
-		FileCount:   count,
-		Hash:        hex.EncodeToString(hasher.Sum(nil)),
-	}, nil
+	slices.SortFunc(items, func(a, b fileItem) int { return strings.Compare(a.rel, b.rel) })
+	return items, total, nil
 }
 
-// Extract 把 zipPath 解压到 dest 目录（需尚不存在或为空）。
-func Extract(zipPath, dest string) error {
-	r, err := zip.OpenReader(zipPath)
-	if err != nil {
-		return fmt.Errorf("打开存档包失败：%w", err)
+// writeHash 把文件的名字、大小写进哈希，后面接着文件内容。
+// 名字里不会有 0；大小用 8 字节定长，内容有多长都由它说了算，同一个目录每次算出来都一样。
+func writeHash(h io.Writer, rel string, size int64, content io.Reader) error {
+	if _, err := io.WriteString(h, rel); err != nil {
+		return err
 	}
-	defer r.Close()
+	if _, err := h.Write([]byte{0}); err != nil {
+		return err
+	}
+	var n [8]byte
+	binary.BigEndian.PutUint64(n[:], uint64(size))
+	if _, err := h.Write(n[:]); err != nil {
+		return err
+	}
+	_, err := io.Copy(h, content)
+	return err
+}
 
-	for _, f := range r.File {
-		rel, err := safeRel(f.Name)
+// InspectDir 只看不复制：算出 dir 里全部文件的大小、文件数和内容哈希。
+func InspectDir(dir string) (Stats, error) {
+	items, total, err := collectFiles(dir, 0)
+	if err != nil {
+		return Stats{}, err
+	}
+	h := sha256.New()
+	for _, it := range items {
+		f, err := os.Open(it.path)
 		if err != nil {
-			return err
+			return Stats{}, fmt.Errorf("读取 %s 失败：%w", it.rel, err)
 		}
-		out := filepath.Join(dest, filepath.FromSlash(rel))
-		if f.FileInfo().IsDir() {
-			if err := os.MkdirAll(out, 0o755); err != nil {
-				return err
-			}
-			continue
+		err = writeHash(h, it.rel, it.info.Size(), f)
+		closeErr := f.Close()
+		if err == nil {
+			err = closeErr
 		}
+		if err != nil {
+			return Stats{}, err
+		}
+	}
+	return Stats{Size: total, FileCount: len(items), Hash: hex.EncodeToString(h.Sum(nil))}, nil
+}
+
+// CopyDir 把 src 里的全部文件（保持相对路径和修改时间）原样复制到 dst。
+// 符号链接和目录联接一律跳过。文件总字节数超过 limit 就中止并返回 ErrTooLarge。
+// 返回的哈希和 InspectDir 对 dst 算出来的一样。
+func CopyDir(src, dst string, limit int64) (Stats, error) {
+	items, total, err := collectFiles(src, limit)
+	if err != nil {
+		return Stats{}, err
+	}
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return Stats{}, err
+	}
+	h := sha256.New()
+	for _, it := range items {
+		out := filepath.Join(dst, filepath.FromSlash(it.rel))
 		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
-			return err
+			return Stats{}, err
 		}
-		if err := extractFile(f, out); err != nil {
-			return fmt.Errorf("写出 %s 失败：%w", rel, err)
+		in, err := os.Open(it.path)
+		if err != nil {
+			return Stats{}, fmt.Errorf("读取 %s 失败：%w", it.rel, err)
+		}
+		dstFile, err := os.OpenFile(out, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, it.info.Mode().Perm())
+		if err != nil {
+			in.Close()
+			return Stats{}, err
+		}
+		err = writeHash(h, it.rel, it.info.Size(), io.TeeReader(in, dstFile))
+		closeDst := dstFile.Close()
+		closeIn := in.Close()
+		if err == nil {
+			err = closeDst
+		}
+		if err == nil {
+			err = closeIn
+		}
+		if err != nil {
+			return Stats{}, err
+		}
+		// 复制过去的文件保持原来的修改时间，界面上看得见「改动于」。
+		mt := it.info.ModTime()
+		if err := os.Chtimes(out, mt, mt); err != nil {
+			return Stats{}, err
 		}
 	}
-	return nil
+	return Stats{Size: total, FileCount: len(items), Hash: hex.EncodeToString(h.Sum(nil))}, nil
 }
 
-func extractFile(f *zip.File, out string) error {
-	rc, err := f.Open()
+// List 列出 dir 里的全部文件，按名字排序。目录本身不占条目。
+func List(dir string) ([]Entry, error) {
+	items, _, err := collectFiles(dir, 0)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer rc.Close()
-	dst, err := os.OpenFile(out, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, f.Mode().Perm())
-	if err != nil {
-		return err
+	entries := make([]Entry, 0, len(items))
+	for _, it := range items {
+		entries = append(entries, Entry{Name: it.rel, Size: it.info.Size(), Modified: it.info.ModTime()})
 	}
-	if _, err := io.Copy(dst, rc); err != nil {
-		dst.Close()
-		return err
-	}
-	if err := dst.Close(); err != nil {
-		return err
-	}
-	return os.Chtimes(out, f.Modified, f.Modified)
+	return entries, nil
 }
 
-// safeRel 拒绝一切可能写到 dest 之外的条目名。
+// CopyFile 把 dir 里名为 name 的那个文件按同样的相对路径复制到 dest 下，返回写出的路径。
+// name 要和 List 给出来的一模一样。找不到、是目录或者路径不规矩都报错，也不会写到 dest 之外。
+func CopyFile(dir, name, dest string) (string, error) {
+	rel, err := safeRel(name)
+	if err != nil {
+		return "", err
+	}
+	src := filepath.Join(dir, filepath.FromSlash(rel))
+	info, err := os.Lstat(src)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", ErrEntryNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", ErrEntryNotFound
+	}
+	out := filepath.Join(dest, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+		return "", err
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return "", err
+	}
+	dst, err := os.OpenFile(out, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, info.Mode().Perm())
+	if err != nil {
+		in.Close()
+		return "", err
+	}
+	_, copyErr := io.Copy(dst, in)
+	closeDst := dst.Close()
+	closeIn := in.Close()
+	if copyErr != nil {
+		return "", copyErr
+	}
+	if closeDst != nil {
+		return "", closeDst
+	}
+	if closeIn != nil {
+		return "", closeIn
+	}
+	if err := os.Chtimes(out, info.ModTime(), info.ModTime()); err != nil {
+		return "", err
+	}
+	return out, nil
+}
+
+// safeRel 拒绝一切可能跑到 dest 之外的相对路径。
 func safeRel(name string) (string, error) {
 	if name == "" || strings.ContainsAny(name, "\\:\x00") {
-		return "", fmt.Errorf("存档包里有非法路径 %q", name)
+		return "", fmt.Errorf("备份里有非法路径 %q", name)
 	}
 	if path.IsAbs(name) || strings.HasPrefix(name, "/") {
-		return "", fmt.Errorf("存档包里有非法路径 %q", name)
+		return "", fmt.Errorf("备份里有非法路径 %q", name)
 	}
 	for _, seg := range strings.Split(name, "/") {
 		if seg == ".." {
-			return "", fmt.Errorf("存档包里有非法路径 %q", name)
+			return "", fmt.Errorf("备份里有非法路径 %q", name)
 		}
 	}
-	return path.Clean(name), nil
-}
-
-// FileHash 返回文件内容的 SHA-256（十六进制）。
-func FileHash(p string) (string, error) {
-	f, err := os.Open(p)
-	if err != nil {
-		return "", err
+	rel := path.Clean(name)
+	if rel == "." {
+		return "", fmt.Errorf("备份里有非法路径 %q", name)
 	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return rel, nil
 }
 
 // FormatSize 把字节数写成带单位的短文本。

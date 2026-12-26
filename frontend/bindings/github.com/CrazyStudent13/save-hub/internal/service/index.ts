@@ -15,6 +15,8 @@ export type {
     RefreshResult,
     RestoreResult,
     SettingsView,
+    SnapshotFile,
+    SnapshotFileText,
     SnapshotView,
     StorageInfo
 } from "./models.js";

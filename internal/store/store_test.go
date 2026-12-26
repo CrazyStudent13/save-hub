@@ -43,20 +43,17 @@ func (f fixture) get(gameID string) Game {
 	return g
 }
 
-// stage 伪造一个已经打好包的临时压缩包，返回它的路径。
+// stage 造一份已经复制好的临时快照目录，里面放一个文件，返回目录路径。
 func (f fixture) stage(content string) string {
 	f.t.Helper()
-	file, err := f.s.TempFile()
+	dir, err := f.s.TempDir()
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if _, err := file.WriteString(content); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "save.dat"), []byte(content), 0o644); err != nil {
 		f.t.Fatal(err)
 	}
-	if err := file.Close(); err != nil {
-		f.t.Fatal(err)
-	}
-	return file.Name()
+	return dir
 }
 
 func (f fixture) add(g Game, slotID, origin, content string, at time.Time) Snapshot {
@@ -68,11 +65,11 @@ func (f fixture) add(g Game, slotID, origin, content string, at time.Time) Snaps
 	return snap
 }
 
-func (f fixture) files(id string) (zip, meta bool) {
+func (f fixture) files(id string) (dir, meta bool) {
 	f.t.Helper()
-	_, errZip := os.Stat(filepath.Join(f.s.SnapshotsDir(), id+".zip"))
+	info, errDir := os.Stat(f.s.SnapshotDir(id))
 	_, errMeta := os.Stat(filepath.Join(f.s.SnapshotsDir(), id+".json"))
-	return errZip == nil, errMeta == nil
+	return errDir == nil && info.IsDir(), errMeta == nil
 }
 
 func TestOpenFresh(t *testing.T) {
@@ -81,8 +78,8 @@ func TestOpenFresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	lib := s.Library()
-	if lib.Version != 1 || lib.Games == nil || lib.Ignored == nil {
-		t.Fatalf("fresh library = %+v, want version 1 and non-nil slices", lib)
+	if lib.Version != libraryVersion || lib.Games == nil || lib.Ignored == nil {
+		t.Fatalf("fresh library = %+v, want version %d and non-nil slices", lib, libraryVersion)
 	}
 	if info, err := os.Stat(s.SnapshotsDir()); err != nil || !info.IsDir() {
 		t.Fatalf("snapshots dir missing: %v", err)
@@ -108,8 +105,8 @@ func TestOneSlotOneSnapshot(t *testing.T) {
 	second := f.add(g, slot.ID, OriginBackup, "v2", time.Now().Add(time.Second))
 
 	got := f.get(g.ID)
-	if len(got.Slots) != 3 {
-		t.Fatalf("default slots = %d, want 3", len(got.Slots))
+	if len(got.Slots) != defaultSlots {
+		t.Fatalf("default slots = %d, want %d", len(got.Slots), defaultSlots)
 	}
 	if len(got.Snapshots) != 2 {
 		t.Fatalf("snapshots = %d, want 2: the one pushed out must be kept, not deleted", len(got.Snapshots))
@@ -123,16 +120,16 @@ func TestOneSlotOneSnapshot(t *testing.T) {
 		t.Errorf("first snapshot should be kept with origin replaced, got %+v ok=%v", old, ok)
 	}
 	for _, id := range []string{first.ID, second.ID} {
-		if z, m := f.files(id); !z || !m {
-			t.Errorf("snapshot %s should have both its archive and metadata on disk (zip=%v meta=%v)", id, z, m)
+		if dir, m := f.files(id); !dir || !m {
+			t.Errorf("snapshot %s should have both its folder and metadata on disk (dir=%v meta=%v)", id, dir, m)
 		}
 	}
 
-	// 没打完包留下的临时文件不该留着。
+	// 没复制完留下的临时目录不该留着。
 	entries, _ := os.ReadDir(f.s.SnapshotsDir())
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name(), "tmp-") {
-			t.Errorf("leftover temp file %s", e.Name())
+			t.Errorf("leftover temp dir %s", e.Name())
 		}
 	}
 
@@ -168,13 +165,13 @@ func TestKeptIsCapped(t *testing.T) {
 	}
 	for i, snap := range kept {
 		_, stillThere := got.Snapshot(snap.ID)
-		zip, meta := f.files(snap.ID)
+		dir, meta := f.files(snap.ID)
 		wantThere := i >= 3 // 最旧的三份被淘汰
 		if stillThere != wantThere {
 			t.Errorf("kept snapshot %d: in index = %v, want %v", i, stillThere, wantThere)
 		}
-		if zip != wantThere || meta != wantThere {
-			t.Errorf("kept snapshot %d: files on disk zip=%v meta=%v, want %v", i, zip, meta, wantThere)
+		if dir != wantThere || meta != wantThere {
+			t.Errorf("kept snapshot %d: files on disk dir=%v meta=%v, want %v", i, dir, meta, wantThere)
 		}
 	}
 	if cur, ok := got.Snapshot(current.ID); !ok || cur.SlotID != slot.ID {
@@ -204,7 +201,7 @@ func TestDeleteSnapshot(t *testing.T) {
 	if _, ok := f.get(g.ID).Snapshot(snap.ID); ok {
 		t.Error("snapshot still in index")
 	}
-	if z, m := f.files(snap.ID); z || m {
+	if dir, m := f.files(snap.ID); dir || m {
 		t.Error("snapshot files still on disk")
 	}
 	if err := f.s.DeleteSnapshot(g.ID, snap.ID); !errors.Is(err, ErrNotFound) {
@@ -217,23 +214,23 @@ func TestSlotOperations(t *testing.T) {
 	g := f.game("Slots")
 	first := g.Slots[0]
 
-	fourth, err := f.s.AddSlot(g.ID)
+	second, err := f.s.AddSlot(g.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := f.get(g.ID)
-	if fourth.Name != "插槽 4" || len(got.Slots) != 4 {
-		t.Errorf("added slot = %+v, game now has %d slots", fourth, len(got.Slots))
+	if second.Name != "存档 2" || len(got.Slots) != 2 {
+		t.Errorf("added slot = %+v, game now has %d slots", second, len(got.Slots))
 	}
 
-	snap := f.add(g, fourth.ID, OriginBackup, "x", time.Now())
-	if err := f.s.RemoveSlot(g.ID, fourth.ID); err == nil {
+	snap := f.add(g, second.ID, OriginBackup, "x", time.Now())
+	if err := f.s.RemoveSlot(g.ID, second.ID); err == nil {
 		t.Error("removing a slot that still holds a snapshot should fail")
 	}
-	if err := f.s.RenameSlot(g.ID, fourth.ID, "  通关前  "); err != nil {
+	if err := f.s.RenameSlot(g.ID, second.ID, "  通关前  "); err != nil {
 		t.Fatal(err)
 	}
-	renamed, ok := f.get(g.ID).Slot(fourth.ID)
+	renamed, ok := f.get(g.ID).Slot(second.ID)
 	if !ok || renamed.Name != "通关前" {
 		t.Errorf("renamed slot = %+v ok=%v", renamed, ok)
 	}
@@ -241,20 +238,96 @@ func TestSlotOperations(t *testing.T) {
 		t.Error("blank slot name should be rejected")
 	}
 
-	// 删掉存档后插槽才能移除，但最后一个插槽不能移除。
+	// 删掉存档后存档位才能移除，但最后一个不能移除。
 	if err := f.s.DeleteSnapshot(g.ID, snap.ID); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{g.Slots[2].ID, g.Slots[1].ID, fourth.ID} {
-		if err := f.s.RemoveSlot(g.ID, id); err != nil {
-			t.Fatal(err)
-		}
+	if err := f.s.RemoveSlot(g.ID, second.ID); err != nil {
+		t.Fatal(err)
 	}
 	if err := f.s.RemoveSlot(g.ID, first.ID); err == nil {
 		t.Error("the last remaining slot must not be removable")
 	}
 	if got := f.get(g.ID); len(got.Slots) != 1 || got.Slots[0].ID != first.ID {
 		t.Errorf("slots left = %+v, want only the first", got.Slots)
+	}
+}
+
+// 新增存档位的默认名要跳过已经被占用的名字。
+func TestAddSlotSkipsTakenNames(t *testing.T) {
+	f := open(t)
+	g := f.game("Names")
+	if err := f.s.RenameSlot(g.ID, g.Slots[0].ID, "存档 2"); err != nil {
+		t.Fatal(err)
+	}
+	added, err := f.s.AddSlot(g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if added.Name != "存档 3" {
+		t.Errorf("added slot named %q, want 存档 3", added.Name)
+	}
+}
+
+// 老版本的库（3 个「插槽 N」）打开时收到现在的样子：只留一个装当前备份的存档位，版本升到 4。
+func TestUpgradeFromV1(t *testing.T) {
+	root := t.TempDir()
+	old := `{
+	  "version": 1,
+	  "games": [{
+	    "id": "g1", "name": "Old Game", "path": "games\\old", "source": "auto",
+	    "slots": [
+	      {"id": "s1", "name": "插槽 1"},
+	      {"id": "s2", "name": "通关前"},
+	      {"id": "s3", "name": "插槽 3"}
+	    ],
+	    "snapshots": [{"id": "snap1", "gameId": "g1", "slotId": "s1", "origin": "backup", "createdAt": "2026-01-02T15:04:05Z", "hash": "h"}]
+	  }],
+	  "categories": ["RPG"],
+	  "ignored": []
+	}`
+	if err := os.WriteFile(filepath.Join(root, indexName), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, ok := s.Library().Find("g1")
+	if !ok {
+		t.Fatal("game g1 is missing")
+	}
+	if len(g.Slots) != 1 || g.Slots[0].ID != "s1" {
+		t.Errorf("slots = %+v, want just the one holding the current backup (s1)", g.Slots)
+	}
+	if snap, ok := g.SnapshotInSlot("s1"); !ok || snap.ID != "snap1" {
+		t.Errorf("the snapshot should still be in slot s1: %+v %v", snap, ok)
+	}
+	if s.Library().Version != libraryVersion {
+		t.Errorf("version = %d, want %d", s.Library().Version, libraryVersion)
+	}
+
+	var onDisk struct {
+		Version int `json:"version"`
+	}
+	data, err := os.ReadFile(filepath.Join(root, indexName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &onDisk); err != nil {
+		t.Fatal(err)
+	}
+	if onDisk.Version != libraryVersion {
+		t.Errorf("version on disk = %d, want %d", onDisk.Version, libraryVersion)
+	}
+	again, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g2, _ := again.Library().Find("g1")
+	if len(g2.Slots) != 1 || g2.Slots[0].ID != "s1" {
+		t.Fatalf("reopening changed the slots: %+v", g2.Slots)
 	}
 }
 
@@ -275,8 +348,8 @@ func TestRemoveGame(t *testing.T) {
 	if _, ok := f.s.Library().Find(g.ID); ok {
 		t.Error("game still in index")
 	}
-	if z, _ := f.files(snap.ID); z {
-		t.Error("snapshot archive still on disk")
+	if dir, _ := f.files(snap.ID); dir {
+		t.Error("snapshot folder still on disk")
 	}
 	if err := f.s.RemoveGame(g.ID, true); !errors.Is(err, ErrNotFound) {
 		t.Errorf("second remove: err = %v, want ErrNotFound", err)
@@ -405,8 +478,8 @@ func TestBrokenStoreRefusesEverything(t *testing.T) {
 	if !errors.Is(s.Err(), cause) {
 		t.Errorf("Err() = %v, want the cause", s.Err())
 	}
-	if _, err := s.TempFile(); !errors.Is(err, cause) {
-		t.Errorf("TempFile: %v", err)
+	if _, err := s.TempDir(); !errors.Is(err, cause) {
+		t.Errorf("TempDir: %v", err)
 	}
 	if err := s.Update(func(*Library) error {
 		t.Error("the callback must not run on a broken store")

@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,7 +15,7 @@ import (
 type StorageInfo struct {
 	Root  string `json:"root"`
 	Count int    `json:"count"` // 快照份数
-	Used  int64  `json:"used"`  // 压缩包总共占的字节
+	Used  int64  `json:"used"`  // 快照文件总共占的字节
 	Free  int64  `json:"free"`  // 所在磁盘的剩余字节数，查不到时为 -1
 }
 
@@ -92,16 +93,27 @@ func (s *Service) Storage() (StorageInfo, error) {
 		return info, err
 	}
 	for _, e := range entries {
-		// tmp- 开头的是打包到一半的临时文件，不算快照。
-		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".zip") || strings.HasPrefix(e.Name(), "tmp-") {
-			continue
-		}
-		st, err := e.Info()
-		if err != nil {
+		// tmp- 开头的是复制到一半的临时文件夹，不算快照。
+		if !e.IsDir() || strings.HasPrefix(e.Name(), "tmp-") {
 			continue
 		}
 		info.Count++
-		info.Used += st.Size()
+		info.Used += dirBytes(filepath.Join(s.store.SnapshotsDir(), e.Name()))
 	}
 	return info, nil
+}
+
+// dirBytes 算一个文件夹里全部文件的总字节数。读不到的条目跳过。
+func dirBytes(dir string) int64 {
+	var total int64
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if info, err := d.Info(); err == nil {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total
 }
