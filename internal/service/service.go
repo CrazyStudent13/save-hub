@@ -63,6 +63,7 @@ type Service struct {
 	rename       func(oldpath, newpath string) error
 	pickFolder   func(title, startDir string) (string, error)
 	openURL      func(url string) error
+	startProc    func(exePath, dir string) error            // 拉起一个游戏的 exe；测试里换成只记录的桩
 	extractIcon  func(exePath, dest string, size int) error // 从 exe 里抠图标；测试里换成写假文件的桩
 	systemDark   func() bool                                // 系统此刻是不是深色
 	themeChanged func(dark bool)
@@ -75,6 +76,7 @@ func New(st *store.Store, roots scan.Roots, env Env) *Service {
 	s.loadProcs = func() (procTable, error) { return gameproc.Load() }
 	s.locked = gameproc.Locked
 	s.rename = os.Rename
+	s.startProc = startProcess
 	s.extractIcon = icon.Extract
 	if env.SettingsWritable {
 		s.settings, s.settingsEr = config.Load(env.SettingsPath)
@@ -92,12 +94,15 @@ type GameView struct {
 	Kind       string         `json:"kind"`       // 引擎线索，如 unity
 	ExeNames   []string       `json:"exeNames"`   // 用来判断是否在运行的进程名
 	SteamAppID string         `json:"steamAppId"` // 外部标识
+	InstallDir string         `json:"installDir"` // 安装目录：Steam 清单、注册表、按名字猜的，或者用户指定的
 	Categories []string       `json:"categories"` // 挂着的分类名
 	IconURL    string         `json:"iconUrl"`    // 图标的地址，提取不到时为空，界面显示占位符
 	Slots      []store.Slot   `json:"slots"`
 	Snapshots  []SnapshotView `json:"snapshots"` // 新的在前
 	Present    bool           `json:"present"`   // 存档目录还在不在
 	TooLarge   bool           `json:"tooLarge"`  // 超过单份上限，备份不了
+	Installed  bool           `json:"installed"` // 本地装没装：有安装目录线索的看目录在不在，没有的看存档目录在不在
+	CanLaunch  bool           `json:"canLaunch"` // 知不知道怎么启动这款游戏
 	LocalSize  int64          `json:"localSize"`
 	LocalFiles int            `json:"localFiles"`
 	LocalTime  string         `json:"localTime"` // 最近一次改动的时间，目录里没有文件时为空
@@ -158,6 +163,8 @@ func (s *Service) ListGames() ([]GameView, error) {
 // 用户移除过的目录不会加回来。
 func (s *Service) Refresh() (RefreshResult, error) {
 	cands := scan.Scan(s.roots)
+	// 磁盘上的目录名猜安装位置，装没装的判断、启动和图标都用它，一趟猜完共用。
+	guesses := scan.GuessDirs()
 	added := 0
 	err := s.store.Update(func(l *store.Library) error {
 		for _, c := range cands {
@@ -172,6 +179,7 @@ func (s *Service) Refresh() (RefreshResult, error) {
 			l.Games = append(l.Games, newAutoGame(c))
 			added++
 		}
+		fillInstallDirs(l.Games, guesses)
 		return nil
 	})
 	if err != nil {
@@ -179,7 +187,7 @@ func (s *Service) Refresh() (RefreshResult, error) {
 	}
 	// 图标是提取出来缓存住的，缺谁的补谁的，有缓存的不重复提。
 	// 列表前端随后会调 ListGames 另取，这里不重复算。
-	s.extractIcons(s.store.Library())
+	s.extractIcons(s.store.Library(), guesses)
 	return RefreshResult{Added: added}, nil
 }
 
@@ -211,6 +219,11 @@ func mergeInto(g *store.Game, c scan.Candidate) {
 	}
 	if g.InstallDir == "" {
 		g.InstallDir = c.InstallDir
+	} else if c.InstallDir != "" {
+		// 老的安装目录已经不在了（游戏卸载过或者挪过位置），换上新找到的。
+		if _, err := os.Stat(g.InstallDir); err != nil {
+			g.InstallDir = c.InstallDir
+		}
 	}
 	for _, exe := range c.ExeNames {
 		if !slices.Contains(g.ExeNames, exe) {
@@ -305,6 +318,32 @@ func (s *Service) SetExeNames(gameID string, exeNames string) error {
 	return s.store.SetExeNames(gameID, names)
 }
 
+// SetInstallDir 手动指定游戏的安装目录，装没装的判断和「启动」都以它为准。
+// 传空串清掉。传了路径就必须是一个已经存在的文件夹——指定的意义就是「它在这儿」。
+func (s *Service) SetInstallDir(gameID string, dir string) error {
+	if err := s.store.Err(); err != nil {
+		return err
+	}
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return s.store.SetInstallDir(gameID, "")
+	}
+	dir = filepath.Clean(dir)
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return fmt.Errorf("不是一个存在的文件夹：%s", dir)
+	}
+	return s.store.SetInstallDir(gameID, dir)
+}
+
+// PickInstallDir 弹出系统的「选择文件夹」对话框，让用户指定一款游戏的安装目录。取消时返回空串。
+func (s *Service) PickInstallDir() (string, error) {
+	if s.pickFolder == nil {
+		return "", errors.New("没有接上文件夹选择对话框")
+	}
+	return s.pickFolder("选择游戏安装目录", s.roots.Home)
+}
+
 // AddSlot 给游戏加一个空插槽。
 func (s *Service) AddSlot(gameID string) error {
 	_, err := s.store.AddSlot(gameID)
@@ -343,6 +382,7 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 		Kind:       g.Kind,
 		ExeNames:   g.ExeNames,
 		SteamAppID: g.SteamAppID,
+		InstallDir: g.InstallDir,
 		Slots:      g.Slots,
 		Snapshots:  []SnapshotView{},
 		Running:    []string{},
@@ -362,6 +402,15 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 	if !local.Latest.IsZero() {
 		v.LocalTime = local.Latest.Format(TimeLayout)
 	}
+	// 装没装：有安装目录线索的按目录还在不在算，卸载后目录会跟着消失；
+	// 没线索的（手动添加、只凭存档目录认出来的）拿存档目录在不在凑合判断，
+	// 界面上把这种也算作「已安装」，只是没法那么笃定。
+	v.Installed = local.Present
+	if g.InstallDir != "" {
+		_, err := os.Stat(g.InstallDir)
+		v.Installed = err == nil
+	}
+	v.CanLaunch = g.SteamAppID != "" || (g.InstallDir != "" && v.Installed)
 	v.Running = s.running(g, procs)
 
 	snaps := slices.Clone(g.Snapshots)

@@ -103,6 +103,11 @@ export interface GameView {
     "steamAppId": string;
 
     /**
+     * 安装目录：Steam 清单、注册表、按名字猜的，或者用户指定的
+     */
+    "installDir": string;
+
+    /**
      * 挂着的分类名
      */
     "categories": string[] | null;
@@ -127,6 +132,16 @@ export interface GameView {
      * 超过单份上限，备份不了
      */
     "tooLarge": boolean;
+
+    /**
+     * 本地装没装：有安装目录线索的看目录在不在，没有的看存档目录在不在
+     */
+    "installed": boolean;
+
+    /**
+     * 知不知道怎么启动这款游戏
+     */
+    "canLaunch": boolean;
     "localSize": number;
     "localFiles": number;
 

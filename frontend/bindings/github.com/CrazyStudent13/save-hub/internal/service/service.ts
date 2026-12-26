@@ -94,6 +94,14 @@ export function GetSettings(): $CancellablePromise<$models.SettingsView> {
 }
 
 /**
+ * LaunchGame 启动一款游戏。Steam 游戏走 steam:// 协议，让 Steam 自己处理 DRM 和更新；
+ * 其他游戏在安装目录里挑一个最像主程序的 exe 直接运行。
+ */
+export function LaunchGame(gameID: string): $CancellablePromise<void> {
+    return $Call.ByID(2416804620, gameID);
+}
+
+/**
  * ListCategories 返回全部分类，按界面显示的顺序，带上各自挂着几款游戏。
  */
 export function ListCategories(): $CancellablePromise<$models.CategoryView[] | null> {
@@ -140,6 +148,13 @@ export function PickDataDir(): $CancellablePromise<string> {
  */
 export function PickFolder(): $CancellablePromise<string> {
     return $Call.ByID(2789046844);
+}
+
+/**
+ * PickInstallDir 弹出系统的「选择文件夹」对话框，让用户指定一款游戏的安装目录。取消时返回空串。
+ */
+export function PickInstallDir(): $CancellablePromise<string> {
+    return $Call.ByID(2834951338);
 }
 
 /**
@@ -215,6 +230,14 @@ export function SetExeNames(gameID: string, exeNames: string): $CancellablePromi
  */
 export function SetGameCategories(gameID: string, names: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(3427758081, gameID, names);
+}
+
+/**
+ * SetInstallDir 手动指定游戏的安装目录，装没装的判断和「启动」都以它为准。
+ * 传空串清掉。传了路径就必须是一个已经存在的文件夹——指定的意义就是「它在这儿」。
+ */
+export function SetInstallDir(gameID: string, dir: string): $CancellablePromise<void> {
+    return $Call.ByID(2535119001, gameID, dir);
 }
 
 /**

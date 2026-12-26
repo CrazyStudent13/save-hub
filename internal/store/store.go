@@ -416,6 +416,18 @@ func (s *Store) SetExeNames(gameID string, names []string) error {
 	})
 }
 
+// SetInstallDir 手动指定游戏的安装目录，传空串清掉。装没装、能不能启动都以它为准。
+func (s *Store) SetInstallDir(gameID, dir string) error {
+	return s.Update(func(l *Library) error {
+		g := l.game(gameID)
+		if g == nil {
+			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
+		}
+		g.InstallDir = dir
+		return nil
+	})
+}
+
 // CreateCategory 新建一个分类，排在名单末尾。名字就是身份，不能和现有的重样。
 func (s *Store) CreateCategory(name string) (string, error) {
 	name, err := CleanName(name)

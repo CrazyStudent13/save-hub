@@ -23,13 +23,11 @@ func (s *Service) hasIcon(gameID string) bool {
 }
 
 // extractIcons 尽力而为地把游戏的图标提取出来缓存住。来源按顺序找：
-// 游戏自己记的安装目录（Steam 清单、注册表），都没有就在各磁盘里按名字猜一个目录。
-// 没有安装目录的（多数非 Steam 游戏）先放着，等哪天有了再提；单个失败不影响别的，
-// 全部静默——图标只是锦上添花，不能因为它拖慢嗅探或者报错打扰用户。
-func (s *Service) extractIcons(lib store.Library) {
+// 游戏自己记的安装目录（Steam 清单、注册表、按名字猜的），实在没有就跳过。
+// 单个失败不影响别的，全部静默——图标只是锦上添花，不能因为它拖慢嗅探或者报错打扰用户。
+func (s *Service) extractIcons(lib store.Library, guesses []scan.DirGuess) {
 	dir := s.store.IconsDir()
 	os.MkdirAll(dir, 0o755)
-	guesses := scan.GuessDirs()
 	for _, g := range lib.Games {
 		dest := filepath.Join(dir, g.ID+".png")
 		if _, err := os.Stat(dest); err == nil {
@@ -54,6 +52,28 @@ func (s *Service) extractIcons(lib store.Library) {
 		if err := s.extractIcon(exe, dest, iconSize); err != nil {
 			continue
 		}
+	}
+}
+
+// fillInstallDirs 给还没有安装目录线索的游戏按名字在各磁盘里猜一个，记进库。
+// 安装目录是「装没装」的判断和「启动」的依据：存档目录卸载后还会留着，
+// 安装目录没了才是真的卸了。猜的规矩和图标一样保守——全名相等，或者唯一
+// 一个名字里包含它的目录；对不上或者对上好几个都不猜，宁可没有也不给错。
+func fillInstallDirs(games []store.Game, guesses []scan.DirGuess) {
+	for i := range games {
+		g := &games[i]
+		if g.InstallDir != "" {
+			continue
+		}
+		dir := guessInstallDir(g.Name, guesses)
+		if dir == "" {
+			continue
+		}
+		// 匹配到的可能是 Unity 的 <游戏>_Data：里面只有数据没有主程序，往上退一级。
+		if strings.HasSuffix(strings.ToLower(filepath.Base(dir)), "_data") {
+			dir = filepath.Dir(dir)
+		}
+		g.InstallDir = dir
 	}
 }
 
