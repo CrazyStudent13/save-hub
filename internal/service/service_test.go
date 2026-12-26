@@ -551,6 +551,40 @@ func TestBackupIsNotBlockedButReportsARunningGame(t *testing.T) {
 	}
 }
 
+// 轮询用的查询：只返回在运行的游戏，游戏退出之后就不再出现在结果里。
+func TestRunningGamesOnlyListsWhatIsRunning(t *testing.T) {
+	f := newFixture(t)
+	knight := f.add(f.newSaveDir("Knight", "v1"))
+	farm := f.add(f.newSaveDir("Farm", "v1"))
+	for _, g := range []GameView{knight, farm} {
+		if err := f.svc.SetExeNames(g.ID, strings.ToLower(filepath.Base(g.Path))+".exe"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 什么都没在运行：结果为空。
+	f.svc.loadProcs = func() (procTable, error) { return fakeProcs{}, nil }
+	if got, err := f.svc.RunningGames(); err != nil || len(got) != 0 {
+		t.Errorf("nothing running: %v %v", got, err)
+	}
+
+	// 冒出一款：结果里只有它。
+	f.svc.loadProcs = func() (procTable, error) { return fakeProcs{"farm.exe": true}, nil }
+	got, err := f.svc.RunningGames()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !slices.Equal(got[farm.ID], []string{"farm.exe"}) {
+		t.Errorf("farm running: %v", got)
+	}
+
+	// 退出了：结果又是空的。
+	f.svc.loadProcs = func() (procTable, error) { return fakeProcs{}, nil }
+	if got, err := f.svc.RunningGames(); err != nil || len(got) != 0 {
+		t.Errorf("after exiting: %v %v", got, err)
+	}
+}
+
 func TestBackupRefusesMissingOrOversizedSaveDir(t *testing.T) {
 	f := newFixture(t)
 	save := f.newSaveDir("Knight", "v1")

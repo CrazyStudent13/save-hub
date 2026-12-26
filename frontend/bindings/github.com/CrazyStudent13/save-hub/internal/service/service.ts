@@ -219,6 +219,15 @@ export function Restore(gameID: string, snapshotID: string): $CancellablePromise
 }
 
 /**
+ * RunningGames 返回此刻每款正在运行的游戏及其线索，键是游戏 ID；没在运行的不在结果里。
+ * 只查进程表和文件占用，不碰存档目录，界面拿它定时轮询：游戏从外面启动了或者退出了，
+ * 列表上的绿色要自己跟着变，不能等到下一次整表刷新。
+ */
+export function RunningGames(): $CancellablePromise<{ [_ in string]?: string[] | null } | null> {
+    return $Call.ByID(1490303599);
+}
+
+/**
  * SetExeNames 设置用来判断游戏是否在运行的进程名。exeNames 是用户输入的一串，
  * 用逗号、分号或换行分开——不能按空格切，Stardew Valley.exe 这样的进程名自己就带空格。
  * 没写扩展名的按 .exe 补上。传空串就清空。

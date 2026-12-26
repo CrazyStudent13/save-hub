@@ -450,6 +450,25 @@ func (s *Service) running(g store.Game, procs procTable) []string {
 	return slices.Compact(hits)
 }
 
+// RunningGames 返回此刻每款正在运行的游戏及其线索，键是游戏 ID；没在运行的不在结果里。
+// 只查进程表和文件占用，不碰存档目录，界面拿它定时轮询：游戏从外面启动了或者退出了，
+// 列表上的绿色要自己跟着变，不能等到下一次整表刷新。
+func (s *Service) RunningGames() (map[string][]string, error) {
+	if err := s.store.Err(); err != nil {
+		return nil, err
+	}
+	lib := s.store.Library()
+	// 取不到进程表就当查不了，和列表那边一样，别让轮询报错。
+	procs, _ := s.loadProcs()
+	running := map[string][]string{}
+	for _, g := range lib.Games {
+		if hits := s.running(g, procs); len(hits) > 0 {
+			running[g.ID] = hits
+		}
+	}
+	return running, nil
+}
+
 // checkSaveDir 拒绝明显不能当存档目录的路径：盘符根目录、系统目录本身或它的上级、
 // 和应用自己的存储目录重叠的地方。恢复时会整个替换这个目录，选错了代价太大。
 func (s *Service) checkSaveDir(dir string) error {
