@@ -83,7 +83,7 @@ export interface GameView {
     "source": string;
 
     /**
-     * false 表示嗅探时没有明确依据，界面标「未确认」
+     * false 表示嗅探时没有明确依据、也没从界面启动过，界面标「未确认」
      */
     "trusted": boolean;
 

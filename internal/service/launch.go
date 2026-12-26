@@ -15,6 +15,8 @@ import (
 
 // LaunchGame 启动一款游戏。Steam 游戏走 steam:// 协议，让 Steam 自己处理 DRM 和更新；
 // 其他游戏在安装目录里挑一个最像主程序的 exe 直接运行。
+// 启动成功后把游戏标成已确认：能从自己的安装目录启动起来，就说明这确实是装着的游戏，
+// 界面不用再拿「未确认」提醒。启动失败时什么都不会改。
 func (s *Service) LaunchGame(gameID string) error {
 	if err := s.store.Err(); err != nil {
 		return err
@@ -28,7 +30,11 @@ func (s *Service) LaunchGame(gameID string) error {
 			return errors.New("没有接上系统的打开方式")
 		}
 		// 协议交给系统后就算启动成功；Steam 没装时这里会报错，原样告诉用户。
-		return s.openURL("steam://rungameid/" + g.SteamAppID)
+		if err := s.openURL("steam://rungameid/" + g.SteamAppID); err != nil {
+			return err
+		}
+		s.confirmLaunched(g)
+		return nil
 	}
 	if g.InstallDir == "" {
 		return errors.New("不知道这款游戏装在哪里，启动不了")
@@ -37,7 +43,20 @@ func (s *Service) LaunchGame(gameID string) error {
 	if err != nil {
 		return err
 	}
-	return s.startProc(exe, g.InstallDir)
+	if err := s.startProc(exe, g.InstallDir); err != nil {
+		return err
+	}
+	s.confirmLaunched(g)
+	return nil
+}
+
+// confirmLaunched 在游戏启动之后把它标成已确认。已经确认过的不再写盘。
+// 游戏都已经启动了，这个标记只是界面上的提示，写不进去也不该报成启动失败。
+func (s *Service) confirmLaunched(g store.Game) {
+	if g.Trusted {
+		return
+	}
+	_ = s.store.ConfirmGame(g.ID)
 }
 
 // pickLauncherExe 在安装目录的顶层挑一个最像游戏主程序的 exe：跳过名字带

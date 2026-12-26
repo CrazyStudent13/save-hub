@@ -96,6 +96,8 @@ export function GetSettings(): $CancellablePromise<$models.SettingsView> {
 /**
  * LaunchGame 启动一款游戏。Steam 游戏走 steam:// 协议，让 Steam 自己处理 DRM 和更新；
  * 其他游戏在安装目录里挑一个最像主程序的 exe 直接运行。
+ * 启动成功后把游戏标成已确认：能从自己的安装目录启动起来，就说明这确实是装着的游戏，
+ * 界面不用再拿「未确认」提醒。启动失败时什么都不会改。
  */
 export function LaunchGame(gameID: string): $CancellablePromise<void> {
     return $Call.ByID(2416804620, gameID);

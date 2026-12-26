@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,7 +20,7 @@ func scanCandidate(installDir string) scan.Candidate {
 func (f fixture) addLaunchGame(name, saveDir, installDir, steamAppID string) GameView {
 	f.t.Helper()
 	if saveDir == "" {
-		saveDir = f.newSaveDir(name + " 的存档", "save")
+		saveDir = f.newSaveDir(name+" 的存档", "save")
 	}
 	g, err := f.svc.store.AddGame(store.Game{
 		ID:         store.NewID(),
@@ -37,6 +38,86 @@ func (f fixture) addLaunchGame(name, saveDir, installDir, steamAppID string) Gam
 		f.t.Fatal(err)
 	}
 	return f.get(g.ID)
+}
+
+// addUntrustedLaunchGame 直接往库里塞一条「未确认」的游戏，绕过嗅探。
+func (f fixture) addUntrustedLaunchGame(name, installDir, steamAppID string) GameView {
+	f.t.Helper()
+	g, err := f.svc.store.AddGame(store.Game{
+		ID:         store.NewID(),
+		Name:       name,
+		Path:       f.newSaveDir(name+" 的存档", "save"),
+		Source:     store.SourceAuto,
+		Trusted:    false,
+		ExeNames:   []string{},
+		InstallDir: installDir,
+		SteamAppID: steamAppID,
+		Slots:      store.DefaultSlots(),
+		Snapshots:  []store.Snapshot{},
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return f.get(g.ID)
+}
+
+// 从界面成功启动过的游戏自动变成「已确认」；启动失败的不能变。
+func TestLaunchConfirmsUntrustedGame(t *testing.T) {
+	f := newFixture(t)
+	started := 0
+	f.svc.startProc = func(string, string) error { started++; return nil }
+	var opened string
+	f.svc.openURL = func(url string) error { opened = url; return nil }
+	dir := filepath.Join(f.home, "games", "没认出来的游戏")
+	f.write(filepath.Join(dir, "game.exe"), "exe")
+
+	// 直接运行 exe：启动成功后确认。
+	g := f.addUntrustedLaunchGame("没认出来的游戏", dir, "")
+	if g.Trusted {
+		t.Fatal("the game should start out untrusted")
+	}
+	if err := f.svc.LaunchGame(g.ID); err != nil {
+		t.Fatalf("LaunchGame: %v", err)
+	}
+	if got := f.get(g.ID); !got.Trusted {
+		t.Error("a game that launched should be confirmed")
+	}
+
+	// 走 Steam：协议交给系统后确认。
+	s := f.addUntrustedLaunchGame("Steam 上的游戏", "", "123")
+	if err := f.svc.LaunchGame(s.ID); err != nil {
+		t.Fatalf("LaunchGame: %v", err)
+	}
+	if opened != "steam://rungameid/123" || !f.get(s.ID).Trusted {
+		t.Errorf("opened = %q trusted = %v, want the game confirmed after Steam took the request", opened, f.get(s.ID).Trusted)
+	}
+
+	// exe 拉不起来：报错，不确认。
+	f.svc.startProc = func(string, string) error { return errors.New("启动不了") }
+	w := f.addUntrustedLaunchGame("拉不起来的游戏", dir, "")
+	if err := f.svc.LaunchGame(w.ID); err == nil {
+		t.Error("a failing start should be reported")
+	}
+	if f.get(w.ID).Trusted {
+		t.Error("a game that failed to launch must stay unconfirmed")
+	}
+
+	// 不知道装在哪：报错，不确认，也不去拉进程。
+	n := f.addUntrustedLaunchGame("不知道装在哪的游戏", "", "")
+	if err := f.svc.LaunchGame(n.ID); err == nil {
+		t.Error("launching without install info should fail")
+	}
+	if f.get(n.ID).Trusted || started != 1 {
+		t.Errorf("trusted = %v started = %d, want unconfirmed and only the first game started", f.get(n.ID).Trusted, started)
+	}
+
+	// 之后重新嗅探也不会把它打回「未确认」。
+	var merged store.Game
+	merged.Trusted = f.get(g.ID).Trusted
+	mergeInto(&merged, scan.Candidate{Trusted: false})
+	if !merged.Trusted {
+		t.Error("refreshing must not undo the confirmation")
+	}
 }
 
 func TestLaunchGameViaSteam(t *testing.T) {

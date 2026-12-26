@@ -76,7 +76,7 @@ type Game struct {
 	Name       string     `json:"name"`
 	Path       string     `json:"path"`
 	Source     string     `json:"source"`     // auto：嗅探到的；manual：用户手动添加的
-	Trusted    bool       `json:"trusted"`    // 嗅探时有明确的引擎特征或预设依据
+	Trusted    bool       `json:"trusted"`    // 嗅探时有明确的引擎特征或预设依据，或者用户从界面成功启动过
 	Kind       string     `json:"kind"`       // 引擎线索，如 unity
 	ExeNames   []string   `json:"exeNames"`   // 用来判断游戏是否在运行的进程名，全小写
 	InstallDir string     `json:"installDir"` // 游戏安装目录，按路径判断是否在运行
@@ -424,6 +424,18 @@ func (s *Store) SetInstallDir(gameID, dir string) error {
 			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
 		}
 		g.InstallDir = dir
+		return nil
+	})
+}
+
+// ConfirmGame 把游戏标成已确认，界面不再提示「未确认」。只往确认的方向改，没有反向的操作。
+func (s *Store) ConfirmGame(gameID string) error {
+	return s.Update(func(l *Library) error {
+		g := l.game(gameID)
+		if g == nil {
+			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
+		}
+		g.Trusted = true
 		return nil
 	})
 }

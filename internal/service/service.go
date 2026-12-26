@@ -90,7 +90,7 @@ type GameView struct {
 	Name       string         `json:"name"`
 	Path       string         `json:"path"`
 	Source     string         `json:"source"`     // auto：嗅探到的；manual：手动添加的
-	Trusted    bool           `json:"trusted"`    // false 表示嗅探时没有明确依据，界面标「未确认」
+	Trusted    bool           `json:"trusted"`    // false 表示嗅探时没有明确依据、也没从界面启动过，界面标「未确认」
 	Kind       string         `json:"kind"`       // 引擎线索，如 unity
 	ExeNames   []string       `json:"exeNames"`   // 用来判断是否在运行的进程名
 	SteamAppID string         `json:"steamAppId"` // 外部标识
