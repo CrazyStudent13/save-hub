@@ -261,6 +261,8 @@ input::placeholder {
 }
 
 .body {
+  --sidebar-width: 260px;
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -277,9 +279,44 @@ input::placeholder {
   display: flex;
   flex: none;
   flex-direction: column;
-  width: 260px;
+  width: var(--sidebar-width);
   background: var(--panel);
   border-right: 1px solid var(--border);
+}
+
+/* 列表和详情之间的分隔条：压在列表的右边框上，不占布局宽度。
+   能点中的范围有 6 像素宽，好点中；中间那条线在悬停和拖动时高亮。 */
+.splitter {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--sidebar-width) - 3px);
+  z-index: 2;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.splitter::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background: transparent;
+}
+
+.splitter:hover::after,
+.body.resizing .splitter::after {
+  background: var(--accent);
+}
+
+/* 拖动期间整个界面都显示左右箭头，文字也不会被拖成选中状态。 */
+.body.resizing,
+.body.resizing * {
+  cursor: col-resize !important;
+  user-select: none;
 }
 
 /* 筛选：状态下拉、分类下拉加管理入口。 */

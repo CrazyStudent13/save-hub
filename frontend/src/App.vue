@@ -167,6 +167,58 @@ function slotName(game: Game, slotId: string): string {
   return game.slots.find((slot) => slot.id === slotId)?.name ?? '插槽'
 }
 
+// ---- 列表宽度 ----
+// 左边列表的宽度靠中间的分隔条拖：现在的宽度就是最小值，最宽到它的 1.5 倍。
+// 拖好的宽度记在本机，下次打开还是这个宽度；双击分隔条恢复默认。
+const SIDEBAR_DEFAULT = 260
+const SIDEBAR_MAX = 390
+const sidebarWidthKey = 'savehub.sidebarWidth'
+
+function clampSidebarWidth(width: number): number {
+  return Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_DEFAULT, width)))
+}
+
+function readSidebarWidth(): number {
+  const saved = Number(localStorage.getItem(sidebarWidthKey))
+  return Number.isFinite(saved) && saved > 0 ? clampSidebarWidth(saved) : SIDEBAR_DEFAULT
+}
+
+const sidebarWidth = ref(readSidebarWidth())
+const dragging = ref(false)
+let dragStartX = 0
+let dragStartWidth = SIDEBAR_DEFAULT
+
+function onDragStart(e: PointerEvent) {
+  // 只认鼠标左键，右键留给列表行的菜单。
+  if (e.button !== 0) return
+  dragging.value = true
+  dragStartX = e.clientX
+  dragStartWidth = sidebarWidth.value
+  // 抓住指针：拖得再快、移出分隔条，事件也一直送到这里。
+  try {
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+  } catch {
+    // 抓不住也能拖，只是鼠标移出分隔条后要跟得上才生效。
+  }
+}
+
+function onDragMove(e: PointerEvent) {
+  if (!dragging.value) return
+  sidebarWidth.value = clampSidebarWidth(dragStartWidth + e.clientX - dragStartX)
+}
+
+function onDragEnd(e: PointerEvent) {
+  if (!dragging.value) return
+  dragging.value = false
+  ;(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId)
+  localStorage.setItem(sidebarWidthKey, String(sidebarWidth.value))
+}
+
+function onSplitterDblClick() {
+  sidebarWidth.value = SIDEBAR_DEFAULT
+  localStorage.setItem(sidebarWidthKey, String(SIDEBAR_DEFAULT))
+}
+
 // ---- 键盘 ----
 // ↑/↓ 在可见列表里换选中的游戏；Ctrl+F 跳到搜索框。
 // 焦点在输入框里、或有弹窗和面板开着的时候，方向键不动。
@@ -505,7 +557,7 @@ async function onClearKept(game: Game) {
       </button>
     </header>
 
-    <main class="body">
+    <main class="body" :class="{ resizing: dragging }" :style="{ '--sidebar-width': sidebarWidth + 'px' }">
       <GameList
         v-model:query="query"
         v-model:filter="catFilter"
@@ -521,6 +573,21 @@ async function onClearKept(game: Game) {
         @select="selectedId = $event"
         @manage-categories="catMgrOpen = true"
         @menu="(game, x, y) => (rowMenu = { x, y, game })"
+      />
+
+      <!-- 分隔条：压在列表的右边框上，拖它改列表宽度，双击恢复默认。 -->
+      <div
+        class="splitter"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="调整列表宽度"
+        title="拖动调整列表宽度，双击恢复默认"
+        @pointerdown="onDragStart"
+        @pointermove="onDragMove"
+        @pointerup="onDragEnd"
+        @pointercancel="onDragEnd"
+        @lostpointercapture="dragging = false"
+        @dblclick="onSplitterDblClick"
       />
 
       <section class="content">
