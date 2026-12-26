@@ -8,6 +8,7 @@ import type {
   GameView,
   RestoreResult,
   SettingsView,
+  SnapshotFile,
   SnapshotView,
   StorageInfo,
 } from '../bindings/github.com/CrazyStudent13/save-hub/internal/service'
@@ -22,6 +23,7 @@ export {
   type RestoreResult,
   type SettingsView,
   type Slot,
+  type SnapshotFile,
   type SnapshotView,
   type StorageInfo,
 }
@@ -75,6 +77,22 @@ export const originLabel: Record<string, string> = {
   replaced: '被新备份顶替',
 }
 
-export function snapshotIn(game: Game, slotId: string): SnapshotView | undefined {
-  return game.snapshots.find((s) => s.slotId === slotId)
+// 游戏当前的整套备份：放在存档位里的那一份。留底不算。
+export function currentSnapshotIn(game: Game): SnapshotView | undefined {
+  return game.snapshots.find((s) => s.slotId)
+}
+
+// 一个「加载状态」：没开始、正在做、做完了、出错了。
+export type LoadState = 'idle' | 'loading' | 'ready' | 'error'
+
+// 当前备份里的文件列表，加上点开看文字的状态。由主界面维护，详情页只管显示。
+export interface SaveFilesState {
+  files: SnapshotFile[]
+  listState: LoadState
+  listError: string
+  open: string // 展开了文字预览的文件名；空表示没展开
+  text: string
+  textMore: boolean
+  textState: LoadState
+  textError: string
 }

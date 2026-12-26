@@ -9,6 +9,7 @@
   --text: #1f1f1f;
   --muted: #717171;
   --accent: #2b63c8;
+  --accent-hover: #2457b0;
   --on-accent: #ffffff;
   --danger: #b42318;
   --on-danger: #ffffff;
@@ -35,6 +36,7 @@
   --text: #ededed;
   --muted: #9c9c9c;
   --accent: #5b8def;
+  --accent-hover: #7aa2f4;
   --on-accent: #0c1424;
   --danger: #f08a80;
   --on-danger: #3a0a06;
@@ -89,6 +91,8 @@ body {
 
 .selectable,
 .detail-path,
+.install-dir,
+.save-path,
 .modal-message,
 .page-message p {
   user-select: text;
@@ -142,6 +146,12 @@ button.primary {
   font-weight: 600;
 }
 
+/* 主按钮悬停时底色加深一点。不另写的话会落到通用的悬停底色上：蓝底没了，白字就看不见。 */
+button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
 button.danger {
   color: var(--danger);
 }
@@ -153,7 +163,7 @@ button.danger.solid {
   font-weight: 600;
 }
 
-/* link：看着是文字、点着是按钮，用在插槽名这种地方。 */
+/* link：看着是文字、点着是按钮，用在存档名这种地方。 */
 button.link {
   height: auto;
   padding: 0;
@@ -623,15 +633,6 @@ input::placeholder {
   margin-top: 6px;
 }
 
-/* 安装目录路径可能很长，掐断省着点地方，完整路径放悬停提示里。 */
-.install-dir {
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* ---- 右侧详情 ---- */
 .detail {
   max-width: 920px;
@@ -679,6 +680,111 @@ input::placeholder {
   display: flex;
   flex: none;
   gap: 6px;
+}
+
+/* 详情分上下两部分：上面是游戏本身，下面是存档，中间一条线隔开。 */
+.detail-game {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.detail-game .detail-head {
+  margin-bottom: 0;
+}
+
+.install-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--muted);
+}
+
+/* 路径可能很长，掐断省着点地方，完整路径放悬停提示里。 */
+.install-dir {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.save-where {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-bottom: 6px;
+  color: var(--muted);
+}
+
+.save-path {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 当前备份的概况：整套备份的时间和大小。下面一行行的是它里面的每个存档文件。 */
+.save-current {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  padding: 6px 8px 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.save-current-main {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.save-current-title {
+  font-weight: 600;
+}
+
+.save-current-info {
+  color: var(--muted);
+}
+
+.save-empty {
+  margin-bottom: 8px;
+}
+
+.save-file-note {
+  margin-bottom: 8px;
+  color: var(--muted);
+}
+
+.save-file-note.error {
+  color: var(--danger);
+}
+
+.save-file + .save-file {
+  border-top: 1px solid var(--border);
+}
+
+.save-file-name {
+  overflow-wrap: anywhere;
+}
+
+.save-file-text {
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.save-file-text .file-note {
+  margin: 0;
+}
+
+.save-file-text .file-text + .file-note {
+  margin-top: 4px;
 }
 
 .banner {
@@ -729,6 +835,29 @@ input::placeholder {
   border-top: 1px solid var(--border);
 }
 
+/* 空的存档位排成一行就够了：默认有十个，名字和「还没有备份」各占一行太占地方。 */
+.row.empty {
+  min-height: 36px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.row.empty .row-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* 窗口窄时让存档名截断，「还没有备份」不换行。 */
+.row.empty .row-title {
+  min-width: 0;
+}
+
+.row.empty .row-info {
+  flex: none;
+  white-space: nowrap;
+}
+
 .row-main {
   flex: 1;
   min-width: 0;
@@ -738,7 +867,7 @@ input::placeholder {
   color: var(--text);
 }
 
-/* 插槽名太长时截断，悬停显示全名，不挤到右边的按钮上。 */
+/* 存档名太长时截断，悬停显示全名，不挤到右边的按钮上。 */
 button.row-title {
   display: inline-block;
   max-width: 320px;
@@ -799,6 +928,7 @@ button.row-title {
   position: fixed;
   left: 50%;
   bottom: 24px;
+  z-index: 120; /* 比对话框和右键菜单还高：弹窗开着时出的提示也要看得见 */
   max-width: min(720px, 80vw);
   padding: 8px 14px;
   transform: translateX(-50%);
@@ -900,6 +1030,151 @@ button.row-title {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* ---- 单独恢复（外框用公用的 DialogFrame）---- */
+.file-running {
+  margin-bottom: 12px;
+}
+
+.file-filter {
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+/* 弹窗里分三层：说明、自己会滚的文件清单、底下的按钮。
+   窗口矮的时候清单跟着变矮，按钮始终留在看得见的地方。 */
+.file-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.file-list {
+  flex: 0 1 auto;
+  min-height: 80px;
+  max-height: min(52vh, 400px);
+  overflow: auto;
+}
+
+.file-list:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.file-row {
+  min-height: 40px;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
+.file-row:hover {
+  background: var(--panel-hover);
+}
+
+.file-row.picked,
+.file-row.picked:hover {
+  background: var(--selected);
+}
+
+/* 文件名可能很长：截断，完整名字放悬停提示里，不挤修改时间。 */
+.file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-size {
+  flex: none;
+  min-width: 64px;
+  text-align: right;
+}
+
+.file-note {
+  margin: 8px 0 0;
+  color: var(--muted);
+}
+
+.file-list .file-note {
+  margin: 0;
+  padding: 8px 12px;
+}
+
+.file-note.error {
+  color: var(--danger);
+}
+
+/* 清单下面显示的、从选中的文件里认出来的文字。
+   窗口矮的时候它和上面的清单一起变矮，按钮还是留在看得见的地方。 */
+.file-preview {
+  flex: 0 1 auto;
+  min-height: 72px;
+  max-height: min(30vh, 220px);
+  margin-top: 8px;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.file-preview-label {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.file-preview .file-note {
+  margin: 0;
+}
+
+.file-preview .file-note + .file-note {
+  margin-top: 4px;
+}
+
+.file-text {
+  margin: 0;
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.file-actions {
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+}
+
+.file-picked {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+/* 窗口很矮的时候：清单和文字预览各留一点点高度，别把底下的按钮挤出去。 */
+@media (max-height: 520px) {
+  .file-list {
+    min-height: 40px;
+  }
+
+  .file-preview {
+    min-height: 40px;
+    margin-top: 6px;
+  }
+
+  .file-hint {
+    margin-top: 4px;
+  }
+
+  .file-actions {
+    margin-top: 8px;
+  }
 }
 
 /* ---- 设置窗口（外框用公用的 DialogFrame）---- */

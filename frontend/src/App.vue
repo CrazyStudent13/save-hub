@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import GameDetail from './components/GameDetail.vue'
 import GameList from './components/GameList.vue'
 import ModalDialog from './components/ModalDialog.vue'
@@ -7,9 +7,18 @@ import SettingsDialog, { type SettingsPage } from './components/SettingsDialog.v
 import CategoryManager from './components/CategoryManager.vue'
 import CategoryMenu from './components/CategoryMenu.vue'
 import ContextMenu, { type MenuItem } from './components/ContextMenu.vue'
+import FileRestoreDialog from './components/FileRestoreDialog.vue'
 import { initTheme } from './theme'
-import { Service, errText, formatSize, normalizeGame } from './api'
-import type { CategoryView, Game, SettingsView, Slot, SnapshotView, StorageInfo } from './api'
+import { Service, currentSnapshotIn, errText, formatSize, normalizeGame } from './api'
+import type {
+  CategoryView,
+  Game,
+  SaveFilesState,
+  SettingsView,
+  SnapshotFile,
+  SnapshotView,
+  StorageInfo,
+} from './api'
 
 const games = ref<Game[]>([])
 const selectedId = ref<string | null>(null)
@@ -149,22 +158,21 @@ async function start() {
 
 // run 包住每一个要动数据的操作：进行中禁用按钮，做完刷新列表；失败时把 Go 那边写的原因告诉用户。
 // action 返回一句话就弹出来提示用户。只认字符串：绑定函数返回的是 Promise 对象，不能当成文字弹出来。
-async function run(action: () => Promise<unknown>) {
-  if (busy.value) return
+// 自己返回做成没做成：有的操作做成了要顺手关掉弹窗。
+async function run(action: () => Promise<unknown>): Promise<boolean> {
+  if (busy.value) return false
   busy.value = true
   try {
     const message = await action()
     await load()
     if (typeof message === 'string' && message) notify(message)
+    return true
   } catch (err) {
     notify(errText(err), 'error')
+    return false
   } finally {
     busy.value = false
   }
-}
-
-function slotName(game: Game, slotId: string): string {
-  return game.slots.find((slot) => slot.id === slotId)?.name ?? '插槽'
 }
 
 // ---- 列表宽度 ----
@@ -233,7 +241,7 @@ function onKeydown(e: KeyboardEvent) {
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
   const el = e.target as HTMLElement | null
   if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) return
-  if (dialog.open || settingsOpen.value || catMgrOpen.value || rowMenu.value || rowCatMenu.value) return
+  if (dialog.open || settingsOpen.value || catMgrOpen.value || fileRestore.value || rowMenu.value || rowCatMenu.value) return
   const list = shownGames.value
   if (!list.length) return
   e.preventDefault()
@@ -463,50 +471,143 @@ function rowMenuItems(game: Game): MenuItem[] {
   ]
 }
 
-// ---- 插槽 ----
-async function onBackup(game: Game, slotId: string) {
+// ---- 存档 ----
+// 同步存档：把游戏此刻的整个存档目录存成当前备份；上一份当前备份会进留底。
+async function onSync(game: Game) {
   await run(async () => {
-    const result = await Service.Backup(game.id, slotId)
-    if (result.status === 'unchanged') return '本地存档和插槽里的一样，没有重复备份'
-    if (result.running?.length) {
-      return `已备份到「${slotName(game, slotId)}」。注意游戏可能正在运行，这份存档可能不完整`
-    }
-    return `已备份到「${slotName(game, slotId)}」`
+    const result = await Service.SyncBackup(game.id)
+    if (result.status === 'unchanged') return '游戏里的存档和当前备份一样，没有重复备份'
+    return result.running?.length
+      ? '已同步存档。注意游戏可能正在运行，这份备份可能不完整'
+      : '已同步存档'
   })
 }
 
-async function onAddSlot(game: Game) {
-  await run(() => Service.AddSlot(game.id))
+// 当前备份里的文件。主界面的「存档」直接一行一个文件：点恢复只放回那一个文件，点文字看里面能认出来的字。
+const currentSnapshot = computed(() => (selected.value ? currentSnapshotIn(selected.value) ?? null : null))
+const saveFiles = reactive<SaveFilesState>({
+  files: [],
+  listState: 'idle',
+  listError: '',
+  open: '',
+  text: '',
+  textMore: false,
+  textState: 'idle',
+  textError: '',
+})
+let saveFilesSeq = 0
+let saveTextSeq = 0
+
+function clearSaveText() {
+  saveTextSeq++
+  saveFiles.open = ''
+  saveFiles.text = ''
+  saveFiles.textMore = false
+  saveFiles.textState = 'idle'
+  saveFiles.textError = ''
 }
 
-async function onRenameSlot(game: Game, slot: Slot) {
-  const name = await ask({ title: '重命名插槽', inputLabel: '插槽名', value: slot.name, required: true })
-  if (name === null || name === slot.name) return
-  await run(() => Service.RenameSlot(game.id, slot.id, name))
+async function loadCurrentFiles() {
+  const game = selected.value
+  const snap = currentSnapshot.value
+  const seq = ++saveFilesSeq
+  saveFiles.files = []
+  saveFiles.listError = ''
+  clearSaveText()
+  if (!game || !snap) {
+    saveFiles.listState = 'idle'
+    return
+  }
+  if (snap.missing) {
+    saveFiles.listState = 'error'
+    saveFiles.listError = '备份文件丢失，列不出里面的存档'
+    return
+  }
+  saveFiles.listState = 'loading'
+  try {
+    const files = (await Service.SnapshotFiles(game.id, snap.id)) ?? []
+    if (seq !== saveFilesSeq) return
+    saveFiles.files = files
+    saveFiles.listState = 'ready'
+  } catch (err) {
+    if (seq !== saveFilesSeq) return
+    saveFiles.listState = 'error'
+    saveFiles.listError = errText(err)
+  }
 }
 
-async function onRemoveSlot(game: Game, slot: Slot) {
-  await run(() => Service.RemoveSlot(game.id, slot.id))
+// 选中的游戏换了，或者当前备份换了，就去读它里面的文件列表。
+watch(
+  () =>
+    selected.value && currentSnapshot.value
+      ? `${selected.value.id}:${currentSnapshot.value.id}:${currentSnapshot.value.missing ? 'missing' : 'ok'}`
+      : '',
+  () => {
+    void loadCurrentFiles()
+  },
+)
+
+async function onShowFileText(file: string) {
+  const game = selected.value
+  const snap = currentSnapshot.value
+  if (!game || !snap) return
+  if (saveFiles.open === file) {
+    clearSaveText()
+    return
+  }
+  const seq = ++saveTextSeq
+  saveFiles.open = file
+  saveFiles.text = ''
+  saveFiles.textMore = false
+  saveFiles.textState = 'loading'
+  saveFiles.textError = ''
+  try {
+    const result = await Service.SnapshotFileText(game.id, snap.id, file)
+    if (seq !== saveTextSeq || saveFiles.open !== file) return
+    saveFiles.text = result?.text ?? ''
+    saveFiles.textMore = result?.truncated ?? false
+    saveFiles.textState = 'ready'
+  } catch (err) {
+    if (seq !== saveTextSeq || saveFiles.open !== file) return
+    saveFiles.textState = 'error'
+    saveFiles.textError = errText(err)
+  }
 }
 
-// ---- 快照 ----
-async function onRestore(game: Game, snap: SnapshotView) {
-  const where = snap.slotId ? `插槽「${slotName(game, snap.slotId)}」里的存档` : '这份留底'
+async function onRestoreSaveFile(game: Game, file: string) {
+  const snap = currentSnapshotIn(game)
+  if (!snap) return
   const answer = await ask({
-    title: '恢复存档',
-    message: `用${where}（${snap.time}）覆盖本地存档？\n本地当前的存档会先自动留一份底，不会丢。`,
+    title: '恢复这个存档',
+    message: `用备份里的「${file}」放回游戏，覆盖现在的同名文件？\n本地当前的整套存档会先自动留底，不会丢。`,
     confirmText: '恢复',
     danger: true,
   })
   if (answer === null) return
   await run(async () => {
+    const result = await Service.RestoreFiles(game.id, snap.id, [file])
+    return (result.warning || `已把「${file}」放回游戏`) + (result.keptId ? '，原来的存档已自动留底' : '')
+  })
+}
+
+// ---- 快照 ----
+async function onRestore(game: Game, snap: SnapshotView) {
+  const where = snap.slotId ? '当前备份' : '这份留底'
+  const answer = await ask({
+    title: '全部恢复',
+    message: `把${where}（${snap.time}）整套放回游戏，覆盖现在的全部存档？\n本地当前的存档会先自动留一份底，不会丢。`,
+    confirmText: '全部恢复',
+    danger: true,
+  })
+  if (answer === null) return
+  await run(async () => {
     const result = await Service.Restore(game.id, snap.id)
-    return (result.warning || '已恢复') + (result.keptId ? '，原来的存档已自动留底' : '')
+    return (result.warning || '已全部恢复') + (result.keptId ? '，原来的存档已自动留底' : '')
   })
 }
 
 async function onDeleteSnapshot(game: Game, snap: SnapshotView) {
-  const where = snap.slotId ? `插槽「${slotName(game, snap.slotId)}」里的存档` : '这份留底'
+  const where = snap.slotId ? '当前备份' : '这份留底'
   const answer = await ask({
     title: '删除存档',
     message: `删除${where}（${snap.time}）？删除后无法恢复。`,
@@ -521,12 +622,95 @@ async function onClearKept(game: Game) {
   const count = game.snapshots.filter((s) => !s.slotId).length
   const answer = await ask({
     title: '清空留底',
-    message: `删除「${game.name}」的全部 ${count} 份留底？插槽里的存档不受影响。删除后无法恢复。`,
+    message: `删除「${game.name}」的全部 ${count} 份留底？当前备份不受影响。删除后无法恢复。`,
     confirmText: '清空',
     danger: true,
   })
   if (answer === null) return
   await run(() => Service.ClearKept(game.id))
+}
+
+// ---- 单独恢复 ----
+// 「单独恢复…」的弹窗：列出一份备份里的文件，挑一个放回游戏。打开的时候才去读包里的文件清单。
+const fileRestore = ref<{ gameId: string; snap: SnapshotView; where: string } | null>(null)
+const fileList = ref<SnapshotFile[]>([])
+const fileListState = ref<'loading' | 'ready' | 'error'>('loading')
+const fileListError = ref('')
+// 弹窗里选中的文件能认出来的文字。点一个文件才去读，只读不写。
+const fileText = ref('')
+const fileTextMore = ref(false)
+const fileTextState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
+const fileTextError = ref('')
+let fileTextSeq = 0
+// 弹窗开着的时候，游戏还在不在运行要以列表里此刻的状态为准（每三秒会刷新一遍）。
+const fileRestoreGame = computed(() => games.value.find((g) => g.id === fileRestore.value?.gameId) ?? null)
+
+function resetFileText() {
+  fileTextSeq++
+  fileText.value = ''
+  fileTextMore.value = false
+  fileTextState.value = 'idle'
+  fileTextError.value = ''
+}
+
+async function onPickFile(file: string) {
+  const target = fileRestore.value
+  if (!target) return
+  const seq = ++fileTextSeq
+  fileText.value = ''
+  fileTextMore.value = false
+  fileTextState.value = 'loading'
+  fileTextError.value = ''
+  try {
+    const result = await Service.SnapshotFileText(target.gameId, target.snap.id, file)
+    if (seq !== fileTextSeq || fileRestore.value?.snap.id !== target.snap.id) return
+    fileText.value = result?.text ?? ''
+    fileTextMore.value = result?.truncated ?? false
+    fileTextState.value = 'ready'
+  } catch (err) {
+    if (seq !== fileTextSeq || fileRestore.value?.snap.id !== target.snap.id) return
+    fileTextState.value = 'error'
+    fileTextError.value = errText(err)
+  }
+}
+
+async function openFileRestore(game: Game, snap: SnapshotView) {
+  const where = snap.slotId ? '当前备份' : '这份留底'
+  fileRestore.value = { gameId: game.id, snap, where }
+  fileList.value = []
+  fileListState.value = 'loading'
+  fileListError.value = ''
+  resetFileText()
+  try {
+    const files = (await Service.SnapshotFiles(game.id, snap.id)) ?? []
+    // 读清单的这会儿用户可能已经关了弹窗，或者换了一份备份。
+    if (fileRestore.value?.snap.id === snap.id) {
+      fileList.value = files
+      fileListState.value = 'ready'
+    }
+  } catch (err) {
+    if (fileRestore.value?.snap.id === snap.id) {
+      fileListState.value = 'error'
+      fileListError.value = errText(err)
+    }
+  }
+}
+
+function closeFileRestore() {
+  fileRestore.value = null
+  resetFileText()
+}
+
+async function onRestoreFile(file: string) {
+  const target = fileRestore.value
+  const game = fileRestoreGame.value
+  if (!target || !game) return
+  const done = await run(async () => {
+    const result = await Service.RestoreFiles(game.id, target.snap.id, [file])
+    return (result.warning || `已把「${file}」放回游戏`) + (result.keptId ? '，原来的存档已自动留底' : '')
+  })
+  // 放回去了就关掉弹窗；没放回去就留着，原因在提示条里，改一改还能再试。
+  if (done) closeFileRestore()
 }
 </script>
 
@@ -602,8 +786,12 @@ async function onClearKept(game: Game) {
           :game="selected"
           :busy="busy"
           :categories="categories"
-          @backup="(slotId) => selected && onBackup(selected, slotId)"
+          :files="saveFiles"
+          @sync="selected && onSync(selected)"
           @restore="(snap) => selected && onRestore(selected, snap)"
+          @restore-file="(file) => selected && onRestoreSaveFile(selected, file)"
+          @show-file-text="onShowFileText"
+          @restore-files="(snap) => selected && openFileRestore(selected, snap)"
           @delete-snapshot="(snap) => selected && onDeleteSnapshot(selected, snap)"
           @launch="selected && onLaunch(selected)"
           @rename-game="selected && onRenameGame(selected)"
@@ -611,9 +799,6 @@ async function onClearKept(game: Game) {
           @set-install-dir="selected && onSetInstallDir(selected)"
           @remove-game="selected && onRemoveGame(selected)"
           @change-categories="(names) => selected && onSetCategories(selected, names)"
-          @add-slot="selected && onAddSlot(selected)"
-          @rename-slot="(slot) => selected && onRenameSlot(selected, slot)"
-          @remove-slot="(slot) => selected && onRemoveSlot(selected, slot)"
           @clear-kept="selected && onClearKept(selected)"
           @open-path="(path) => run(() => Service.OpenPath(path))"
         />
@@ -659,6 +844,25 @@ async function onClearKept(game: Game) {
       @changed="onStorageChanged"
       @saved="refreshSettings"
       @error="(message) => notify(message, 'error')"
+    />
+
+    <!-- 单独恢复：从一份备份里挑一个文件放回游戏。游戏被移走了（弹窗里就没有它了）也跟着关。 -->
+    <FileRestoreDialog
+      v-if="fileRestore && fileRestoreGame"
+      :where="fileRestore.where"
+      :time="fileRestore.snap.time"
+      :files="fileList"
+      :state="fileListState"
+      :error="fileListError"
+      :running="fileRestoreGame.running"
+      :busy="busy"
+      :text="fileText"
+      :text-state="fileTextState"
+      :text-error="fileTextError"
+      :text-more="fileTextMore"
+      @close="closeFileRestore"
+      @restore="onRestoreFile"
+      @pick="onPickFile"
     />
 
     <ContextMenu v-if="rowMenu" :x="rowMenu.x" :y="rowMenu.y" :items="rowMenuItems(rowMenu.game)" @close="rowMenu = null" />

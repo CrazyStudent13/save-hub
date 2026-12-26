@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 列表里的一行游戏：平铺和分类树两种模式都用它。分类标签只在右侧详情里显示，行上不占位置。
-import { snapshotIn } from '../api'
+import { currentSnapshotIn } from '../api'
 import type { Game } from '../api'
 
 defineProps<{ game: Game; selectedId: string | null }>()
@@ -9,9 +9,10 @@ defineEmits<{
   menu: [game: Game, x: number, y: number]
 }>()
 
-// 已用掉的插槽数，显示成「2/3」这样的进度。
-function used(game: Game): number {
-  return game.slots.filter((slot) => snapshotIn(game, slot.id)).length
+// 列表行右边的小字：当前备份里存了几个文件；还没有备份就说未备份。
+function backupLabel(game: Game): string {
+  const snap = currentSnapshotIn(game)
+  return snap ? `${snap.fileCount} 个文件` : '未备份'
 }
 
 // 安装状态的说法。没找到安装目录的不说死是没装：卸载游戏不会删存档，只是确实找不到它在哪。
@@ -62,6 +63,6 @@ function rowTitle(game: Game): string {
       <span v-if="game.running.length" class="running-suffix">- 正在运行</span>
     </span>
     <span v-if="!game.trusted" class="badge" :title="unconfirmedTitle">未确认</span>
-    <span class="game-count">{{ used(game) }}/{{ game.slots.length }}</span>
+    <span class="game-count">{{ backupLabel(game) }}</span>
   </li>
 </template>
