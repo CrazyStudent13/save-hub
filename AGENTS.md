@@ -66,7 +66,7 @@
 
 ## 约定
 
-- 提交信息按 `.agents/skills/commit/SKILL.md`：中文 Conventional Commits，`<type>(<scope>): <主题>`，首行 ≤72 字符、无破折号、无 AI 署名，正文空一行后逐条 `- `。scope 只用 `app`（Go 侧）、`frontend`、`repo`（文档、构建、仓库级）；`docs/` 改动归 `repo`。`.githooks/commit-msg` 已启用，`git commit -F` 提交，不绕过校验，不用 `git add -A`。
+- 提交信息按 `.agents/skills/commit/SKILL.md`：中文 Conventional Commits，`<type>(<scope>): <主题>`，首行 ≤72 字符、无破折号、无 AI 署名，正文空一行后逐条 `- `。scope 只用 `app`（Go 侧）、`views`（视图层）、`repo`（文档、构建、仓库级）；`docs/` 改动归 `repo`。`.githooks/commit-msg` 已启用，`git commit -F` 提交，不绕过校验，不用 `git add -A`。每次提交前按 commit skill 检查敏感信息和应忽略的文件。
 - 只在本地提交；用户没明确发话时**不 push、不打 tag、不部署、不改已有历史**。用户说「提交」就是只提交。
 - `bin\save-hub.exe` 是唯一的运行入口，`bin\data` 是当前存档库。构建后只保留这一个 exe 和 `bin\data`，不要留下 `bin\fix`、`save-hub-old.exe` 等副本；用户已授权本机测试时可以直接关闭正在运行的旧窗口，替换后重新打开最新版。
 - 发布记录、README 和 AGENTS 三处不要互相抄流水账：README 是项目门面，AGENTS 是规则和命令，`docs/` 是用户手册、进度和历史版本。

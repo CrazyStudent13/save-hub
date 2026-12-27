@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 
 const ALLOWED_TYPES = ['feat', 'fix', 'refactor', 'perf', 'style', 'docs', 'test', 'chore', 'revert'];
-const ALLOWED_SCOPES = ['app', 'frontend', 'repo'];
+const ALLOWED_SCOPES = ['app', 'views', 'repo'];
 const MAX_SUBJECT_LENGTH = 72;
 const VAGUE_SUBJECT = /^(wip|tmp|temp|update|updates?|changes?|fix(ed)?(\s+bug)?|修改|更新|优化|调整|修复(了)?(一些)?(问题|bug)?)$/i;
 const DASH_IN_SUBJECT = /[\u2014\u2015]/;
@@ -53,6 +53,8 @@ if (isConventional) {
     }
     if (!scope) {
       errors.push(`缺少 scope，必须是：${ALLOWED_SCOPES.join(' / ')}`);
+    } else if (scope === 'frontend') {
+      errors.push('scope "frontend" 已停用，请改用 "views"');
     } else if (!ALLOWED_SCOPES.includes(scope)) {
       errors.push(`scope "${scope}" 不在允许列表：${ALLOWED_SCOPES.join(' / ')}`);
     }
