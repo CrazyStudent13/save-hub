@@ -18,7 +18,8 @@
 - 登录（以后做）：传统应用内账号密码方式。
 - 存档模型：每款游戏留一份「当前备份」（整套存档目录），旧的整套备份进留底；界面按存档位展示，另有「自动存档」「其他文件」「按文件查看」。0 字节文件不算存档位。
 - 同步：只做手动备份，不做自动备份。
-- 三种基础分类（网游 / 含联机 / 纯单机）由 `internal/gamemode` 按静态名单判定，长期固定；玩家自定义分类另算。没命中名单的游戏按纯单机处理，所以新网游需要补名单。
+- 联机方式（网游 / 含联机 / 纯单机）由 `internal/gamemode` 按静态名单判定，长期固定，每个游戏恰好一种；界面把它做成独立的「联机方式」筛选，不混进玩家自定义分类（分类下拉、分类树和分类管理都只处理自定义分类）。没命中名单的游戏按纯单机处理，所以新网游需要补名单。
+- 自动条目的收录与去重：自动候选只有「有实际存档」或有强身份（预设、Steam AppID、已知网游/含联机名单、带真实 exe 的安装目录）才显示；崩溃上报器和已知工具不进列表；同名自动条目优先保留有存档的一份，两条都有真实存档时都保留；刷新时清理旧的自动弱条目。手动添加、已有快照或自定义分类的条目永远不动。规则在 `internal/scan/noise.go` 和 `internal/service/library_filter.go`。
 - 发版与进度记录：未完成事项只改 `docs/progress.md`，收版本时新增 `docs/releases/vX.Y.Z.md` 并同步版本号；文档站自动生成时间线和版本一览。细则见 [发布记录维护](docs/development/releasing.md)。
 
 ## 第一版必须守的两条
@@ -58,7 +59,7 @@
 
 ## 代码结构
 
-- `internal/`：`archive`（复制/校验/读文件头）、`store`（索引与快照）、`scan`（嗅探、Steam 清单、RPG Maker）、`saves`（存档位与误报过滤）、`summary`（摘要与格式解析）、`gamemode`（三种基础分类）、`gameproc`（运行检测）、`config`（设置与存储位置）、`icon`（图标提取）、`service`（前端绑定入口，含 AI 解读）。
+- `internal/`：`archive`（复制/校验/读文件头）、`store`（索引与快照）、`scan`（嗅探、Steam 清单、RPG Maker）、`saves`（存档位与误报过滤）、`summary`（摘要与格式解析）、`gamemode`（三种联机方式判定）、`gameproc`（运行检测）、`config`（设置与存储位置）、`icon`（图标提取）、`service`（前端绑定入口，含 AI 解读）。
 - `views/`：Vue 3 + Vite 前端，经 `views/src/api.ts` 调用绑定；绑定在 `views/bindings/`。
 - `docs/`：VitePress 文档站、进度、发布记录；`docs/releases/vX.Y.Z.md` 是发布记录的唯一来源，不另设 `CHANGELOG.md`。
 - `build/`、`scripts/`、`.agents/`、`.githooks/`：构建、提交信息校验和技能。提交规则见 [.agents/skills/commit/SKILL.md](.agents/skills/commit/SKILL.md)。
