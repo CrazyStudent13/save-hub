@@ -52,7 +52,7 @@
 - 前端在 `views/`，用 npm；类型检查：`cd views; npx vue-tsc --noEmit`。
 - 改了 `internal/service` 给前端用的方法或模型后，`wails3 build` 会重新生成 `views/bindings/`，需要提交；只想生成绑定用 `wails3 generate bindings -clean=true -d views/bindings -ts -i`。不暴露给前端的方法在注释里加 `//wails:ignore`。
 - `SAVEHUB_CONFIG_DIR=<目录>`：设置和默认存储都隔离到别处，验证时用；要写死存档库用 `SAVEHUB_DATA_DIR=<目录>`。
-- 默认便携：配置和存档库都在 exe 旁边的 `data`（写不进去才退回 `%LOCALAPPDATA%\SaveHub`）；`bin\data`、`bin\fix\data` 是用户真实数据，**不要删**，也已 gitignore。
+- 默认便携：配置和存档库都在 exe 旁边的 `data`（写不进去才退回 `%LOCALAPPDATA%\SaveHub`）；`bin\data` 是当前存档库，**不要删**，也已 gitignore。
 - 只读实扫：`$env:SAVEHUB_REAL_SCAN='1'; go test ./internal/scan -run RealMachine -v`（结果取决于本机装了什么，不做断言）。
 - 改了 `build/config.yml` 的 `info` 后跑 `wails3 task common:update:build-assets`。应用图标源文件是 `build/appicon.svg`；`build/windows/icon.ico`、`build/darwin/icons.icns` 由构建生成，不入库。
 - 文档站（`docs/` 自己一个 npm 项目，和 views 分开）：在 `docs/` 里 `npm install`、`npm run dev`（http://localhost:5173）、`npm run build`（会检查死链）。改了 `docs/` 后至少跑一次 build。
@@ -68,6 +68,7 @@
 
 - 提交信息按 `.agents/skills/commit/SKILL.md`：中文 Conventional Commits，`<type>(<scope>): <主题>`，首行 ≤72 字符、无破折号、无 AI 署名，正文空一行后逐条 `- `。scope 只用 `app`（Go 侧）、`frontend`、`repo`（文档、构建、仓库级）；`docs/` 改动归 `repo`。`.githooks/commit-msg` 已启用，`git commit -F` 提交，不绕过校验，不用 `git add -A`。
 - 只在本地提交；用户没明确发话时**不 push、不打 tag、不部署、不改已有历史**。用户说「提交」就是只提交。
+- `bin\save-hub.exe` 是唯一的运行入口，`bin\data` 是当前存档库。构建后只保留这一个 exe 和 `bin\data`，不要留下 `bin\fix`、`save-hub-old.exe` 等副本；用户已授权本机测试时可以直接关闭正在运行的旧窗口，替换后重新打开最新版。
 - 发布记录、README 和 AGENTS 三处不要互相抄流水账：README 是项目门面，AGENTS 是规则和命令，`docs/` 是用户手册、进度和历史版本。
 - 新功能完成后把它从 `docs/progress.md` 的未完成清单移走；收版本时写 `docs/releases/vX.Y.Z.md`，版本号对齐 `build/config.yml`，并由用户决定是否打标签和推送。
 - 不把临时脚本、真实存档库、API Key、账号标识、真实 SteamID 或本机个人路径提交进仓库。验证用隔离目录，不碰用户真实存档。
