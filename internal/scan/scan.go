@@ -49,6 +49,8 @@ type Candidate struct {
 	Platform    string   // 安装来源平台：steam、epic 等；没识别出来为空
 	// 存档位置从原来只有日志/配置的目录挪到安装目录里的存档文件夹时，这里记着原来的路径，用来认领旧条目。
 	MovedFrom []string
+	// 认出安装目录后建议把旧的自动名字换掉时，这里记着旧名字；用户手动改过的名字不受影响。
+	RenameFrom string
 
 	preset bool
 }
@@ -91,6 +93,8 @@ func ScanWithGuesses(r Roots, guesses []DirGuess) []Candidate {
 	attachInstalled(cands, uninstallDirs())
 	LocateInInstall(cands)
 	cands = append(cands, rpgMakerCandidates(cands, apps, guesses)...)
+	renpyCands := renpyInstallCandidates(cands, apps, guesses)
+	cands = append(cands, renpyCands...)
 	attachEpic(cands, epicApps)
 	for i := range cands {
 		if cands[i].Platform == "" {

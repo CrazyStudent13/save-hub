@@ -310,6 +310,12 @@ func newAutoGame(c scan.Candidate) store.Game {
 // mergeInto 把嗅探到的新信息补进已有的条目。名字和路径不动，那是用户可能改过的。
 func mergeInto(g *store.Game, c scan.Candidate) {
 	g.Trusted = g.Trusted || c.Trusted
+	// Ren'Py 游戏后来才认出安装目录时，自动条目的名字从存档目录名换成游戏目录名。
+	// 只改还叫旧扫描名的自动条目；用户改过的名字不动。
+	if c.RenameFrom != "" && g.Source == store.SourceAuto && !g.NameEdited &&
+		scan.NormName(g.Name) == scan.NormName(c.RenameFrom) {
+		g.Name = c.Name
+	}
 	// 旧条目里已经改过名字、现在又对不上嗅探名称的，别让按语言显示的名字把它盖掉。
 	if !g.NameEdited && g.Source == store.SourceAuto && g.Name != "" && c.Name != "" &&
 		scan.NormName(g.Name) != scan.NormName(c.Name) {
