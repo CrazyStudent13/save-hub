@@ -258,6 +258,10 @@ func isBackupLike(path string) bool {
 				return true
 			}
 		}
+		switch seg {
+		case "补丁", "patch", "patches", "crack", "trainer", "cheat", "修改器":
+			return true
+		}
 	}
 	return false
 }

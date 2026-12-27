@@ -69,7 +69,7 @@ func renpyInstallCandidates(existing []Candidate, apps map[string]steamApp, gues
 		if !HasSaves(localSaves) {
 			continue
 		}
-		launchers := renpyLauncherExes(in.dir)
+		launchers := topLevelGameExes(in.dir)
 		if len(launchers) == 0 {
 			continue
 		}
@@ -132,28 +132,6 @@ func isRenpyInstall(dir string) bool {
 		return false
 	}
 	return fileExists(filepath.Join(renpyDir, "bootstrap.py")) || isDir(filepath.Join(renpyDir, "common"))
-}
-
-// renpyLauncherExes 返回安装目录顶层的游戏 exe，跳过安装器、卸载器和崩溃上报器。
-func renpyLauncherExes(dir string) []string {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	var names []string
-	for _, e := range entries {
-		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".exe") {
-			continue
-		}
-		low := strings.ToLower(e.Name())
-		if strings.Contains(low, "unins") || strings.Contains(low, "crash") ||
-			strings.Contains(low, "setup") || strings.Contains(low, "redist") {
-			continue
-		}
-		names = append(names, low)
-	}
-	sort.Strings(names)
-	return names
 }
 
 // sameRenpySaves 判断两个 Ren'Py 存档目录里有没有同名且内容相同的存档文件。

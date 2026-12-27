@@ -38,7 +38,8 @@ var noise = map[string]bool{
 
 	// 平台和启动器
 	"valve": true, "steam": true, "steam++": true, "watt toolkit": true, "epic games": true,
-	"uplay": true, "ubisoft": true, "origin": true, "xbox": true, "leap motion": true,
+	"uplay": true, "ubisoft": true, "ubisoft game launcher": true, "ubisoft connect": true,
+	"origin": true, "xbox": true, "leap motion": true,
 	"oculus": true, "magicleap": true, "openvr": true, "htc": true, "razer": true,
 	"logitech": true, "mumuplayer": true, "mumnxdevice": true, "leidian9": true,
 	"bluestacks": true, "noxsrv": true, "hd-player": true,
@@ -92,6 +93,28 @@ var saveDirNames = map[string]bool{
 	"saves": true, "quicksaves": true, "autosaves": true,
 	"savegames": true, "savedata": true, "saved games": true,
 	"save data": true, "save": true, "存档": true,
+}
+
+// isSaveDirName 判断目录名像不像专门放存档的：除了固定名单，也认 save_base、
+// save-data、savefiles 这类常见变体。像不算数，调用方还要确认里面真有存档。
+func isSaveDirName(name string) bool {
+	low := strings.ToLower(name)
+	// 随游戏附带的「全 CG 存档」「全回想存档」「all_cg」是别人打好的存档副本，
+	// 不是游戏正在用的存档目录。
+	for _, mark := range []string{"全cg", "cg存档", "all_cg", "全回想", "回想存档", "全解锁", "解锁存档"} {
+		if strings.Contains(low, mark) {
+			return false
+		}
+	}
+	if saveDirNames[low] {
+		return true
+	}
+	for _, prefix := range []string{"save_", "save-", "save ", "savedata", "savegame", "savefile"} {
+		if strings.HasPrefix(low, prefix) {
+			return true
+		}
+	}
+	return strings.Contains(low, "存档")
 }
 
 // engineRoots 是「漫游」目录下由各引擎规则专门处理的目录，通用规则不再进去。

@@ -95,6 +95,8 @@ func ScanWithGuesses(r Roots, guesses []DirGuess) []Candidate {
 	cands = append(cands, rpgMakerCandidates(cands, apps, guesses)...)
 	renpyCands := renpyInstallCandidates(cands, apps, guesses)
 	cands = append(cands, renpyCands...)
+	installCands := installSaveCandidates(cands, apps, guesses)
+	cands = append(cands, installCands...)
 	attachEpic(cands, epicApps)
 	for i := range cands {
 		if cands[i].Platform == "" {
@@ -473,9 +475,20 @@ func signal(dir, name string, dirs, files []string) (Candidate, bool) {
 	// 有专门放存档的子目录：只有一个就只管那一个，有好几个就整个文件夹一起管。
 	var saveDirs []string
 	for _, d := range dirs {
-		if saveDirNames[strings.ToLower(d)] && !isEmpty(filepath.Join(dir, d)) {
-			saveDirs = append(saveDirs, d)
+		low := strings.ToLower(d)
+		if !isSaveDirName(low) {
+			continue
 		}
+		full := filepath.Join(dir, d)
+		if isEmpty(full) {
+			continue
+		}
+		// 固定名单保持原来的判断；save_xxx 这类变体要有能认出的存档才算，
+		// 免得把普通目录当成存档目录。
+		if !saveDirNames[low] && !HasSaves(full) {
+			continue
+		}
+		saveDirs = append(saveDirs, d)
 	}
 	switch len(saveDirs) {
 	case 0:
