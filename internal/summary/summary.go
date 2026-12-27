@@ -1,7 +1,9 @@
 // Package summary 把存档文件读成「字段 → 值」的摘要，给人在挑备份的时候看。只读。
 //
 // 认格式只看文件本身的样子，不看是哪款游戏：认得出的按格式解析成树，认不出的老实说认不出。
-// 现在支持 JSON、INI（键值文本）、纯文本，以及 .NET 的二进制序列化（Unity 游戏常用 BinaryFormatter 存档）。
+// 现在支持 JSON、INI（键值文本）、纯文本、.NET 的二进制序列化（Unity 游戏常用 BinaryFormatter 存档）、
+// 虚幻引擎的 GVAS 存档、柚子社 / KiriKiri 的 KSD（压缩的 TJS，常附在 BMP/PNG 缩略图后面），
+// 以及 RPG Maker MV/MZ 的 .rpgsave / .rmmzsave（LZString 或 zlib 压缩的 JSON）。
 package summary
 
 import (
@@ -11,10 +13,11 @@ import (
 
 // 认得的格式。
 const (
-	FormatJSON = "json"   // JSON
-	FormatINI  = "ini"    // [小节] 加 键=值
-	FormatText = "text"   // 其余能当文字读的
-	FormatNRBF = "dotnet" // .NET BinaryFormatter 的二进制序列化
+	FormatJSON     = "json"     // JSON
+	FormatINI      = "ini"      // [小节] 加 键=值
+	FormatText     = "text"     // 其余能当文字读的
+	FormatNRBF     = "dotnet"   // .NET BinaryFormatter 的二进制序列化
+	FormatRPGMaker = "rpgmaker" // RPG Maker MV/MZ 存档（解开 LZString / zlib 后的 JSON）
 )
 
 // 节点的类型。
@@ -64,11 +67,23 @@ func Parse(data []byte, truncated bool) Result {
 	if root, note, ok := parseJSON(data); ok {
 		return parsedJSON(&root, note, truncated, data)
 	}
+	if res, ok := parseKSD(data); ok {
+		return finishKSD(res, truncated)
+	}
+	if res, ok := parseRPGMaker(data); ok {
+		return res
+	}
 	if res, ok := parseNRBF(data); ok {
 		return parsed(res.Format, res.Root, res.Note, truncated)
 	}
 	if root, format, ok := parseTextFile(data); ok {
 		return parsed(format, &root, "", truncated)
+	}
+	if res, ok := parseGVAS(data); ok {
+		return parsed(res.Format, res.Root, res.Note, truncated)
+	}
+	if res, ok := parsePacked(data); ok {
+		return parsed(res.Format, res.Root, res.Note, truncated)
 	}
 	if truncated {
 		return Result{Note: "文件比较大，只读了开头，认不出格式"}

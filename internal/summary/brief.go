@@ -34,6 +34,7 @@ var briefRules = []briefRule{
 	{"money", 2}, {"gold", 2}, {"coin", 2}, {"coins", 2}, {"cash", 2}, {"gem", 2}, {"gems", 2}, {"diamond", 2},
 	{"score", 2}, {"point", 2}, {"points", 2}, {"金币", 2}, {"金钱", 2}, {"积分", 2}, {"分数", 2},
 	{"day", 3}, {"days", 3}, {"playtime", 3}, {"date", 3}, {"year", 3}, {"hour", 3}, {"duration", 3}, {"time", 3},
+	{"map", 3}, {"maps", 3}, {"scene", 3}, {"location", 3}, {"area", 3}, {"zone", 3}, {"place", 3},
 	{"天数", 3}, {"游戏时间", 3}, {"时长", 3}, {"日期", 3}, {"年份", 3},
 	{"quest", 4}, {"quests", 4}, {"mission", 4}, {"missions", 4}, {"task", 4}, {"tasks", 4}, {"story", 4}, {"stories", 4},
 	{"clear", 4}, {"complete", 4}, {"finish", 4}, {"unlock", 4}, {"achiev", 4}, {"任务", 4}, {"剧情", 4}, {"通关", 4}, {"完成", 4}, {"解锁", 4}, {"成就", 4},

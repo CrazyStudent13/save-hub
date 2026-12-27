@@ -7,6 +7,8 @@ export {
 };
 
 export type {
+    AIItem,
+    AIProgress,
     BackupResult,
     CategoryView,
     ChangeResult,
@@ -14,10 +16,12 @@ export type {
     GameView,
     RefreshResult,
     RestoreResult,
+    SaveSlotView,
     SettingsView,
     SnapshotFile,
     SnapshotFileSummary,
     SnapshotFileText,
+    SnapshotSaveLayout,
     SnapshotView,
     StorageInfo
 } from "./models.js";

@@ -787,6 +787,186 @@ input::placeholder {
   margin-top: 4px;
 }
 
+/* ---- 存档位：一个存档位一张小卡片，AI 解读的结果就贴在卡片里 ---- */
+.slots-headline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.slots-headline .muted {
+  margin-right: auto;
+}
+
+.slots-headline button {
+  font-size: 13px;
+}
+
+.save-slot-rows {
+  overflow: hidden;
+}
+
+.save-slot + .save-slot {
+  border-top: 1px solid var(--border);
+}
+
+.save-slot-row {
+  align-items: flex-start;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.save-slot-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.save-slot-label {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.save-slot-meta {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.save-slot .ai-card {
+  /* 摘要正文在标题行下面占满宽度；上面标题和右上角的操作按钮仍是一行。 */
+  margin: 0 12px 10px;
+}
+
+.ai-title {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.ai-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin-top: 2px;
+}
+
+.ai-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.ai-item-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ai-item-value {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+
+.ai-summary {
+  margin: 2px 0 0;
+  color: var(--text);
+}
+
+.ai-foot {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.save-other,
+.save-byfile,
+.save-auto {
+  margin-top: 8px;
+}
+
+.collapse-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.collapse-title {
+  flex: 1;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.collapse-title .muted {
+  margin-left: 6px;
+  font-size: 12px;
+}
+
+button.collapse-toggle {
+  flex: none;
+  height: 24px;
+  padding: 0 9px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+button.collapse-toggle:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.collapse-body {
+  margin-top: 6px;
+}
+
+.collapse-body > .save-file-note:first-child {
+  margin-top: 0;
+}
+
+.collapse-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+.other-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  margin-top: 4px;
+  padding: 6px 8px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.other-file {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.ai-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ai-field + .ai-field {
+  margin-top: 8px;
+}
+
+.ai-field input {
+  width: 100%;
+  color: var(--text);
+}
+
 /* ---- 摘要：格式和说明，下面是「字段 → 值」的树 ----
    列表和对象默认收起，只给一行概况，点一下展开。 */
 .summary {

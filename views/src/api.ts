@@ -1,15 +1,19 @@
 // 前端和 Go 侧打交道的唯一入口，外加几个把绑定类型收拾顺手的小工具。
 import { Service } from '../bindings/github.com/CrazyStudent13/save-hub/internal/service'
 import type {
+  AIItem,
+  AIProgress,
   BackupResult,
   CategoryView,
   ChangeResult,
   DataDirCheck,
   GameView,
   RestoreResult,
+  SaveSlotView,
   SettingsView,
   SnapshotFile,
   SnapshotFileSummary,
+  SnapshotSaveLayout,
   SnapshotView,
   StorageInfo,
 } from '../bindings/github.com/CrazyStudent13/save-hub/internal/service'
@@ -18,15 +22,19 @@ import type { Node as SummaryNode } from '../bindings/github.com/CrazyStudent13/
 
 export {
   Service,
+  type AIItem,
+  type AIProgress,
   type BackupResult,
   type CategoryView,
   type ChangeResult,
   type DataDirCheck,
   type RestoreResult,
+  type SaveSlotView,
   type SettingsView,
   type Slot,
   type SnapshotFile,
   type SnapshotFileSummary,
+  type SnapshotSaveLayout,
   type SnapshotView,
   type StorageInfo,
   type SummaryNode,
@@ -38,6 +46,9 @@ export const formatLabel: Record<string, string> = {
   ini: '配置文件',
   text: '纯文本',
   dotnet: '.NET 序列化',
+  gvas: 'UE 存档',
+  ksd: 'KSD/TJS 存档',
+  rpgmaker: 'RPG Maker 存档',
 }
 
 // 更换存放位置的两种方式。值和 Go 侧的 ModeSwitch、ModeMigrate 一致。
@@ -129,4 +140,12 @@ export interface SaveFilesState {
   listError: string
   open: string // 展开了摘要的文件名；空表示没展开
   view: FileView
+}
+
+// 当前备份的存档位布局：文件按「游戏里的存档」归好组，加上辅助文件。
+export interface SaveLayoutState {
+  state: LoadState
+  error: string
+  slots: SaveSlotView[]
+  other: SnapshotFile[]
 }

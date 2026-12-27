@@ -99,9 +99,9 @@ func main() {
 
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "SaveHub",
-		Width:            1080,
-		Height:           700,
-		MinWidth:         880,
+		Width:            1280,
+		Height:           760,
+		MinWidth:         960,
 		MinHeight:        560,
 		URL:              "/",
 		BackgroundColour: background(svc.IsDark()),

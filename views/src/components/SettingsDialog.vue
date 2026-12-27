@@ -8,11 +8,12 @@ import type { DataDirCheck, SettingsView } from '../api'
 import { setTheme, THEME_OPTIONS, type ThemePref } from '../theme'
 import DialogFrame from './DialogFrame.vue'
 
-export type SettingsPage = 'storage' | 'appearance' | 'account' | 'about'
+export type SettingsPage = 'storage' | 'appearance' | 'ai' | 'account' | 'about'
 
 const pages: { id: SettingsPage; label: string }[] = [
   { id: 'storage', label: '存储' },
   { id: 'appearance', label: '外观' },
+  { id: 'ai', label: 'AI' },
   { id: 'account', label: '账号' },
   { id: 'about', label: '关于' },
 ]
@@ -23,6 +24,36 @@ const emit = defineEmits<{ close: []; changed: []; saved: []; error: [message: s
 
 function openLink(key: 'site' | 'repo') {
   Service.OpenLink(key).catch((err: unknown) => emit('error', errText(err)))
+}
+
+// ---- AI 页 ----
+// 内置的 AI 解读用 OpenAI 兼容的 /chat/completions 接口。这里只管保存配置，调用在 Go 侧。
+const aiBaseUrl = ref('')
+const aiApiKey = ref('')
+const aiModel = ref('')
+const aiSaving = ref(false)
+const aiNotice = ref('')
+watch(
+  () => props.settings,
+  (s) => {
+    aiBaseUrl.value = s?.aiBaseUrl ?? ''
+    aiApiKey.value = s?.aiApiKey ?? ''
+    aiModel.value = s?.aiModel ?? ''
+  },
+  { immediate: true },
+)
+async function saveAI() {
+  aiSaving.value = true
+  aiNotice.value = ''
+  try {
+    await Service.SetAISettings(aiBaseUrl.value, aiApiKey.value, aiModel.value)
+    aiNotice.value = '已保存'
+    emit('saved')
+  } catch (err) {
+    emit('error', errText(err))
+  } finally {
+    aiSaving.value = false
+  }
 }
 
 // ---- 存储页 ----
@@ -236,6 +267,37 @@ const siteHost = computed(() => {
                       />
                       <span>{{ option.label }}</span>
                     </label>
+                  </div>
+                </div>
+              </div>
+            </template>
+
+            <template v-else-if="page === 'ai'">
+              <div class="setting-group">
+                <div class="setting-label">AI 解读</div>
+                <div class="setting-value">
+                  <p>
+                    用 AI 把存档里的进度概括成几句话（比如等级、章节、天数）。支持任何 OpenAI 兼容的
+                    /chat/completions 接口；不配也照样可以用原来的通用摘要。
+                  </p>
+                  <label class="ai-field">
+                    接口地址
+                    <input v-model="aiBaseUrl" type="text" placeholder="https://api.deepseek.com/v1" spellcheck="false" />
+                  </label>
+                  <label class="ai-field">
+                    API Key
+                    <input v-model="aiApiKey" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false" />
+                  </label>
+                  <label class="ai-field">
+                    模型
+                    <input v-model="aiModel" type="text" placeholder="deepseek-chat" spellcheck="false" />
+                  </label>
+                  <p class="setting-hint">
+                    接口地址和模型留空就用 DeepSeek 默认值；API Key 只保存在本机设置文件里。点「AI 解读」时，会把当前存档位整理出的内容发给这个接口。
+                  </p>
+                  <div class="setting-actions">
+                    <button :disabled="aiSaving" @click="saveAI">{{ aiSaving ? '保存中…' : '保存' }}</button>
+                    <span v-if="aiNotice" class="setting-hint">{{ aiNotice }}</span>
                   </div>
                 </div>
               </div>

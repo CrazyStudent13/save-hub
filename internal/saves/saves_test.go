@@ -1,0 +1,408 @@
+package saves
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func at(name string, sec int64) File {
+	return File{Name: name, Size: 10, Modified: time.Unix(1700000000+sec, 0)}
+}
+
+func labels(l Layout) []string {
+	out := make([]string, 0, len(l.Slots))
+	for _, s := range l.Slots {
+		out = append(out, s.Label)
+	}
+	return out
+}
+
+func equal(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// 逸剑风云决那种：一个编号一个 .sav，Config/Logs 不是存档，JHSaveConfig.sav 是配置。
+func TestNumberedSavesSkipConfigAndLogs(t *testing.T) {
+	l := Analyze([]File{
+		at("76561198000000000/SaveGames/0.sav", 0),
+		at("76561198000000000/SaveGames/1.sav", 1),
+		at("76561198000000000/SaveGames/10.sav", 2),
+		at("76561198000000000/SaveGames/JHSaveConfig.sav", 3),
+		at("76561198000000000/SaveGames/steam_autocloud.vdf", 4),
+		at("Config/WindowsNoEditor/Engine.ini", 5),
+		at("Logs/Wandering_Sword.log", 6),
+	})
+	if got, want := labels(l), []string{"存档 0", "存档 1", "存档 10"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	if len(l.Other) != 4 {
+		t.Errorf("other = %d, want 4", len(l.Other))
+	}
+}
+
+// 觅长生那种：一个存档位是 16 个不同名字、同一编号的文件；顺带过滤 Unity 分析数据和日志。
+func TestMultiFileSlotGroupedByNumber(t *testing.T) {
+	var files []File
+	for _, slot := range []string{"0", "1"} {
+		files = append(files,
+			at("Avatar"+slot+"_0.sav", 0),
+			at("AvatarInfo"+slot+"_0.sav", 0),
+			at("AvatarBackpackJsonData"+slot+"_0.sav", 0),
+			at("StreamData"+slot+"_0.sav", 0),
+		)
+	}
+	files = append(files,
+		at("TuJianSave.sav", 5),
+		at("output_log.txt", 6),
+		at("steam_autocloud.vdf", 7),
+		at("觅长生-0.9.1.html", 8),
+		at("Unity/local.491fe801/Analytics/config", 9),
+	)
+	l := Analyze(files)
+	if got, want := labels(l), []string{"存档 0", "存档 1", "TuJianSave"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	s := l.Slots[0]
+	if len(s.Files) != 4 || s.Primary != "AvatarInfo0_0.sav" {
+		t.Errorf("slot0 = %+v, want 4 files with AvatarInfo primary", s)
+	}
+	if len(l.Other) != 4 {
+		t.Errorf("other = %v, want 4 files", l.Other)
+	}
+}
+
+// Ntraholic 那种：名字末尾是存档编号、扩展名是自己定的。
+func TestTrailingNumberAndUnknownExtension(t *testing.T) {
+	var files []File
+	for i, n := range []string{"20", "21", "27"} {
+		files = append(files, at("ntraholic2_1_"+n+".dontdeletethisdata", int64(i)))
+	}
+	l := Analyze(files)
+	if got, want := labels(l), []string{"存档 20", "存档 21", "存档 27"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	if l.Slots[2].Key == "" || l.Slots[2].Primary != "ntraholic2_1_27.dontdeletethisdata" {
+		t.Errorf("slot = %+v", l.Slots[2])
+	}
+}
+
+// Ren'Py 的自动/手动存档各算一个，sync 目录里的副本是重复的，persistent 是全局数据，都不算存档位。
+func TestRenpyAutoAndManual(t *testing.T) {
+	l := Analyze([]File{
+		at("auto-1-LT1.save", 0),
+		at("auto-2-LT1.save", 100),
+		at("1-1-LT1.save", 50),
+		at("persistent", 60),
+		at("sync/auto-1-LT1.save", 0),
+		at("sync/1-1-LT1.save", 50),
+	})
+	if got, want := labels(l), []string{"存档 1", "自动存档 1", "自动存档 2"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	if len(l.Other) != 3 {
+		t.Errorf("persistent and sync copies should be other, got %v", l.Other)
+	}
+}
+
+// 同一秒写的 savedata.ini 和 inventory.sav 是同一个手动存档；
+// autosave.ini 和 inventory_auto.sav 虽然差 18 秒，但没编号，按同目录的自动存档并成一格；config.ini 是配置。
+func TestSameSecondPairingAndConfigSkip(t *testing.T) {
+	l := Analyze([]File{
+		at("savedata.ini", 10),
+		at("inventory.sav", 10),
+		at("autosave.ini", 5),
+		at("inventory_auto.sav", 23),
+		at("config.ini", 10),
+	})
+	if got, want := labels(l), []string{"savedata", "自动存档"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	if l.Slots[0].Auto || len(l.Slots[0].Files) != 2 {
+		t.Errorf("savedata slot = %+v, want both savedata.ini and inventory.sav", l.Slots[0])
+	}
+	if !l.Slots[1].Auto || len(l.Slots[1].Files) != 2 {
+		t.Errorf("autosave slot = %+v, want one auto slot with autosave.ini and inventory_auto.sav", l.Slots[1])
+	}
+	if len(l.Other) != 1 || l.Other[0].Name != "config.ini" {
+		t.Errorf("other = %v, want config.ini", l.Other)
+	}
+}
+
+// Dark Land 那种：主存档 [SAVE]<uuid>/[SAVE]AUTO 与 External Save Data_N 同一秒修改，要合成一格；
+// 没有主存档的孤儿附属文件放回其他文件；只存音量的 SaveFile.es3 标记为 ConfigOnly 后不是存档位。
+func TestSidecarPairingAndOrphanSidecars(t *testing.T) {
+	l := Analyze([]File{
+		at("[SAVE]aaaa1111-0000-0000-0000-000000000000", 100),
+		at("External Save Data_2", 100),
+		at("[SAVE]bbbb2222-0000-0000-0000-000000000000", 200),
+		at("External Save Data_7", 200),
+		at("[SAVE]AUTO", 300),
+		at("External Save Data_8", 300),
+		at("External Save Data_1", 50),
+		at("External Save Data_3", 60),
+		{Name: "SaveFile.es3", Size: 153, Modified: time.Unix(1700000400, 0), ConfigOnly: true},
+	})
+	if got, want := labels(l), []string{"存档 aaaa1111", "存档 bbbb2222", "自动存档"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	for _, s := range l.Slots[:2] {
+		if len(s.Files) != 2 {
+			t.Errorf("slot %q files = %v, want main + sidecar", s.Label, s.Files)
+		}
+	}
+	if s := l.Slots[2]; !s.Auto || len(s.Files) != 2 {
+		t.Errorf("auto slot = %+v, want [SAVE]AUTO + External Save Data_8", s)
+	}
+	if len(l.Other) != 3 {
+		t.Errorf("other = %v, want two orphan sidecars and SaveFile.es3", l.Other)
+	}
+}
+
+// 只有设置字段的 .es3 JSON 不算存档；带进度字段的仍算。
+func TestConfigOnlyES3(t *testing.T) {
+	dir := t.TempDir()
+	settings := filepath.Join(dir, "SaveFile.es3")
+	if err := os.WriteFile(settings, []byte(`{"LastSoundVolume":{"__type":"float","value":0.4},"SoundVolume":{"__type":"float","value":0.4}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !IsConfigOnly(settings) {
+		t.Error("volume-only .es3 should be config only")
+	}
+	progress := filepath.Join(dir, "save.es3")
+	if err := os.WriteFile(progress, []byte(`{"LastSoundVolume":{"value":0.4},"gold":{"value":999}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if IsConfigOnly(progress) {
+		t.Error("es3 with progress fields should not be config only")
+	}
+	sav := filepath.Join(dir, "save.sav")
+	if err := os.WriteFile(sav, []byte(`{"SoundVolume":1}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if IsConfigOnly(sav) {
+		t.Error("non-.es3 files are not probed")
+	}
+}
+
+// Rockstar 的 Profiles\<SteamID>\Player 是档案配置，不是剧情存档；同目录有 cloudsavedata.dat 时才跳过。
+func TestRockstarProfilePlayerIsNotASave(t *testing.T) {
+	l := Analyze([]File{
+		at("15C47273/cloudsavedata.dat", 0),
+		at("15C47273/Player", 0),
+		at("15C47273/ProfileSettings", 0),
+		at("15C47273/cfg.dat", 0),
+		at("15C47273/PRDR31005243678", 0),
+		at("15C47273/SRDR30001", 0),
+	})
+	if got, want := labels(l), []string{"SRDR30001"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	if len(l.Other) != 5 {
+		t.Errorf("other = %v, want five non-save files", l.Other)
+	}
+	// 同名文件在没有 cloudsavedata.dat 的目录里不能误伤。
+	l = Analyze([]File{at("save/Player", 0)})
+	if len(l.Slots) != 1 {
+		t.Errorf("standalone Player should still be a candidate: %+v", l.Slots)
+	}
+}
+
+// RPG Maker MV：fileN 是一格手动档，global/config/common 不是档位；同秒修改不能被并进 fileN。
+func TestRPGMakerMVSlots(t *testing.T) {
+	l := Analyze([]File{
+		at("file1.rpgsave", 10),
+		at("file2.rpgsave", 10),
+		at("file10.rpgsave", 10),
+		at("global.rpgsave", 10),
+		at("config.rpgsave", 10),
+		at("common.rpgsave", 10),
+		at("steam_autocloud.vdf", 20),
+	})
+	if got, want := labels(l), []string{"存档 1", "存档 2", "存档 10"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	if len(l.Other) != 4 {
+		t.Errorf("other = %v, want global/config/common rpgsave + steam_autocloud.vdf", l.Other)
+	}
+	for _, s := range l.Slots {
+		if s.Auto {
+			t.Errorf("MV slot %q should not be auto", s.Label)
+		}
+		for _, f := range s.Files {
+			if strings.Contains(f, "global") || strings.Contains(f, "config") || strings.Contains(f, "common") {
+				t.Errorf("slot %q contains non-slot file %q", s.Label, f)
+			}
+		}
+	}
+}
+
+// RPG Maker MZ：file0.rmmzsave 是自动存档，fileN 手动；global/config 不是档位。
+func TestRPGMakerMZSlots(t *testing.T) {
+	l := Analyze([]File{
+		at("file0.rmmzsave", 20),
+		at("file1.rmmzsave", 20),
+		at("file5.rmmzsave", 20),
+		at("global.rmmzsave", 20),
+		at("config.rmmzsave", 20),
+		at("steam_autocloud.vdf", 20),
+	})
+	if got, want := labels(l), []string{"存档 1", "存档 5", "自动存档 0"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	if !l.Slots[2].Auto {
+		t.Errorf("file0.rmmzsave should be auto: %+v", l.Slots[2])
+	}
+	if len(l.Other) != 3 {
+		t.Errorf("other = %v, want global/config rmmzsave + steam_autocloud.vdf", l.Other)
+	}
+}
+
+// 老 RPG Maker 的 SaveN.* 每格一个；Data/*.rvdata2、Game.rgss3a 是游戏数据不是存档；
+// fileN 连续编号且修改时间回卷也不能被当自动存档环。
+func TestRPGMakerLegacyAndRingExemption(t *testing.T) {
+	l := Analyze([]File{
+		at("Save01.rvdata2", 10),
+		at("Save02.rvdata2", 10),
+		at("Save3.rxdata", 10),
+		at("Save04.lsd", 10),
+		at("Data/Actors.rvdata2", 10),
+		at("Data/Map001.rvdata2", 10),
+		at("Data/Scripts.rvdata2", 10),
+		at("Game.rgss3a", 10),
+		at("Game.ini", 10),
+		at("Save/Save05.rvdata2", 10),
+	})
+	if got, want := labels(l), []string{"存档 1", "存档 2", "存档 3", "存档 4", "存档 5"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	if len(l.Other) != 5 {
+		t.Errorf("other = %v, want Data/*.rvdata2, Game.rgss3a, Game.ini (5)", l.Other)
+	}
+
+	var files []File
+	base := time.Unix(1700000000, 0)
+	// 12 个手动档，修改时间从旧到新是 2..12、1（发生过回卷）。
+	for seq, n := range []int{2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1} {
+		files = append(files, File{
+			Name: fmt.Sprintf("file%d.rpgsave", n), Size: 100,
+			Modified: base.Add(time.Duration(seq) * time.Hour),
+		})
+	}
+	l = Analyze(files)
+	if len(l.Slots) != 12 {
+		t.Fatalf("slots = %d, want 12", len(l.Slots))
+	}
+	for _, s := range l.Slots {
+		if s.Auto {
+			t.Errorf("RPG Maker manual slot %q was marked auto", s.Label)
+		}
+	}
+}
+
+// 同名的不同扩展名合并成同一个存档位；不认识的普通数据文件不算存档。
+func TestSameStemAndUnknownData(t *testing.T) {
+	l := Analyze([]File{
+		at("hero.sav", 0),
+		at("hero.dat", 0),
+		at("settings.json", 0),
+		at("ClientData/User/Default.json", 0),
+	})
+	if len(l.Slots) != 1 || len(l.Slots[0].Files) != 2 {
+		t.Fatalf("slots = %+v, want one slot of two files", l.Slots)
+	}
+	if len(l.Other) != 2 {
+		t.Errorf("other = %v, want settings.json and ClientData/User/Default.json", l.Other)
+	}
+}
+
+// TheCensorer 那种：Records/1/Record.dat + RecordTitle.dat 是一个存档，ScreenShot.png 是截图，
+// UserSettings/UserSetting.dat 是设置。
+func TestNumberedSlotDirectories(t *testing.T) {
+	l := Analyze([]File{
+		at("Records/1/Record.dat", 0),
+		at("Records/1/RecordTitle.dat", 0),
+		at("Records/1/ScreenShot.png", 0),
+		at("Records/2/Record.dat", 10),
+		at("Records/2/RecordTitle.dat", 10),
+		at("Records/2/ScreenShot.png", 10),
+		at("Records/UserSettings/UserSetting.dat", 20),
+		File{Name: "Records/5/RecordTitle.dat", Size: 0, Modified: time.Unix(1700000000, 30)},
+		at("Player.log", 21),
+	})
+	if got, want := labels(l), []string{"存档 1", "存档 2"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	for _, s := range l.Slots[:2] {
+		if len(s.Files) != 2 || s.Primary != "Record.dat" && s.Primary != "Records/1/Record.dat" && s.Primary != "Records/2/Record.dat" {
+			t.Errorf("slot = %+v, want Record.dat and RecordTitle.dat", s)
+		}
+	}
+	// 截图、设置和日志都不是存档位。
+	if len(l.Other) != 4 {
+		t.Errorf("other = %v, want 4 files (empty placeholder ignored)", l.Other)
+	}
+}
+
+// 逸剑风云决那种：0..29 是手动存档位，30..59 是环形自动存档（写入顺序 50..59 再回卷到 30..49）。
+func TestNumberedSaveRingBecomesAuto(t *testing.T) {
+	var files []File
+	base := time.Unix(1700000000, 0)
+	// 手动存档位：0、1、3..9（3..9 是连续的，但修改时间没有回卷，不能误判）。
+	manual := []int{0, 1, 3, 4, 5, 6, 7, 8, 9, 12, 15, 27, 28, 29}
+	order := []int{0, 1, 3, 5, 4, 6, 29, 9, 28, 27, 12, 7, 8, 15}
+	for seq, n := range order {
+		files = append(files, File{Name: fmt.Sprintf("Game/%d.sav", n), Size: 100, Modified: base.Add(time.Duration(seq) * time.Hour)})
+	}
+	// 自动存档环：mtime 从旧到新是 50..59、30..49。
+	ringOrder := []int{50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49}
+	for seq, n := range ringOrder {
+		files = append(files, File{Name: fmt.Sprintf("Game/%d.sav", n), Size: 100, Modified: base.Add(100*time.Hour + time.Duration(seq)*time.Minute)})
+	}
+	l := Analyze(files)
+	if len(l.Slots) != len(manual)+len(ringOrder) {
+		t.Fatalf("slots = %d, want %d", len(l.Slots), len(manual)+len(ringOrder))
+	}
+	byName := map[string]Slot{}
+	for _, s := range l.Slots {
+		byName[s.Label] = s
+	}
+	for _, n := range manual {
+		s, ok := byName[fmt.Sprintf("存档 %d", n)]
+		if !ok || s.Auto {
+			t.Errorf("manual slot %d: ok=%v slot=%+v", n, ok, s)
+		}
+	}
+	for _, n := range ringOrder {
+		s, ok := byName[fmt.Sprintf("自动存档 %d", n)]
+		if !ok || !s.Auto {
+			t.Errorf("ring slot %d: ok=%v slot=%+v", n, ok, s)
+		}
+	}
+}
+
+// 单纯连续（没写满一圈）的编号不能当自动存档。
+func TestConsecutiveWithoutWrapIsNotAuto(t *testing.T) {
+	var files []File
+	base := time.Unix(1700000000, 0)
+	for i := 0; i < 8; i++ {
+		files = append(files, File{Name: fmt.Sprintf("%d.sav", i), Size: 10, Modified: base.Add(time.Duration(i) * time.Minute)})
+	}
+	l := Analyze(files)
+	for _, s := range l.Slots {
+		if s.Auto {
+			t.Errorf("slot %q marked auto without wrap", s.Label)
+		}
+	}
+}

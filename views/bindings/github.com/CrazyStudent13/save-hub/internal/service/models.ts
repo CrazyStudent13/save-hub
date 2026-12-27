@@ -9,6 +9,51 @@ import * as store$0 from "../store/models.js";
 import * as summary$0 from "../summary/models.js";
 
 /**
+ * AIItem 是进度卡片里的一项，比如「等级 9」「游戏时间 0038/06/12」。
+ */
+export interface AIItem {
+    "label": string;
+    "value": string;
+
+    /**
+     * 依据：哪个文件、哪个字段
+     */
+    "source"?: string;
+}
+
+/**
+ * AIProgress 是一份存档位的 AI 解读结果：给玩家一眼看懂的简化摘要，加上置信度和说明。
+ */
+export interface AIProgress {
+    /**
+     * 一句话大标题，如「第 70 天 · 进度 15」
+     */
+    "title": string;
+
+    /**
+     * 一两句话概括
+     */
+    "summary": string;
+
+    /**
+     * 几条关键进度
+     */
+    "items": AIItem[] | null;
+
+    /**
+     * high、medium、low
+     */
+    "confidence": string;
+    "notes"?: string;
+    "model"?: string;
+
+    /**
+     * 解读的时候
+     */
+    "time"?: string;
+}
+
+/**
  * BackupResult 是一次备份的结果。
  */
 export interface BackupResult {
@@ -157,6 +202,11 @@ export interface GameView {
      * 对得上的进程名；空表示没查到在运行
      */
     "running": string[] | null;
+
+    /**
+     * gamemode 的判断：online=纯网游，hybrid=单机为主带在线模式，空=普通单机/未列入
+     */
+    "playMode": string;
 }
 
 /**
@@ -185,6 +235,37 @@ export interface RestoreResult {
 }
 
 /**
+ * SaveSlotView 是给前端看的一个存档位：游戏里能单独读的一份存档，可能包含多个文件。
+ */
+export interface SaveSlotView {
+    "key": string;
+    "label": string;
+    "auto": boolean;
+
+    /**
+     * 主要文件，做摘要/AI 时优先看它
+     */
+    "primary": string;
+
+    /**
+     * 这个存档位里的全部文件
+     */
+    "files": string[] | null;
+    "size": number;
+    "fileCount": number;
+
+    /**
+     * 最近改动的时间
+     */
+    "time": string;
+
+    /**
+     * 缓存的 AI 解读；还没解读过为 nil
+     */
+    "analysis": AIProgress | null;
+}
+
+/**
  * SettingsView 是给前端看的设置：设置文件的内容，加上存储此刻的概况。
  */
 export interface SettingsView {
@@ -210,6 +291,17 @@ export interface SettingsView {
      */
     "settingsError": string;
     "theme": string;
+
+    /**
+     * AI 接口地址（没配过时显示默认值）
+     */
+    "aiBaseUrl": string;
+
+    /**
+     * AI 接口密钥（只在本机设置文件里，给设置页编辑用）
+     */
+    "aiApiKey": string;
+    "aiModel": string;
     "storage": StorageInfo;
 
     /**
@@ -285,6 +377,14 @@ export interface SnapshotFileText {
      * 文件比较大或者文字很长，还有没展示完的
      */
     "truncated": boolean;
+}
+
+/**
+ * SnapshotSaveLayout 是一份快照整理后的存档位和其余文件（配置、日志等）。
+ */
+export interface SnapshotSaveLayout {
+    "slots": SaveSlotView[] | null;
+    "other": SnapshotFile[] | null;
 }
 
 /**

@@ -65,6 +65,7 @@ func newFixture(t *testing.T) fixture {
 	svc := New(st, roots, env)
 	svc.loadProcs = func() (procTable, error) { return fakeProcs{}, nil }
 	svc.locked = func([]string) []string { return nil }
+	svc.guessDirs = func() []scan.DirGuess { return nil }
 	return fixture{t: t, svc: svc, home: home, roots: roots, env: env}
 }
 

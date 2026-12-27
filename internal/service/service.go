@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/CrazyStudent13/save-hub/internal/config"
+	"github.com/CrazyStudent13/save-hub/internal/gamemode"
 	"github.com/CrazyStudent13/save-hub/internal/gameproc"
 	"github.com/CrazyStudent13/save-hub/internal/icon"
 	"github.com/CrazyStudent13/save-hub/internal/scan"
@@ -52,6 +53,7 @@ type Service struct {
 	env   Env
 
 	mu         sync.Mutex
+	aiMu       sync.Mutex // AI 解读的缓存读写和调用顺序
 	settings   config.Settings
 	settingsEr error // 设置文件损坏时的原因，读得出设置后清掉
 	ops        int   // 正在进行的备份、恢复数。换存放位置要等它们结束。
@@ -67,6 +69,7 @@ type Service struct {
 	extractIcon  func(exePath, dest string, size int) error // 从 exe 里抠图标；测试里换成写假文件的桩
 	systemDark   func() bool                                // 系统此刻是不是深色
 	themeChanged func(dark bool)
+	guessDirs    func() []scan.DirGuess // 扫固定磁盘找安装目录；测试里换成空列表，免得扫到真机
 }
 
 // New 建一个服务。roots 是嗅探要用的系统目录，env 说明设置和存档库的位置。
@@ -78,6 +81,7 @@ func New(st *store.Store, roots scan.Roots, env Env) *Service {
 	s.rename = os.Rename
 	s.startProc = startProcess
 	s.extractIcon = icon.Extract
+	s.guessDirs = scan.GuessDirs
 	if env.SettingsWritable {
 		s.settings, s.settingsEr = config.Load(env.SettingsPath)
 	}
@@ -107,6 +111,7 @@ type GameView struct {
 	LocalFiles   int            `json:"localFiles"`
 	LocalTime    string         `json:"localTime"` // 最近一次改动的时间，目录里没有文件时为空
 	Running      []string       `json:"running"`   // 对得上的进程名；空表示没查到在运行
+	PlayMode     string         `json:"playMode"`  // gamemode 的判断：online=纯网游，hybrid=单机为主带在线模式，空=普通单机/未列入
 }
 
 // SnapshotView 是给前端看的一份快照。
@@ -161,25 +166,33 @@ func (s *Service) ListGames() ([]GameView, error) {
 // Refresh 嗅探一遍本机，把新发现的目录加进库、把已有条目的信息补全。
 // 用户移除过的目录不会加回来。
 func (s *Service) Refresh() (RefreshResult, error) {
-	cands := scan.Scan(s.roots)
 	// 磁盘上的目录名猜安装位置，装没装的判断、启动和图标都用它，一趟猜完共用。
-	guesses := scan.GuessDirs()
+	guesses := s.guessDirs()
+	// guesses 也拿去认安装目录里的 RPG Maker 游戏（存档在 www\save / save 这类位置）。
+	cands := scan.ScanWithGuesses(s.roots, guesses)
+	// 有些游戏的存档在安装目录里，先按名字把安装目录补上，再判断要不要把存档路径挪过去。
+	for i := range cands {
+		if cands[i].InstallDir == "" {
+			if dir := guessInstallDirFull(cands[i].Name, guesses); dir != "" {
+				cands[i].InstallDir = dir
+				for _, exe := range scan.ExesIn(dir) {
+					if !slices.Contains(cands[i].InstallExes, exe) {
+						cands[i].InstallExes = append(cands[i].InstallExes, exe)
+					}
+				}
+			}
+		}
+	}
+	scan.LocateInInstall(cands)
 	added := 0
 	err := s.store.Update(func(l *store.Library) error {
 		for i := range l.Games {
 			splitDiscoveredExes(&l.Games[i])
 		}
 		for _, c := range cands {
-			key := scan.NormPath(c.Path)
-			if slices.Contains(l.Ignored, key) {
-				continue
+			if absorbCandidate(l, c) {
+				added++
 			}
-			if i := slices.IndexFunc(l.Games, func(g store.Game) bool { return scan.NormPath(g.Path) == key }); i >= 0 {
-				mergeInto(&l.Games[i], c)
-				continue
-			}
-			l.Games = append(l.Games, newAutoGame(c))
-			added++
 		}
 		fillInstallDirs(l.Games, guesses)
 		return nil
@@ -191,6 +204,41 @@ func (s *Service) Refresh() (RefreshResult, error) {
 	// 列表前端随后会调 ListGames 另取，这里不重复算。
 	s.extractIcons(s.store.Library(), guesses)
 	return RefreshResult{Added: added}, nil
+}
+
+// absorbCandidate 把嗅探到的候选并入库：已有同路径的补全它；如果候选是从一个只有日志的旧目录
+// 挪到安装目录里的存档文件夹，就认领旧条目、把路径改过来；都不是就新增一个游戏。
+// 返回是否新增了游戏。
+func absorbCandidate(l *store.Library, c scan.Candidate) bool {
+	key := scan.NormPath(c.Path)
+	for _, old := range c.MovedFrom {
+		if slices.Contains(l.Ignored, scan.NormPath(old)) {
+			return false
+		}
+	}
+	if slices.Contains(l.Ignored, key) {
+		return false
+	}
+	if i := slices.IndexFunc(l.Games, func(g store.Game) bool { return scan.NormPath(g.Path) == key }); i >= 0 {
+		mergeInto(&l.Games[i], c)
+		return false
+	}
+	if i := slices.IndexFunc(l.Games, func(g store.Game) bool {
+		if g.Source != store.SourceAuto {
+			return false
+		}
+		matched := slices.ContainsFunc(c.MovedFrom, func(old string) bool { return scan.NormPath(old) == scan.NormPath(g.Path) })
+		if !matched {
+			return false
+		}
+		return g.InstallDir == "" || c.InstallDir == "" || scan.NormPath(g.InstallDir) == scan.NormPath(c.InstallDir)
+	}); i >= 0 {
+		l.Games[i].Path = c.Path
+		mergeInto(&l.Games[i], c)
+		return false
+	}
+	l.Games = append(l.Games, newAutoGame(c))
+	return true
 }
 
 // newAutoGame 把一个嗅探结果变成库里的条目。
@@ -423,6 +471,7 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 		Slots:      g.Slots,
 		Snapshots:  []SnapshotView{},
 		Running:    []string{},
+		PlayMode:   string(gamemode.Classify(g.Name, g.SteamAppID, g.ExeNames, g.InstallDir, g.Path)),
 	}
 	// 分类按总名单的顺序显示：改名和挪动之后，游戏里记的先后可能已经过时了。
 	order := s.store.Library().Categories

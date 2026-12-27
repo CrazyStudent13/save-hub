@@ -30,7 +30,9 @@ func (s *Service) extractIcons(lib store.Library, guesses []scan.DirGuess) {
 	os.MkdirAll(dir, 0o755)
 	for _, g := range lib.Games {
 		dest := filepath.Join(dir, g.ID+".png")
-		if _, err := os.Stat(dest); err == nil {
+		_, cached := os.Stat(dest)
+		// RPG Maker 的旧缓存可能是通用 Game.exe 的默认图标；每次刷新让它按更好的来源重取一次。
+		if cached == nil && g.Kind != "rpgmaker" {
 			continue
 		}
 		src := g.InstallDir
@@ -40,6 +42,31 @@ func (s *Service) extractIcons(lib store.Library, guesses []scan.DirGuess) {
 		// 名字对上的目录有可能是 Unity 的 <游戏>_Data：里面只有数据没有主程序，往上退一级。
 		if strings.HasSuffix(strings.ToLower(filepath.Base(src)), "_data") {
 			src = filepath.Dir(src)
+		}
+		if g.Kind == "rpgmaker" {
+			// 1) 游戏自己换过的图标（MV/MZ 的 package.json window.icon；Tunnel、绯月这类）；
+			//    默认的 RPG Maker 骑士图标要跳过。
+			localIcon := icon.RPGMakerIconPath(src)
+			if localIcon != "" && !icon.IsStockRPGMakerIcon(localIcon) && icon.SaveImageToPNG(localIcon, dest) == nil {
+				continue
+			}
+			// 2) Steam 商店缓存里的小图标（Detective Girl、Miss Lisette 等装的是默认 Game.exe）。
+			if p := icon.SteamIconPath(s.roots.Steam, g.SteamAppID); p != "" && icon.SaveImageToPNG(p, dest) == nil {
+				continue
+			}
+			// 3) 游戏目录里的 exe 图标（比如一次性交易大师的启动器图标）。
+			exe := icon.MainExe(src)
+			if exe == "" && src != "" {
+				exe = icon.MainExe(filepath.Dir(src))
+			}
+			if exe != "" && s.extractIcon(exe, dest, iconSize) == nil {
+				continue
+			}
+			// 4) 实在没有别的来源，再退回自带的 icon.png。
+			if localIcon != "" && icon.SaveImageToPNG(localIcon, dest) == nil {
+				continue
+			}
+			continue
 		}
 		exe := icon.MainExe(src)
 		if exe == "" && src != "" {
@@ -65,16 +92,25 @@ func fillInstallDirs(games []store.Game, guesses []scan.DirGuess) {
 		if g.InstallDir != "" {
 			continue
 		}
-		dir := guessInstallDir(g.Name, guesses)
+		dir := guessInstallDirFull(g.Name, guesses)
 		if dir == "" {
 			continue
 		}
-		// 匹配到的可能是 Unity 的 <游戏>_Data：里面只有数据没有主程序，往上退一级。
-		if strings.HasSuffix(strings.ToLower(filepath.Base(dir)), "_data") {
-			dir = filepath.Dir(dir)
-		}
 		g.InstallDir = dir
 	}
+}
+
+// guessInstallDirFull 和 guessInstallDir 一样，但如果匹配到的是 Unity 的 <游戏>_Data
+// （里面只有数据没有主程序），往上退一级到游戏目录。
+func guessInstallDirFull(name string, guesses []scan.DirGuess) string {
+	dir := guessInstallDir(name, guesses)
+	if dir == "" {
+		return ""
+	}
+	if strings.HasSuffix(strings.ToLower(filepath.Base(dir)), "_data") {
+		dir = filepath.Dir(dir)
+	}
+	return dir
 }
 
 // guessInstallDir 按名字在各磁盘的目录里猜安装位置：全名相等的优先，

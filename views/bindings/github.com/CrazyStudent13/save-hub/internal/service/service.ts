@@ -25,6 +25,14 @@ export function AddSlot(gameID: string): $CancellablePromise<void> {
 }
 
 /**
+ * AnalyzeSlot 用内置 AI 解读一个存档位：把文件清单和提取出的内容交给模型，要回一张简短的进度卡片，
+ * 缓存起来按快照 + 存档位命中。只读快照，不碰游戏里的存档。
+ */
+export function AnalyzeSlot(gameID: string, snapshotID: string, slotKey: string): $CancellablePromise<$models.AIProgress> {
+    return $Call.ByID(2931079711, gameID, snapshotID, slotKey);
+}
+
+/**
  * Backup 把游戏当前的本地存档复制进 slotID 这个存档位。界面现在只用「同步存档」，
  * 这个方法留给按存档位备份的调用方；存档位里原有的备份不删，转为留底。
  * 
@@ -245,6 +253,14 @@ export function RunningGames(): $CancellablePromise<{ [_ in string]?: string[] |
 }
 
 /**
+ * SetAISettings 保存 AI 解读的接口配置。地址留空用默认服务，模型留空用默认模型；密钥留空等于关掉 AI 解读。
+ * 设置不能落盘时只在本次运行内有效（和主题一样）。
+ */
+export function SetAISettings(baseURL: string, apiKey: string, model: string): $CancellablePromise<void> {
+    return $Call.ByID(1738460608, baseURL, apiKey, model);
+}
+
+/**
  * SetExeNames 设置用来判断游戏是否在运行的进程名。exeNames 是用户输入的一串，
  * 用逗号、分号或换行分开——不能按空格切，Stardew Valley.exe 这样的进程名自己就带空格。
  * 没写扩展名的按 .exe 补上。传空串就清空。
@@ -297,6 +313,14 @@ export function SnapshotFileText(gameID: string, snapshotID: string, name: strin
  */
 export function SnapshotFiles(gameID: string, snapshotID: string): $CancellablePromise<$models.SnapshotFile[] | null> {
     return $Call.ByID(116163624, gameID, snapshotID);
+}
+
+/**
+ * SnapshotSaves 把一份备份里的文件整理成「游戏里的存档位」：一个存档位可能包含多个文件（比如觅长生），
+ * 配置、日志、缓存之类的放回「其他文件」。同时带上已经缓存过的 AI 解读。
+ */
+export function SnapshotSaves(gameID: string, snapshotID: string): $CancellablePromise<$models.SnapshotSaveLayout> {
+    return $Call.ByID(3004786329, gameID, snapshotID);
 }
 
 /**

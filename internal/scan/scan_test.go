@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"encoding/binary"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -415,6 +416,129 @@ func TestExesInStopsAtThreeLevels(t *testing.T) {
 	got := ExesIn(dir)
 	if !slices.Equal(got, []string{"one.exe", "top.exe", "two.exe"}) {
 		t.Errorf("ExesIn = %v, want the three within depth 3 only", got)
+	}
+}
+
+// TheCensorer 这种：用户目录里只有日志和分析数据，真正的存档在安装目录的 Records/1/Record.dat。
+// 存档目录要换成安装目录下的 Records。
+func TestInstallDirsSaveFolderReplacesLogsOnlyDir(t *testing.T) {
+	f := fake(t)
+	f.put("LocalLow/Vendor/TheCensorer/Player.log")
+	f.put("LocalLow/Vendor/TheCensorer/Unity/local.x/Analytics/config")
+	f.put("Install/Records/1/Record.dat")
+	f.put("Install/Records/1/RecordTitle.dat")
+	f.put("Install/Records/1/ScreenShot.png")
+	f.put("Install/Records/2/Record.dat")
+	f.put("Install/Records/2/RecordTitle.dat")
+	f.put("Install/Records/UserSettings/UserSetting.dat")
+	f.put("Install/TheCensorer_Data/Managed/Assembly-CSharp.dll")
+
+	cands := []Candidate{{
+		Name: "TheCensorer", Path: f.at("LocalLow/Vendor/TheCensorer"), Kind: "unity", Trusted: true,
+		InstallDir: f.at("Install"),
+	}}
+	LocateInInstall(cands)
+	if got := f.key(cands[0].Path); got != "Install/Records" {
+		t.Fatalf("path = %q, want Install/Records", got)
+	}
+	if len(cands[0].MovedFrom) != 1 || f.key(cands[0].MovedFrom[0]) != "LocalLow/Vendor/TheCensorer" {
+		t.Errorf("MovedFrom = %v", cands[0].MovedFrom)
+	}
+}
+
+// 用户目录里本来就有存档的，不能因为安装目录里有个 Records 就换走。
+func TestInstallDirDoesNotOverrideRealSaves(t *testing.T) {
+	f := fake(t)
+	f.put("LocalLow/Vendor/Game/Player.log")
+	f.put("LocalLow/Vendor/Game/slot1.sav")
+	f.put("Install/Records/1/Record.dat")
+	cands := []Candidate{{Name: "Game", Path: f.at("LocalLow/Vendor/Game"), InstallDir: f.at("Install")}}
+	LocateInInstall(cands)
+	if got := f.key(cands[0].Path); got != "LocalLow/Vendor/Game" {
+		t.Errorf("path = %q, want it to stay", got)
+	}
+	if len(cands[0].MovedFrom) != 0 {
+		t.Errorf("MovedFrom = %v, want none", cands[0].MovedFrom)
+	}
+}
+
+func TestInstallDirWithoutSaveContentIsIgnored(t *testing.T) {
+	f := fake(t)
+	f.put("LocalLow/Vendor/Game/Player.log")
+	f.put("Install/Records/readme.txt")
+	f.put("Install/Data/GameData.dat")
+	cands := []Candidate{{Name: "Game", Path: f.at("LocalLow/Vendor/Game"), InstallDir: f.at("Install")}}
+	LocateInInstall(cands)
+	if got := f.key(cands[0].Path); got != "LocalLow/Vendor/Game" {
+		t.Errorf("path = %q, want it to stay", got)
+	}
+}
+
+// writeFakeEmbeddedBMP 造一张 1x1 的 BMP，后面接 tail 字节的假存档数据（够长才算附带数据）。
+func writeFakeEmbeddedBMP(t *testing.T, p string, tail int) {
+	t.Helper()
+	b := make([]byte, 54+4+tail)
+	b[0], b[1] = 'B', 'M'
+	binary.LittleEndian.PutUint32(b[2:6], uint32(len(b)))
+	binary.LittleEndian.PutUint32(b[10:14], 54)
+	binary.LittleEndian.PutUint32(b[14:18], 40)
+	binary.LittleEndian.PutUint32(b[18:22], 1)
+	binary.LittleEndian.PutUint32(b[22:26], 1)
+	binary.LittleEndian.PutUint16(b[26:28], 1)
+	binary.LittleEndian.PutUint16(b[28:30], 24)
+	for i := 58; i < len(b); i++ {
+		b[i] = byte(i)
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// 千恋万花这种：AppData\Roaming\YuzuSoft\SenrenBanka 里只有配置和引擎全局数据，
+// 真正的存档在 Steam userdata 的 remote 里，而且每格是「BMP 缩略图 + KSD 存档」。
+func TestSteamCloudReplacesConfigOnlyDir(t *testing.T) {
+	f := fake(t)
+	f.put("Roaming/YuzuSoft/SenrenBanka/data_anchor.ksd")
+	f.put("Roaming/YuzuSoft/SenrenBanka/savecheck")
+	f.put("Roaming/YuzuSoft/SenrenBanka/senrenbanka.cfu")
+	remote := "Steam/userdata/123/1144400/remote"
+	writeFakeEmbeddedBMP(t, f.at(remote+"/data_0001_01.bmp"), 512)
+	writeFakeEmbeddedBMP(t, f.at(remote+"/data_0001_02.bmp"), 512)
+	writeFakeEmbeddedBMP(t, f.at(remote+"/data_quick_01.bmp"), 512)
+	f.put(remote + "/datasu.ksd")
+	f.put(remote + "/datasc.ksd")
+	f.put(remote + "/savecheck")
+
+	cands := []Candidate{{
+		Name: "SenrenBanka", Path: f.at("Roaming/YuzuSoft/SenrenBanka"), SteamAppID: "1144400",
+	}}
+	attachSteamCloud(cands, f.at("Steam"))
+	if got := f.key(cands[0].Path); got != remote {
+		t.Fatalf("path = %q, want %q", got, remote)
+	}
+	if len(cands[0].MovedFrom) != 1 || f.key(cands[0].MovedFrom[0]) != "Roaming/YuzuSoft/SenrenBanka" {
+		t.Errorf("MovedFrom = %v", cands[0].MovedFrom)
+	}
+	if !cands[0].Trusted {
+		t.Error("relocated candidate should be trusted")
+	}
+}
+
+// 候选目录里本来就有真实存档的，不能被 Steam 云缓存换走。
+func TestSteamCloudDoesNotOverrideRealSaves(t *testing.T) {
+	f := fake(t)
+	f.put("Local/Vendor/Game/slot1.sav")
+	f.put("Steam/userdata/123/1144400/remote/0.sav")
+	cands := []Candidate{{Name: "Game", Path: f.at("Local/Vendor/Game"), SteamAppID: "1144400"}}
+	attachSteamCloud(cands, f.at("Steam"))
+	if got := f.key(cands[0].Path); got != "Local/Vendor/Game" {
+		t.Errorf("path = %q, want it to stay", got)
+	}
+	if len(cands[0].MovedFrom) != 0 {
+		t.Errorf("MovedFrom = %v, want none", cands[0].MovedFrom)
 	}
 }
 

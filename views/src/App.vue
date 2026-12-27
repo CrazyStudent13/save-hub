@@ -14,7 +14,9 @@ import type {
   CategoryView,
   FileView,
   Game,
+  SaveLayoutState,
   SaveFilesState,
+  SaveSlotView,
   SettingsView,
   SnapshotFile,
   SnapshotView,
@@ -43,7 +45,11 @@ const rowMenu = ref<{ x: number; y: number; game: Game } | null>(null)
 const rowCatMenu = ref<{ x: number; y: number; game: Game } | null>(null)
 
 const selected = computed(() => games.value.find((g) => g.id === selectedId.value) ?? null)
-// 没挂任何分类的游戏数，按全库算。
+// 三种基础分类（网游 / 含联机 / 纯单机）的数量，按全库算，给左侧基础分类筛选和分类树用。
+const onlineCount = computed(() => games.value.filter((g) => g.playMode === 'online').length)
+const hybridCount = computed(() => games.value.filter((g) => g.playMode === 'hybrid').length)
+const singleCount = computed(() => games.value.length - onlineCount.value - hybridCount.value)
+// 没挂任何自定义分类的游戏数，按全库算。基础分类是独立的一层，不占玩家的自定义分类。
 const uncategorizedCount = computed(() => games.value.filter((g) => !g.categories.length).length)
 // 三种安装状态的数量，按全库算，给筛选下拉用。
 function countInstallState(state: string): number {
@@ -58,6 +64,10 @@ const shownGames = computed(() => {
   const matched = games.value.filter((g) => {
     if (statusFilter.value !== null && g.installState !== statusFilter.value) return false
     if (catFilter.value === null) return true
+    // 内置的三种基础分类：@online 网游、@hybrid 含联机、@single 纯单机。
+    if (catFilter.value === '@online') return g.playMode === 'online'
+    if (catFilter.value === '@hybrid') return g.playMode === 'hybrid'
+    if (catFilter.value === '@single') return g.playMode !== 'online' && g.playMode !== 'hybrid'
     if (catFilter.value === '') return g.categories.length === 0
     return g.categories.includes(catFilter.value)
   })
@@ -67,9 +77,17 @@ const shownGames = computed(() => {
     (g) =>
       g.name.toLowerCase().includes(q) ||
       g.path.toLowerCase().includes(q) ||
+      playModeText(g).includes(q) ||
       g.categories.some((c) => c.toLowerCase().includes(q)),
   )
 })
+
+// 三种基础分类的显示名；没列入已知网游/含联机名单的按纯单机处理。
+function playModeText(g: Game): string {
+  if (g.playMode === 'online') return '网游'
+  if (g.playMode === 'hybrid') return '含联机'
+  return '纯单机'
+}
 
 async function reloadCategories() {
   categories.value = (await Service.ListCategories()) ?? []
@@ -493,6 +511,9 @@ const saveFiles = reactive<SaveFilesState>({
   open: '',
   view: emptyFileView(),
 })
+// 当前备份按「游戏里的存档位」整理后的样子，以及每个存档位的 AI 解读状态。
+const saveSlots = reactive<SaveLayoutState>({ state: 'idle', error: '', slots: [], other: [] })
+const analyzing = reactive<Record<string, boolean>>({})
 let saveFilesSeq = 0
 let saveViewSeq = 0
 
@@ -508,6 +529,11 @@ async function loadCurrentFiles() {
   const seq = ++saveFilesSeq
   saveFiles.files = []
   saveFiles.listError = ''
+  saveSlots.state = 'idle'
+  saveSlots.error = ''
+  saveSlots.slots = []
+  saveSlots.other = []
+  for (const k of Object.keys(analyzing)) delete analyzing[k]
   clearFileView()
   if (!game || !snap) {
     saveFiles.listState = 'idle'
@@ -516,9 +542,27 @@ async function loadCurrentFiles() {
   if (snap.missing) {
     saveFiles.listState = 'error'
     saveFiles.listError = '备份文件丢失，列不出里面的存档'
+    saveSlots.state = 'error'
+    saveSlots.error = '备份文件丢失，列不出里面的存档'
     return
   }
   saveFiles.listState = 'loading'
+  saveSlots.state = 'loading'
+  try {
+    const layout = (await Service.SnapshotSaves(game.id, snap.id)) ?? { slots: [], other: [] }
+    if (seq !== saveFilesSeq) return
+    saveSlots.slots = (layout.slots ?? []).map((slot) => ({
+      ...slot,
+      files: slot.files ?? [],
+      analysis: slot.analysis ? { ...slot.analysis, items: slot.analysis.items ?? [] } : null,
+    }))
+    saveSlots.other = layout.other ?? []
+    saveSlots.state = 'ready'
+  } catch (err) {
+    if (seq !== saveFilesSeq) return
+    saveSlots.state = 'error'
+    saveSlots.error = errText(err)
+  }
   try {
     const files = (await Service.SnapshotFiles(game.id, snap.id)) ?? []
     if (seq !== saveFilesSeq) return
@@ -605,6 +649,62 @@ async function onRestoreSaveFile(game: Game, file: string) {
   await run(async () => {
     const result = await Service.RestoreFiles(game.id, snap.id, [file])
     return (result.warning || `已把「${file}」放回游戏`) + (result.keptId ? '，原来的存档已自动留底' : '')
+  })
+}
+
+// AI 解读一个存档位：把结果放回对应卡片；失败时把 Go 那边的原因弹出来。
+async function analyzeSlot(gameId: string, snapshotId: string, slotKey: string): Promise<boolean> {
+  if (analyzing[slotKey]) return false
+  analyzing[slotKey] = true
+  try {
+    const result = await Service.AnalyzeSlot(gameId, snapshotId, slotKey)
+    if (selected.value?.id === gameId && currentSnapshot.value?.id === snapshotId) {
+      const slot = saveSlots.slots.find((s) => s.key === slotKey)
+      if (slot) slot.analysis = result ? { ...result, items: result.items ?? [] } : null
+    }
+    return true
+  } catch (err) {
+    notify(errText(err), 'error')
+    return false
+  } finally {
+    analyzing[slotKey] = false
+  }
+}
+
+async function onAnalyzeSlot(slotKey: string) {
+  const game = selected.value
+  const snap = currentSnapshot.value
+  if (!game || !snap) return
+  await analyzeSlot(game.id, snap.id, slotKey)
+}
+
+// 一次把所有还没解读的存档位挨个交给 AI（串行，太快容易撞限流）。出错了就停下。
+async function onAnalyzeAll() {
+  const game = selected.value
+  const snap = currentSnapshot.value
+  if (!game || !snap) return
+  for (const slot of [...saveSlots.slots]) {
+    // 整排的「AI 解读全部」只解读手动存档位；自动存档在展开后的卡片上单独点。
+    if (slot.auto || slot.analysis) continue
+    if (selected.value?.id !== game.id || currentSnapshot.value?.id !== snap.id) return
+    if (!(await analyzeSlot(game.id, snap.id, slot.key))) return
+  }
+}
+
+// 恢复一个存档位：把它名下的全部文件一起放回游戏，别的不动；同样先自动留底。
+async function onRestoreSlot(game: Game, slot: SaveSlotView) {
+  const snap = currentSnapshotIn(game)
+  if (!snap) return
+  const answer = await ask({
+    title: '恢复这个存档',
+    message: `用备份里的「${slot.label}」放回游戏？会把这个存档位的 ${slot.fileCount} 个文件放回游戏，别的不动。\n本地当前的整套存档会先自动留底，不会丢。`,
+    confirmText: '恢复',
+    danger: true,
+  })
+  if (answer === null) return
+  await run(async () => {
+    const result = await Service.RestoreFiles(game.id, snap.id, slot.files)
+    return (result.warning || `已把「${slot.label}」放回游戏`) + (result.keptId ? '，原来的存档已自动留底' : '')
   })
 }
 
@@ -775,6 +875,9 @@ async function onRestoreFile(file: string) {
         :total="games.length"
         :categories="categories"
         :uncategorized="uncategorizedCount"
+        :online-count="onlineCount"
+        :single-count="singleCount"
+        :hybrid-count="hybridCount"
         :installed-count="installedCount"
         :uninstalled-count="uninstalledCount"
         :unknown-count="unknownCount"
@@ -812,9 +915,14 @@ async function onRestoreFile(file: string) {
           :busy="busy"
           :categories="categories"
           :files="saveFiles"
+          :slots="saveSlots"
+          :analyzing="analyzing"
           @sync="selected && onSync(selected)"
           @restore="(snap) => selected && onRestore(selected, snap)"
           @restore-file="(file) => selected && onRestoreSaveFile(selected, file)"
+          @restore-slot="(slot) => selected && onRestoreSlot(selected, slot)"
+          @analyze-slot="onAnalyzeSlot"
+          @analyze-all="onAnalyzeAll"
           @show-file-summary="onShowFileSummary"
           @show-file-raw="onShowFileRaw"
           @restore-files="(snap) => selected && openFileRestore(selected, snap)"

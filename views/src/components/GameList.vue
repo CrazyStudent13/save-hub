@@ -7,6 +7,7 @@ import type { CategoryView, Game } from '../api'
 // games 是已经按状态、分类和搜索条件筛过的列表，筛选在 App.vue 里做，选中哪一款也以它为准。
 // total 是库里全部游戏数，用来区分「一个游戏都没有」和「筛不出东西来」。
 // uncategorized 是没挂任何分类的游戏数（按全库算，不是按筛过的）。
+// onlineCount / hybridCount / singleCount 是三种内置基础分类的计数，按全库算。
 // installedCount / uninstalledCount / unknownCount 是按全库算的三种安装状态数，给状态下拉用。
 // categories 是分类总名单，筛选下拉和分类树都用它定顺序。
 const props = defineProps<{
@@ -14,6 +15,9 @@ const props = defineProps<{
   total: number
   categories: CategoryView[]
   uncategorized: number
+  onlineCount: number
+  singleCount: number
+  hybridCount: number
   installedCount: number
   uninstalledCount: number
   unknownCount: number
@@ -41,6 +45,9 @@ const statusOptions = computed(() => [
 // ---- 分类筛选的选项 ----
 const filterOptions = computed(() => [
   { value: null as string | null, label: '全部分类' },
+  { value: '@online' as string | null, label: `网游（${props.onlineCount}）` },
+  { value: '@hybrid' as string | null, label: `含联机（${props.hybridCount}）` },
+  { value: '@single' as string | null, label: `纯单机（${props.singleCount}）` },
   { value: '' as string | null, label: `未分类（${props.uncategorized}）` },
   ...props.categories.map((c) => ({ value: c.name as string | null, label: `${c.name}（${c.count}）` })),
 ])
@@ -67,6 +74,15 @@ function isOpen(name: string): boolean {
 
 const groups = computed(() => {
   const out: { name: string; games: Game[] }[] = []
+  // 三种长期内置的基础分类，排在玩家自定义分类前面；每个游戏恰好属于其中一组。
+  for (const [name, match] of [
+    ['网游', (g: Game) => g.playMode === 'online'],
+    ['含联机', (g: Game) => g.playMode === 'hybrid'],
+    ['纯单机', (g: Game) => g.playMode !== 'online' && g.playMode !== 'hybrid'],
+  ] as const) {
+    const kind = props.games.filter(match)
+    if (kind.length) out.push({ name, games: kind })
+  }
   for (const c of props.categories) {
     const games = props.games.filter((g) => g.categories.includes(c.name))
     if (games.length) out.push({ name: c.name, games })

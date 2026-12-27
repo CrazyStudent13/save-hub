@@ -2,6 +2,8 @@ package service
 
 import (
 	"fmt"
+	"net/url"
+	"strings"
 
 	"github.com/CrazyStudent13/save-hub/internal/config"
 	"github.com/CrazyStudent13/save-hub/internal/scan"
@@ -18,6 +20,9 @@ type SettingsView struct {
 	SettingsWritable bool        `json:"settingsWritable"` // false 时改动只在本次运行内有效
 	SettingsError    string      `json:"settingsError"`    // 设置文件损坏时的原因，正常时为空
 	Theme            string      `json:"theme"`
+	AIBaseURL        string      `json:"aiBaseUrl"` // AI 接口地址（没配过时显示默认值）
+	AIAPIKey         string      `json:"aiApiKey"`  // AI 接口密钥（只在本机设置文件里，给设置页编辑用）
+	AIModel          string      `json:"aiModel"`
 	Storage          StorageInfo `json:"storage"`
 	StorageError     string      `json:"storageError"` // 存储打不开时的原因，正常时为空
 	Version          string      `json:"version"`
@@ -30,6 +35,7 @@ type SettingsView struct {
 func (s *Service) GetSettings() SettingsView {
 	s.mu.Lock()
 	theme, settingsErr := s.settings.EffectiveTheme(), s.settingsEr
+	ai := s.settings.AI.Effective()
 	s.mu.Unlock()
 
 	view := SettingsView{
@@ -37,6 +43,9 @@ func (s *Service) GetSettings() SettingsView {
 		DataDirIsDefault: sameDir(s.store.Root(), s.env.DefaultDataDir),
 		SettingsWritable: s.env.SettingsWritable,
 		Theme:            theme,
+		AIBaseURL:        ai.BaseURL,
+		AIAPIKey:         ai.APIKey,
+		AIModel:          ai.Model,
 		Version:          Version,
 		Site:             links["site"],
 		Repo:             links["repo"],
@@ -50,6 +59,40 @@ func (s *Service) GetSettings() SettingsView {
 		view.StorageError = err.Error()
 	}
 	return view
+}
+
+// SetAISettings 保存 AI 解读的接口配置。地址留空用默认服务，模型留空用默认模型；密钥留空等于关掉 AI 解读。
+// 设置不能落盘时只在本次运行内有效（和主题一样）。
+func (s *Service) SetAISettings(baseURL, apiKey, model string) error {
+	ai := config.AI{BaseURL: strings.TrimSpace(baseURL), APIKey: strings.TrimSpace(apiKey), Model: strings.TrimSpace(model)}
+	if ai.BaseURL == "" {
+		ai.BaseURL = config.DefaultAIBaseURL
+	}
+	if ai.Model == "" {
+		ai.Model = config.DefaultAIModel
+	}
+	ai.BaseURL = strings.TrimRight(ai.BaseURL, "/")
+	u, err := url.Parse(ai.BaseURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("接口地址要填 http:// 或 https:// 开头的完整地址")
+	}
+	if strings.ContainsAny(ai.Model, " \t\r\n") {
+		return fmt.Errorf("模型名里不能有空白")
+	}
+	if s.env.SettingsWritable {
+		cur, _ := config.Load(s.env.SettingsPath)
+		cur.AI = ai
+		if err := config.Save(s.env.SettingsPath, cur); err != nil {
+			return err
+		}
+		s.mu.Lock()
+		s.settingsEr = nil
+		s.mu.Unlock()
+	}
+	s.mu.Lock()
+	s.settings.AI = ai
+	s.mu.Unlock()
+	return nil
 }
 
 // SetTheme 设置主题：system 跟随系统，light、dark 固定。

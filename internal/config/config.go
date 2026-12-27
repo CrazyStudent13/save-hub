@@ -48,6 +48,31 @@ const (
 type Settings struct {
 	DataDir string `json:"dataDir"` // 存档库的位置；空表示默认位置
 	Theme   string `json:"theme"`   // ThemeSystem、ThemeLight、ThemeDark；空或认不出的按 ThemeSystem
+	AI      AI     `json:"ai"`      // 内置 AI 解读用的接口配置
+}
+
+// AI 是 AI 解读的接口配置：任何 OpenAI 兼容的 /chat/completions 服务都行。
+type AI struct {
+	BaseURL string `json:"baseUrl"` // 接口地址；空表示用默认服务
+	APIKey  string `json:"apiKey"`  // 接口密钥；空表示还没配
+	Model   string `json:"model"`   // 模型名；空表示用默认模型
+}
+
+// 默认的 AI 服务：DeepSeek 的 OpenAI 兼容接口。
+const (
+	DefaultAIBaseURL = "https://api.deepseek.com/v1"
+	DefaultAIModel   = "deepseek-chat"
+)
+
+// Effective 返回实际生效的配置：地址和模型没填就用默认值。
+func (a AI) Effective() AI {
+	if strings.TrimSpace(a.BaseURL) == "" {
+		a.BaseURL = DefaultAIBaseURL
+	}
+	if strings.TrimSpace(a.Model) == "" {
+		a.Model = DefaultAIModel
+	}
+	return a
 }
 
 // ValidTheme 判断 theme 是不是一个合法的主题。

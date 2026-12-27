@@ -34,6 +34,9 @@ const unconfirmedTitle =
 function rowTitle(game: Game): string {
   const lines = [game.name]
   if (game.categories.length) lines.push(`分类：${game.categories.join('、')}`)
+  if (game.playMode === 'online') lines.push('类型：网游（在线游戏，进度主要保存在服务器）')
+  else if (game.playMode === 'hybrid') lines.push('类型：单机为主，带在线模式（本地仍有单机存档）')
+  else lines.push('类型：纯单机')
   lines.push(`状态：${stateLabel(game)}`)
   if (game.running.length) {
     lines.push('游戏可能正在运行。退出游戏之前不能恢复存档；这时备份出来的存档可能不完整')
@@ -63,6 +66,16 @@ function rowTitle(game: Game): string {
       <span v-if="game.running.length" class="running-suffix">- 正在运行</span>
     </span>
     <span v-if="!game.trusted" class="badge" :title="unconfirmedTitle">未确认</span>
+    <span
+      v-if="game.playMode === 'online'"
+      class="badge"
+      title="在线游戏（网游）：进度主要保存在服务器，本地目录通常只有设置和缓存"
+    >网游</span>
+    <span
+      v-else-if="game.playMode === 'hybrid'"
+      class="badge"
+      title="买断制单机为主，另带在线模式；本地仍有真实的单机存档"
+    >含联机</span>
     <span class="game-count">{{ backupLabel(game) }}</span>
   </li>
 </template>

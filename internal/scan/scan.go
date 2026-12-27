@@ -20,6 +20,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/CrazyStudent13/save-hub/internal/saves"
 )
 
 // Roots 是嗅探会涉及的系统目录。不存在的留空。
@@ -43,6 +45,8 @@ type Candidate struct {
 	InstallDir  string   // 游戏安装目录
 	InstallExes []string // 安装目录里翻到的全部 exe 名：只在拿不到进程路径时才拿来按名字认，见 gameproc.Running
 	SteamAppID  string   // 外部标识
+	// 存档位置从原来只有日志/配置的目录挪到安装目录里的存档文件夹时，这里记着原来的路径，用来认领旧条目。
+	MovedFrom []string
 
 	preset bool
 }
@@ -54,6 +58,13 @@ const maxChildren = 80
 // Scan 嗅探一遍，返回找到的存档目录候选（按名称排序）。
 // 个别目录读不了不影响整体，直接跳过。
 func Scan(r Roots) []Candidate {
+	return ScanWithGuesses(r, nil)
+}
+
+// ScanWithGuesses 和 Scan 一样；guesses 是 GuessDirs 扫出来的目录，用来找安装目录里
+// 带 RPG Maker 引擎特征的游戏（这类游戏的存档通常在安装目录的 www\save 或 save 下）。
+// guesses 传 nil 时只靠 Steam 清单等途径找 RPG Maker。
+func ScanWithGuesses(r Roots, guesses []DirGuess) []Candidate {
 	s := &sniffer{roots: r}
 	s.unity()
 	s.renpy()
@@ -66,12 +77,117 @@ func Scan(r Roots) []Candidate {
 
 	s.presets()
 	cands := s.finish()
-	attachSteam(cands, loadSteam(r.Steam))
+	apps := loadSteam(r.Steam)
+	attachSteam(cands, apps)
+	attachSteamCloud(cands, r.Steam)
 	attachInstalled(cands, uninstallDirs())
+	LocateInInstall(cands)
+	cands = append(cands, rpgMakerCandidates(cands, apps, guesses)...)
 	slices.SortFunc(cands, func(a, b Candidate) int {
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
 	return cands
+}
+
+// installSaveDirs 是安装目录里可能放存档的文件夹名（小写）。很多小游戏不把存档写进
+// AppData，而是直接放在游戏目录下（比如 TheCensorer 的 Records/1/Record.dat）。
+var installSaveDirs = map[string]bool{
+	"save": true, "saves": true, "savedata": true, "save data": true, "savegames": true,
+	"save games": true, "savefile": true, "savefiles": true, "savegame": true,
+	"records": true,
+}
+
+// LocateInInstall 处理「用户目录里只有日志/配置，真正的存档在安装目录里」的游戏：
+// 如果候选目录里没有任何像存档的文件、而安装目录下有常见的存档文件夹，就把路径换到那边，
+// 并把原来的路径记下来，供刷新时认领旧条目。
+func LocateInInstall(cands []Candidate) {
+	for i := range cands {
+		c := &cands[i]
+		if c.InstallDir == "" || c.preset || hasSaves(c.Path) {
+			continue
+		}
+		dir := saveDirInInstall(c.InstallDir)
+		if dir == "" {
+			continue
+		}
+		c.MovedFrom = append(c.MovedFrom, c.Path)
+		c.Path = dir
+		c.Trusted = true
+	}
+}
+
+// saveDirInInstall 在安装目录的下一层里找一个真放了存档的文件夹。
+func saveDirInInstall(installDir string) string {
+	dirs, _, ok := sub(installDir)
+	if !ok {
+		return ""
+	}
+	slices.Sort(dirs)
+	// 先看名字就是存档目录的，再看名字里带 save/records 的。
+	for _, d := range dirs {
+		low := strings.ToLower(d)
+		if installSaveDirs[low] || strings.Contains(low, "save") || strings.Contains(low, "record") {
+			full := filepath.Join(installDir, d)
+			if hasSaves(full) {
+				return full
+			}
+		}
+	}
+	return ""
+}
+
+// hasSaves 粗略判断一个目录里有没有像存档的文件：最多往下看三层、最多看几千个文件，
+// 交给 saves.Analyze 一起判断（它会滤掉日志、截图、缓存这些）。
+func hasSaves(dir string) bool {
+	files := collectSaveFiles(dir, 3, 5000)
+	if len(files) == 0 {
+		return false
+	}
+	return len(saves.Analyze(files).Slots) > 0
+}
+
+func collectSaveFiles(dir string, maxDepth, limit int) []saves.File {
+	var out []saves.File
+	var walk func(d string, depth int)
+	walk = func(d string, depth int) {
+		if depth > maxDepth || len(out) >= limit {
+			return
+		}
+		entries, err := os.ReadDir(d)
+		if err != nil {
+			return
+		}
+		for _, e := range entries {
+			if len(out) >= limit {
+				return
+			}
+			if e.Type()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+				continue
+			}
+			p := filepath.Join(d, e.Name())
+			if e.IsDir() {
+				if isNoise(e.Name()) {
+					continue
+				}
+				walk(p, depth+1)
+				continue
+			}
+			info, err := e.Info()
+			if err != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			rel, err := filepath.Rel(dir, p)
+			if err != nil {
+				continue
+			}
+			out = append(out, saves.File{
+				Name: filepath.ToSlash(rel), Size: info.Size(), Modified: info.ModTime(),
+				Embedded: saves.HasEmbeddedData(p), ConfigOnly: saves.IsConfigOnly(p),
+			})
+		}
+	}
+	walk(dir, 1)
+	return out
 }
 
 // attachInstalled 把注册表里登记的安装目录补到候选上。Steam 清单没覆盖到的游戏，
