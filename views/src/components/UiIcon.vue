@@ -6,6 +6,7 @@ defineProps<{
     | 'chevron-right'
     | 'chevron-down'
     | 'chevron-up'
+    | 'copy'
     | 'globe'
     | 'folder'
     | 'more'
@@ -33,6 +34,10 @@ defineProps<{
     <path v-if="name === 'chevron-right'" d="M6 3.5 10.5 8 6 12.5" />
     <path v-else-if="name === 'chevron-down'" d="M3.5 6 8 10.5 12.5 6" />
     <path v-else-if="name === 'chevron-up'" d="M3.5 10.5 8 6 12.5 10.5" />
+    <template v-else-if="name === 'copy'">
+      <rect x="5.5" y="5.5" width="7.5" height="8" rx="1.2" />
+      <path d="M10.5 5.5V4.2c0-.7-.5-1.2-1.2-1.2H4.2c-.7 0-1.2.5-1.2 1.2v6.2c0 .7.5 1.2 1.2 1.2h1.3" />
+    </template>
     <template v-else-if="name === 'globe'">
       <circle cx="8" cy="8" r="6" />
       <path d="M2 8h12" />

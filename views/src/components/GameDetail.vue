@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { currentSnapshotIn, formatSize, originLabel, platformLabel } from '../api'
+import { copyText } from '../clipboard'
 import { gameDisplayName } from '../displayLanguage'
 import type { CategoryView, Game, SaveFilesState, SaveLayoutState, SaveSlotView, SnapshotView } from '../api'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
@@ -48,6 +49,8 @@ const emit = defineEmits<{
   removeGame: []
   clearKept: []
   openPath: [path: string] // 打开一个文件夹：安装目录、原始存档目录，或者某份备份存档的位置
+  copied: [name: string] // 游戏名已复制到剪贴板
+  error: [message: string]
 }>()
 
 // 「更多」收着低频的操作：重命名、安装目录、进程名和移除。
@@ -262,6 +265,16 @@ const anyAnalyzing = computed(() => Object.values(props.analyzing).some(Boolean)
 // 手动存档位和自动存档分开：自动存档是游戏自己轮换保存的，不占玩家看到的存档位数量。
 const manualSlots = computed(() => props.slots.slots.filter((s) => !s.auto))
 const autoSlots = computed(() => props.slots.slots.filter((s) => s.auto))
+
+async function copyName() {
+  const name = gameDisplayName(props.game)
+  if (!name) return
+  if (await copyText(name)) {
+    emit('copied', name)
+  } else {
+    emit('error', '复制游戏名失败，请手动选中名字复制')
+  }
+}
 </script>
 
 <template>
@@ -271,6 +284,9 @@ const autoSlots = computed(() => props.slots.slots.filter((s) => s.auto))
       <header class="detail-head">
         <div class="detail-title">
           <h1>{{ gameDisplayName(game) }}</h1>
+          <button class="icon copy-name" title="复制游戏名" aria-label="复制游戏名" @click="copyName">
+            <UiIcon name="copy" />
+          </button>
         </div>
         <div class="detail-actions">
           <button :disabled="busy || !game.canLaunch" :title="launchTitle" @click="emit('launch')">启动</button>

@@ -979,6 +979,8 @@ async function onRestoreFile(file: string) {
           @remove-game="selected && onRemoveGame(selected)"
           @clear-kept="selected && onClearKept(selected)"
           @open-path="(path) => run(() => Service.OpenPath(path))"
+          @copied="(name) => notify(`已复制游戏名：${name}`)"
+          @error="(message) => notify(message, 'error')"
         />
 
         <div v-else class="page-message">
