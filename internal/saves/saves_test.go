@@ -13,6 +13,44 @@ func at(name string, sec int64) File {
 	return File{Name: name, Size: 10, Modified: time.Unix(1700000000+sec, 0)}
 }
 
+// AI6WIN：同一个编号的 FLAG / SaveData / sel / thm 是一格存档；全局 000、onemes 和空位放回其他文件。
+func TestAI6WinSlotsGroupedByNumber(t *testing.T) {
+	f := func(name string, size int64, sec int64) File {
+		return File{Name: name, Size: size, Modified: time.Unix(1700000000+sec, 0)}
+	}
+	l := Analyze([]File{
+		f("FLAG000", 16848, 0), f("SaveData000.dat", 4, 0), f("onemes.dat", 7500, 0),
+		f("FLAG101", 16863, 1), f("SaveData101.dat", 227, 1), f("sel101", 599892, 1), f("thm101", 82944, 1),
+		f("FLAG102", 16848, 2), f("SaveData102.dat", 4, 2), f("sel102", 8, 2), f("thm102", 256, 2),
+		f("FLAG105", 16848, 3), f("SaveData105.dat", 4, 3), f("sel105", 47673, 3), f("thm105", 256, 3),
+	})
+	if got, want := labels(l), []string{"存档 101", "存档 105"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	for _, s := range l.Slots {
+		if s.Label == "存档 101" {
+			want := []string{"FLAG101", "SaveData101.dat", "sel101", "thm101"}
+			if !equal(s.Files, want) {
+				t.Errorf("slot 101 files = %v, want %v", s.Files, want)
+			}
+		}
+	}
+	other := map[string]bool{}
+	for _, f := range l.Other {
+		other[f.Name] = true
+	}
+	for _, name := range []string{"FLAG000", "SaveData000.dat", "onemes.dat", "FLAG102", "SaveData102.dat", "sel102", "thm102"} {
+		if !other[name] {
+			t.Errorf("%s should be in other files", name)
+		}
+	}
+	for _, name := range []string{"FLAG101", "sel101", "thm105"} {
+		if other[name] {
+			t.Errorf("%s should be in a save slot", name)
+		}
+	}
+}
+
 func labels(l Layout) []string {
 	out := make([]string, 0, len(l.Slots))
 	for _, s := range l.Slots {
