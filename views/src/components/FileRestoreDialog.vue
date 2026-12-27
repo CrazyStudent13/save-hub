@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 单独恢复：列出一份备份里的文件，挑一个放回游戏，别的不动。
+// 单独恢复：列出一份备份存档里的文件，挑一个放回原始存档，别的不动。
 // 真正动手的都在父组件里，这里只收集意图。
 import { computed, nextTick, ref, watch } from 'vue'
 import DialogFrame from './DialogFrame.vue'
@@ -8,7 +8,7 @@ import { formatSize } from '../api'
 import type { FileView, SnapshotFile } from '../api'
 
 const props = defineProps<{
-  where: string // 这份备份在哪儿：「存档 3」里的备份，或者这份留底
+  where: string // 这份备份在哪儿：当前备份存档，或者某份旧备份存档
   time: string
   files: SnapshotFile[]
   state: 'loading' | 'ready' | 'error'
@@ -61,7 +61,7 @@ function move(step: number) {
 const actionTitle = computed(() => {
   if (props.running.length) return '游戏正在运行，先退出游戏'
   if (!selected.value) return '先在上面点选一个文件'
-  return `只把 ${selected.value} 放回游戏，别的不动`
+  return `只把 ${selected.value} 放回原始存档，别的不动`
 })
 </script>
 
@@ -69,8 +69,8 @@ const actionTitle = computed(() => {
   <DialogFrame title="单独恢复" width="600px" @close="emit('close')">
     <div class="modal-body file-body">
       <p class="modal-message">
-        从{{ where }}（{{ time }}）里挑一个文件放回游戏。只会动选中的那一个，别的不动；
-        放回之前，现在的整套存档会先自动留底。
+        从{{ where }}（{{ time }}）里挑一个文件放回原始存档位置。只会动选中的那一个，别的不动；
+        放回之前，会先把当前的原始存档自动备份一份。
       </p>
       <div v-if="running.length" class="banner file-running">
         检测到游戏可能正在运行（{{ running.join('、') }}）。退出游戏之后才能放回。
@@ -78,7 +78,7 @@ const actionTitle = computed(() => {
 
       <p v-if="state === 'loading'" class="file-note">正在读取…</p>
       <p v-else-if="state === 'error'" class="file-note error">{{ error }}</p>
-      <p v-else-if="!files.length" class="file-note">这份备份里没有文件。</p>
+      <p v-else-if="!files.length" class="file-note">这份备份存档里没有文件。</p>
       <template v-else>
         <input
           ref="filterInput"
@@ -93,7 +93,7 @@ const actionTitle = computed(() => {
           class="rows file-list"
           role="listbox"
           tabindex="0"
-          aria-label="备份里的文件"
+          aria-label="备份存档里的文件"
           @keydown.up.prevent="move(-1)"
           @keydown.down.prevent="move(1)"
         >

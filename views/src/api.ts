@@ -96,8 +96,8 @@ export function formatSize(bytes: number): string {
 // 快照来源对应的说明文字。值和 Go 侧的 Origin 常量一致。
 export const originLabel: Record<string, string> = {
   backup: '手动备份',
-  'pre-restore': '恢复前自动留底',
-  replaced: '被新备份顶替',
+  'pre-restore': '恢复前自动备份',
+  replaced: '被新备份存档顶替',
 }
 
 // 游戏当前的整套备份：放在存档位里的那一份。留底不算。

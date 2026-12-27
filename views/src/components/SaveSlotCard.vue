@@ -3,9 +3,17 @@
 import { ref, watch } from 'vue'
 import { formatSize } from '../api'
 import type { SaveSlotView } from '../api'
+import UiIcon from './UiIcon.vue'
 
-const props = defineProps<{ slot: SaveSlotView; busy: boolean; running: string[]; analyzing: boolean }>()
-const emit = defineEmits<{ restore: []; analyze: [] }>()
+const props = defineProps<{
+  slot: SaveSlotView
+  busy: boolean
+  running: string[]
+  analyzing: boolean
+  canOpenBackup: boolean
+  openBackupTitle: string
+}>()
+const emit = defineEmits<{ restore: []; analyze: []; openBackup: [] }>()
 
 const confidenceLabel: Record<string, string> = { high: '高', medium: '中', low: '低' }
 
@@ -36,27 +44,43 @@ function analyze() {
       </div>
       <div class="row-actions">
         <button
-          :disabled="busy || running.length > 0"
-          :title="running.length ? '游戏正在运行，先退出游戏' : `只把「${slot.label}」放回游戏，别的不动`"
-          @click="emit('restore')"
+          class="icon"
+          :disabled="!canOpenBackup"
+          :title="openBackupTitle"
+          :aria-label="`打开「${slot.label}」的备份位置`"
+          @click="emit('openBackup')"
         >
-          恢复
+          <UiIcon name="folder" />
         </button>
         <button
           v-if="slot.analysis"
+          class="icon"
           :disabled="busy"
           :aria-expanded="openAnalysis"
+          :aria-label="openAnalysis ? '收起解读' : '展开解读'"
           :title="openAnalysis ? '收起这个存档位的 AI 解读，结果还留着' : '把收起的 AI 解读再显示出来'"
           @click="openAnalysis = !openAnalysis"
         >
-          {{ openAnalysis ? '收起解读' : '展开解读' }}
+          <UiIcon :name="openAnalysis ? 'chevron-up' : 'chevron-down'" />
         </button>
         <button
+          class="icon"
           :disabled="busy || analyzing"
+          :aria-label="slot.analysis ? '重新解读' : 'AI 解读'"
           :title="slot.analysis ? '重新让 AI 解读这个存档位' : '让 AI 概括这个存档位打到什么程度了'"
           @click="analyze"
         >
-          {{ analyzing ? '解读中…' : slot.analysis ? '重新解读' : 'AI 解读' }}
+          <span v-if="analyzing" class="spinner" aria-hidden="true" />
+          <UiIcon v-else name="sparkle" />
+        </button>
+        <button
+          class="icon"
+          :disabled="busy || running.length > 0"
+          :aria-label="`恢复「${slot.label}」到原始存档`"
+          :title="running.length ? '游戏正在运行，先退出游戏' : `恢复：只把「${slot.label}」放回原始存档位置，别的不动`"
+          @click="emit('restore')"
+        >
+          <UiIcon name="restore" />
         </button>
       </div>
     </div>

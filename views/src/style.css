@@ -188,6 +188,11 @@ button.icon {
   line-height: 1;
 }
 
+.ui-icon {
+  display: block;
+  flex: none;
+}
+
 input {
   font: inherit;
   height: 28px;
@@ -288,7 +293,6 @@ input::placeholder {
    弹出菜单（.pop）是一次性出现的，不在这里预留。 */
 .content,
 .game-list,
-.other-list,
 .modal-body,
 .file-list,
 .file-preview,
@@ -650,8 +654,16 @@ input::placeholder {
 .detail-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 6px;
+  align-items: center;
+  margin-top: 8px;
+  gap: 4px 6px;
+}
+
+.detail-tags-label {
+  flex: none;
+  margin-right: 2px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 /* ---- 右侧详情 ---- */
@@ -700,6 +712,7 @@ input::placeholder {
 .detail-actions {
   display: flex;
   flex: none;
+  align-items: center;
   gap: 6px;
 }
 
@@ -732,9 +745,14 @@ input::placeholder {
 .save-where {
   display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
   gap: 2px 12px;
   margin-bottom: 6px;
   color: var(--muted);
+}
+
+.save-where-label {
+  flex: none;
 }
 
 .save-path {
@@ -858,8 +876,13 @@ input::placeholder {
 }
 
 .save-slot .ai-card {
-  /* 摘要正文在标题行下面占满宽度；上面标题和右上角的操作按钮仍是一行。 */
+  /* 摘要正文在标题行下面占满宽度；上面标题和右上角的操作按钮仍是一行。
+     浅底色和左侧细线把它和存档位本身的信息分开。 */
   margin: 0 12px 10px;
+  padding: 7px 10px 8px;
+  border-left: 2px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
 }
 
 .ai-title {
@@ -902,7 +925,6 @@ input::placeholder {
   font-size: 12px;
 }
 
-.save-other,
 .save-byfile,
 .save-auto {
   margin-top: 8px;
@@ -911,12 +933,29 @@ input::placeholder {
 .collapse-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 3px;
+  width: 100%;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  text-align: left;
+}
+
+.collapse-head:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.collapse-panel.open > .collapse-head {
+  color: var(--text);
 }
 
 .collapse-title {
   flex: 1;
-  color: var(--muted);
+  min-width: 0;
+  color: inherit;
   font-size: 13px;
 }
 
@@ -925,20 +964,8 @@ input::placeholder {
   font-size: 12px;
 }
 
-button.collapse-toggle {
-  flex: none;
-  height: 24px;
-  padding: 0 9px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-button.collapse-toggle:hover:not(:disabled) {
-  color: var(--text);
-}
-
 .collapse-body {
-  margin-top: 6px;
+  margin-top: 4px;
 }
 
 .collapse-body > .save-file-note:first-child {
@@ -948,27 +975,7 @@ button.collapse-toggle:hover:not(:disabled) {
 .collapse-foot {
   display: flex;
   justify-content: flex-end;
-  margin-top: 6px;
-}
-
-.other-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-height: 220px;
-  margin-top: 4px;
-  padding: 6px 8px;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg);
-}
-
-.other-file {
-  color: var(--muted);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-  user-select: text;
+  margin-top: 2px;
 }
 
 .ai-field {
@@ -1230,6 +1237,20 @@ button.row-title {
   display: flex;
   flex: none;
   gap: 6px;
+}
+
+/* 详情里的图标按钮统一用次要色，悬停变深；危险操作保持红色。 */
+.detail button.icon {
+  color: var(--muted);
+}
+
+.detail button.icon:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.detail button.icon.danger,
+.detail button.icon.danger:hover:not(:disabled) {
+  color: var(--danger);
 }
 
 .origin {

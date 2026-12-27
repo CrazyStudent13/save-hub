@@ -41,7 +41,7 @@ function rowTitle(game: Game): string {
   if (game.running.length) {
     lines.push('游戏可能正在运行。退出游戏之前不能恢复存档；这时备份出来的存档可能不完整')
   }
-  lines.push(game.path)
+  lines.push(`原始存档位置：${game.path}`)
   return lines.join('\n')
 }
 </script>

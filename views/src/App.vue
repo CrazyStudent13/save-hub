@@ -403,9 +403,9 @@ async function onRemoveGame(game: Game) {
   const answer = await ask({
     title: '移除游戏',
     message: count
-      ? `「${game.name}」还有 ${count} 份存档。移除游戏会把这些存档一并删掉，删掉就找不回来了。`
+      ? `「${game.name}」还有 ${count} 份备份存档。移除游戏会把这些备份存档一并删掉，删掉就找不回来了。`
       : `不再在列表里显示「${game.name}」？之后仍可以用「添加游戏」手动加回来。`,
-    confirmText: count ? '移除并删除存档' : '移除',
+    confirmText: count ? '移除并删除备份存档' : '移除',
     danger: true,
   })
   if (answer === null) return
@@ -490,7 +490,7 @@ function rowMenuItems(game: Game): MenuItem[] {
     },
     { label: '重命名…', action: () => onRenameGame(game) },
     {
-      label: '打开目录',
+      label: '打开原始存档位置',
       disabled: !game.present,
       action: () => run(() => Service.OpenPath(game.path)),
     },
@@ -503,9 +503,9 @@ function rowMenuItems(game: Game): MenuItem[] {
 async function onSync(game: Game) {
   await run(async () => {
     const result = await Service.SyncBackup(game.id)
-    if (result.status === 'unchanged') return '游戏里的存档和当前备份一样，没有重复备份'
+    if (result.status === 'unchanged') return '原始存档没有变化，无需重复备份'
     return result.running?.length
-      ? '已同步存档。注意游戏可能正在运行，这份备份可能不完整'
+      ? '已同步存档，但游戏可能正在运行，备份可能不完整'
       : '已同步存档'
   })
 }
@@ -549,9 +549,9 @@ async function loadCurrentFiles() {
   }
   if (snap.missing) {
     saveFiles.listState = 'error'
-    saveFiles.listError = '备份文件丢失，列不出里面的存档'
+    saveFiles.listError = '备份存档文件丢失，列不出里面的存档'
     saveSlots.state = 'error'
-    saveSlots.error = '备份文件丢失，列不出里面的存档'
+    saveSlots.error = '备份存档文件丢失，列不出里面的存档'
     return
   }
   saveFiles.listState = 'loading'
@@ -649,14 +649,14 @@ async function onRestoreSaveFile(game: Game, file: string) {
   if (!snap) return
   const answer = await ask({
     title: '恢复这个存档',
-    message: `用备份里的「${file}」放回游戏，覆盖现在的同名文件？\n本地当前的整套存档会先自动留底，不会丢。`,
+    message: `用备份存档里的「${file}」覆盖原始存档里的同名文件？\n恢复前会先把当前的原始存档自动备份一份，不会丢。`,
     confirmText: '恢复',
     danger: true,
   })
   if (answer === null) return
   await run(async () => {
     const result = await Service.RestoreFiles(game.id, snap.id, [file])
-    return (result.warning || `已把「${file}」放回游戏`) + (result.keptId ? '，原来的存档已自动留底' : '')
+    return (result.warning || `已把「${file}」放回原始存档位置`) + (result.keptId ? '，恢复前的原始存档已自动备份' : '')
   })
 }
 
@@ -705,37 +705,37 @@ async function onRestoreSlot(game: Game, slot: SaveSlotView) {
   if (!snap) return
   const answer = await ask({
     title: '恢复这个存档',
-    message: `用备份里的「${slot.label}」放回游戏？会把这个存档位的 ${slot.fileCount} 个文件放回游戏，别的不动。\n本地当前的整套存档会先自动留底，不会丢。`,
+    message: `用备份存档里的「${slot.label}」放回原始存档位置？会把这个存档位的 ${slot.fileCount} 个文件放回原始存档，别的不动。\n恢复前会先把当前的原始存档自动备份一份，不会丢。`,
     confirmText: '恢复',
     danger: true,
   })
   if (answer === null) return
   await run(async () => {
     const result = await Service.RestoreFiles(game.id, snap.id, slot.files)
-    return (result.warning || `已把「${slot.label}」放回游戏`) + (result.keptId ? '，原来的存档已自动留底' : '')
+    return (result.warning || `已把「${slot.label}」放回原始存档位置`) + (result.keptId ? '，恢复前的原始存档已自动备份' : '')
   })
 }
 
 // ---- 快照 ----
 async function onRestore(game: Game, snap: SnapshotView) {
-  const where = snap.slotId ? '当前备份' : '这份留底'
+  const where = snap.slotId ? '当前备份存档' : '这份旧备份存档'
   const answer = await ask({
     title: '全部恢复',
-    message: `把${where}（${snap.time}）整套放回游戏，覆盖现在的全部存档？\n本地当前的存档会先自动留一份底，不会丢。`,
+    message: `把${where}（${snap.time}）整套放回原始存档位置，覆盖现在的全部原始存档？\n恢复前会先把当前的原始存档自动备份一份，不会丢。`,
     confirmText: '全部恢复',
     danger: true,
   })
   if (answer === null) return
   await run(async () => {
     const result = await Service.Restore(game.id, snap.id)
-    return (result.warning || '已全部恢复') + (result.keptId ? '，原来的存档已自动留底' : '')
+    return (result.warning || '已全部恢复到原始存档') + (result.keptId ? '，恢复前的原始存档已自动备份' : '')
   })
 }
 
 async function onDeleteSnapshot(game: Game, snap: SnapshotView) {
-  const where = snap.slotId ? '当前备份' : '这份留底'
+  const where = snap.slotId ? '当前备份存档' : '这份旧备份存档'
   const answer = await ask({
-    title: '删除存档',
+    title: '删除备份存档',
     message: `删除${where}（${snap.time}）？删除后无法恢复。`,
     confirmText: '删除',
     danger: true,
@@ -747,8 +747,8 @@ async function onDeleteSnapshot(game: Game, snap: SnapshotView) {
 async function onClearKept(game: Game) {
   const count = game.snapshots.filter((s) => !s.slotId).length
   const answer = await ask({
-    title: '清空留底',
-    message: `删除「${game.name}」的全部 ${count} 份留底？当前备份不受影响。删除后无法恢复。`,
+    title: '清空旧备份存档',
+    message: `删除「${game.name}」的全部 ${count} 份旧备份存档？当前备份存档不受影响。删除后无法恢复。`,
     confirmText: '清空',
     danger: true,
   })
@@ -808,7 +808,7 @@ async function onPickFile(file: string) {
 }
 
 async function openFileRestore(game: Game, snap: SnapshotView) {
-  const where = snap.slotId ? '当前备份' : '这份留底'
+  const where = snap.slotId ? '当前备份存档' : '这份旧备份存档'
   fileRestore.value = { gameId: game.id, snap, where }
   fileList.value = []
   fileListState.value = 'loading'
@@ -840,7 +840,7 @@ async function onRestoreFile(file: string) {
   if (!target || !game) return
   const done = await run(async () => {
     const result = await Service.RestoreFiles(game.id, target.snap.id, [file])
-    return (result.warning || `已把「${file}」放回游戏`) + (result.keptId ? '，原来的存档已自动留底' : '')
+    return (result.warning || `已把「${file}」放回原始存档位置`) + (result.keptId ? '，恢复前的原始存档已自动备份' : '')
   })
   // 放回去了就关掉弹窗；没放回去就留着，原因在提示条里，改一改还能再试。
   if (done) closeFileRestore()
@@ -851,8 +851,8 @@ async function onRestoreFile(file: string) {
   <div class="app">
     <header class="toolbar">
       <span class="brand">SaveHub</span>
-      <span v-if="storage?.count" class="toolbar-meta" :title="`存储目录：${storage.root}`">
-        {{ storage.count }} 份存档 · {{ formatSize(storage.used) }}
+      <span v-if="storage?.count" class="toolbar-meta" :title="`备份存档存放位置：${storage.root}`">
+        {{ storage.count }} 份备份存档 · {{ formatSize(storage.used) }}
       </span>
       <span class="toolbar-spacer" />
       <span v-if="busy" class="busy"><span class="spinner" aria-hidden="true" />处理中…</span>
@@ -926,6 +926,7 @@ async function onRestoreFile(file: string) {
           :files="saveFiles"
           :slots="saveSlots"
           :analyzing="analyzing"
+          :storage-root="storage?.root ?? ''"
           @sync="selected && onSync(selected)"
           @restore="(snap) => selected && onRestore(selected, snap)"
           @restore-file="(file) => selected && onRestoreSaveFile(selected, file)"
@@ -941,7 +942,6 @@ async function onRestoreFile(file: string) {
           @set-exe="selected && onSetExe(selected)"
           @set-install-dir="selected && onSetInstallDir(selected)"
           @remove-game="selected && onRemoveGame(selected)"
-          @change-categories="(names) => selected && onSetCategories(selected, names)"
           @clear-kept="selected && onClearKept(selected)"
           @open-path="(path) => run(() => Service.OpenPath(path))"
         />
