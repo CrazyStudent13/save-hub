@@ -524,7 +524,7 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 		ID:             g.ID,
 		Name:           g.Name,
 		NameEdited:     g.NameEdited,
-		LocalizedNames: g.LocalizedNames,
+		LocalizedNames: gameLocalizedNames(g),
 		Path:           g.Path,
 		Source:         g.Source,
 		Trusted:        g.Trusted,
