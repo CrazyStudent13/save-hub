@@ -6,6 +6,7 @@ package scan
 type DirGuess struct {
 	Key  string
 	Path string
+	Exes []string
 }
 
 // GuessDirs 在别的平台返回空。

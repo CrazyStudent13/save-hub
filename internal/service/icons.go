@@ -100,10 +100,13 @@ func fillInstallDirs(games []store.Game, guesses []scan.DirGuess) {
 	}
 }
 
-// guessInstallDirFull 和 guessInstallDir 一样，但如果匹配到的是 Unity 的 <游戏>_Data
-// （里面只有数据没有主程序），往上退一级到游戏目录。
+// guessInstallDirFull 先按目录名猜，猜不到再按安装目录顶层 exe 的名字猜；如果匹配到的是
+// Unity 的 <游戏>_Data（里面只有数据没有主程序），往上退一级到游戏目录。
 func guessInstallDirFull(name string, guesses []scan.DirGuess) string {
 	dir := guessInstallDir(name, guesses)
+	if dir == "" {
+		dir = guessInstallDirByExe(name, guesses)
+	}
 	if dir == "" {
 		return ""
 	}
@@ -136,4 +139,56 @@ func guessInstallDir(name string, guesses []scan.DirGuess) string {
 		return contains[0]
 	}
 	return ""
+}
+
+// guessInstallDirByExe 按主程序名猜安装目录。有些游戏的存档目录名和安装目录名完全不同
+// （文档里是英文标题，安装目录是中文译名或一层「游戏启动在这里面」），但 exe 通常和游戏名
+// 对得上。只认唯一的包含关系，名字太短或者 exe 名太通用的不猜。
+func guessInstallDirByExe(name string, guesses []scan.DirGuess) string {
+	key := scan.NormName(name)
+	if len([]rune(key)) < 4 {
+		return ""
+	}
+	var hits []string
+	seen := map[string]bool{}
+	for _, g := range guesses {
+		if g.Path == "" {
+			continue
+		}
+		matched := false
+		for _, exe := range g.Exes {
+			e := scan.NormName(exe)
+			if len([]rune(e)) < 5 || genericExeStem(e) {
+				continue
+			}
+			if e == key || strings.Contains(key, e) || strings.Contains(e, key) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		p := strings.ToLower(filepath.Clean(g.Path))
+		if !seen[p] {
+			seen[p] = true
+			hits = append(hits, g.Path)
+		}
+	}
+	if len(hits) == 1 {
+		return hits[0]
+	}
+	return ""
+}
+
+// genericExeStem 是很多程序都会用的 exe 名，不能拿来把游戏名和安装目录对上。
+func genericExeStem(s string) bool {
+	switch s {
+	case "game", "launcher", "launch", "start", "play", "client", "server", "app", "main", "run",
+		"setup", "install", "uninstall", "update", "updater", "config", "settings",
+		"dxsetup", "bootstrap", "engine", "helper", "loader":
+		return true
+	}
+	return strings.Contains(s, "unins") || strings.Contains(s, "setup") ||
+		strings.Contains(s, "crash") || strings.Contains(s, "redist")
 }
