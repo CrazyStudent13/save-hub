@@ -98,6 +98,7 @@ type GameView struct {
 	Kind         string         `json:"kind"`       // 引擎线索，如 unity
 	ExeNames     []string       `json:"exeNames"`   // 用来判断是否在运行的进程名
 	SteamAppID   string         `json:"steamAppId"` // 外部标识
+	Platform     string         `json:"platform"`   // 安装来源平台：steam、epic 等；没识别出来为空
 	InstallDir   string         `json:"installDir"` // 安装目录：Steam 清单、注册表、按名字猜的，或者用户指定的
 	Categories   []string       `json:"categories"` // 挂着的分类名
 	IconURL      string         `json:"iconUrl"`    // 图标的地址，提取不到时为空，界面显示占位符
@@ -184,6 +185,17 @@ func (s *Service) Refresh() (RefreshResult, error) {
 		}
 	}
 	scan.LocateInInstall(cands)
+	for i := range cands {
+		if cands[i].Platform == "" {
+			cands[i].Platform = scan.PlatformFromInstallDir(cands[i].InstallDir)
+		}
+		if cands[i].Kind == "" {
+			if kind := scan.KindFromInstallDir(cands[i].InstallDir); kind != "" {
+				cands[i].Kind = kind
+				cands[i].Trusted = true
+			}
+		}
+	}
 	ev := &saveEvidence{cache: map[string]bool{}}
 	accepted := filterCandidates(s.store.Library(), cands, ev)
 	added := 0
@@ -200,6 +212,17 @@ func (s *Service) Refresh() (RefreshResult, error) {
 		// 手动添加、已有快照或自定义分类的条目不受影响。
 		l.Games = pruneAutoGames(l.Games, accepted, ev)
 		fillInstallDirs(l.Games, guesses)
+		for i := range l.Games {
+			if l.Games[i].Platform == "" {
+				l.Games[i].Platform = scan.PlatformFromInstallDir(l.Games[i].InstallDir)
+			}
+			if l.Games[i].Kind == "" {
+				if kind := scan.KindFromInstallDir(l.Games[i].InstallDir); kind != "" {
+					l.Games[i].Kind = kind
+					l.Games[i].Trusted = true
+				}
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -259,6 +282,7 @@ func newAutoGame(c scan.Candidate) store.Game {
 		InstallDir:  c.InstallDir,
 		InstallExes: nonNil(c.InstallExes),
 		SteamAppID:  c.SteamAppID,
+		Platform:    c.Platform,
 		Slots:       store.DefaultSlots(),
 		Snapshots:   []store.Snapshot{},
 	}
@@ -272,6 +296,9 @@ func mergeInto(g *store.Game, c scan.Candidate) {
 	}
 	if g.SteamAppID == "" {
 		g.SteamAppID = c.SteamAppID
+	}
+	if c.Platform != "" {
+		g.Platform = c.Platform
 	}
 	if g.InstallDir == "" {
 		g.InstallDir = c.InstallDir
@@ -477,6 +504,10 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 		Snapshots:  []SnapshotView{},
 		Running:    []string{},
 		PlayMode:   string(gamemode.Classify(g.Name, g.SteamAppID, g.ExeNames, g.InstallDir, g.Path)),
+	}
+	v.Platform = g.Platform
+	if v.Platform == "" {
+		v.Platform = scan.PlatformFromInstallDir(g.InstallDir)
 	}
 	// 分类按总名单的顺序显示：改名和挪动之后，游戏里记的先后可能已经过时了。
 	order := s.store.Library().Categories

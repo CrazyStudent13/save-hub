@@ -85,6 +85,7 @@ type Game struct {
 	InstallDir  string     `json:"installDir"`  // 游戏安装目录，按路径判断是否在运行
 	InstallExes []string   `json:"installExes"` // 安装目录里翻到的全部 exe 名，全小写。只在拿不到进程路径时才按名字认，见 gameproc.Running
 	SteamAppID  string     `json:"steamAppId"`  // 外部标识，日后对服务端的游戏列表用
+	Platform    string     `json:"platform"`    // 安装来源平台：steam、epic 等；没识别出来为空
 	Categories  []string   `json:"categories"`  // 挂着的分类名，按总名单的顺序排
 	Slots       []Slot     `json:"slots"`
 	Snapshots   []Snapshot `json:"snapshots"`

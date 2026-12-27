@@ -151,6 +151,11 @@ export interface GameView {
     "steamAppId": string;
 
     /**
+     * 安装来源平台：steam、epic 等；没识别出来为空
+     */
+    "platform": string;
+
+    /**
      * 安装目录：Steam 清单、注册表、按名字猜的，或者用户指定的
      */
     "installDir": string;

@@ -108,6 +108,12 @@ func attachSteam(cands []Candidate, apps map[string]steamApp) {
 		if c.InstallDir == "" {
 			c.InstallDir = apps[c.SteamAppID].InstallDir
 		}
+		// 清单里有这个 AppID，说明它是装在 Steam 库里的（不是只靠预设带上的 AppID）。
+		if c.Platform == "" && c.SteamAppID != "" {
+			if _, ok := apps[c.SteamAppID]; ok {
+				c.Platform = PlatformSteam
+			}
+		}
 		c.InstallExes = union(c.InstallExes, ExesIn(c.InstallDir))
 	}
 }

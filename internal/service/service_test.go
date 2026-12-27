@@ -46,12 +46,14 @@ func newFixture(t *testing.T) fixture {
 	t.Helper()
 	home := t.TempDir()
 	roots := scan.Roots{
-		Home:       home,
-		LocalLow:   filepath.Join(home, "LocalLow"),
-		Roaming:    filepath.Join(home, "Roaming"),
-		Local:      filepath.Join(home, "Local"),
-		Documents:  filepath.Join(home, "Documents"),
-		SavedGames: filepath.Join(home, "Saved Games"),
+		Home:          home,
+		LocalLow:      filepath.Join(home, "LocalLow"),
+		Roaming:       filepath.Join(home, "Roaming"),
+		Local:         filepath.Join(home, "Local"),
+		Documents:     filepath.Join(home, "Documents"),
+		SavedGames:    filepath.Join(home, "Saved Games"),
+		Steam:         filepath.Join(home, "Steam"),
+		EpicManifests: filepath.Join(home, "EpicManifests"),
 	}
 	st, err := store.Open(filepath.Join(home, "savehub-data"))
 	if err != nil {
@@ -1405,5 +1407,35 @@ func TestBrokenStoreIsReportedNotHidden(t *testing.T) {
 	}
 	if err := svc.RenameGame("g", "x"); !errors.Is(err, cause) {
 		t.Errorf("RenameGame: %v, want the cause", err)
+	}
+}
+
+func TestRefreshMarksSteamPlatform(t *testing.T) {
+	f := newFixture(t)
+	install := filepath.Join(f.roots.Steam, "steamapps", "common", "SampleGame")
+	f.write(filepath.Join(install, "SampleGame.exe"), "x")
+	f.write(filepath.Join(f.roots.Steam, "steamapps", "appmanifest_424242.acf"), `"AppState"
+{
+	"appid"		"424242"
+	"name"		"SampleGame"
+	"installdir"	"SampleGame"
+}
+`)
+	f.write(filepath.Join(f.roots.LocalLow, "Studio", "SampleGame", "slot1.dat"), "v1")
+	f.write(filepath.Join(f.roots.LocalLow, "Studio", "SampleGame", "Player.log"), "log")
+
+	if _, err := f.svc.Refresh(); err != nil {
+		t.Fatal(err)
+	}
+	if g := f.byName("SampleGame"); g.Platform != scan.PlatformSteam {
+		t.Errorf("Platform = %q, want %q", g.Platform, scan.PlatformSteam)
+	}
+
+	manual, err := f.svc.AddGame(f.newSaveDir("NoPlatform", "v1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manual.Platform != "" {
+		t.Errorf("a manually added game without install info should have no platform, got %q", manual.Platform)
 	}
 }

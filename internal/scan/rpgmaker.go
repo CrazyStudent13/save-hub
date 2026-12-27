@@ -29,21 +29,23 @@ func rpgMakerCandidates(existing []Candidate, apps map[string]steamApp, guesses 
 		}
 	}
 	type install struct {
-		name, dir, appID string
+		name, dir, appID, platform string
 	}
 	var installs []install
 	for id, app := range apps {
 		if app.InstallDir == "" || !isDir(app.InstallDir) {
 			continue
 		}
-		installs = append(installs, install{name: app.Name, dir: app.InstallDir, appID: id})
+		installs = append(installs, install{name: app.Name, dir: app.InstallDir, appID: id, platform: PlatformSteam})
 	}
 	// 非 Steam 的游戏从 GuessDirs 里找。备份/下载目录里的副本不算安装，免得库里冒出很多重复游戏。
 	for _, g := range guesses {
 		if g.Path == "" || isBackupLike(g.Path) || !isDir(g.Path) {
 			continue
 		}
-		installs = append(installs, install{name: cleanRPGName(filepath.Base(g.Path)), dir: g.Path})
+		installs = append(installs, install{
+			name: cleanRPGName(filepath.Base(g.Path)), dir: g.Path, platform: PlatformFromInstallDir(g.Path),
+		})
 	}
 
 	var out []Candidate
@@ -81,6 +83,7 @@ func rpgMakerCandidates(existing []Candidate, apps map[string]steamApp, guesses 
 			InstallDir:  in.dir,
 			InstallExes: installExes,
 			SteamAppID:  in.appID,
+			Platform:    in.platform,
 		})
 		seenSave[saveKey] = true
 		seenInstall[installKey] = true

@@ -45,13 +45,14 @@ func (f fakeHome) at(rel string) string {
 
 func (f fakeHome) roots() Roots {
 	return Roots{
-		Home:       f.dir,
-		LocalLow:   f.at("LocalLow"),
-		Roaming:    f.at("Roaming"),
-		Local:      f.at("Local"),
-		Documents:  f.at("Documents"),
-		SavedGames: f.at("Saved Games"),
-		Steam:      f.at("Steam"),
+		Home:          f.dir,
+		LocalLow:      f.at("LocalLow"),
+		Roaming:       f.at("Roaming"),
+		Local:         f.at("Local"),
+		Documents:     f.at("Documents"),
+		SavedGames:    f.at("Saved Games"),
+		Steam:         f.at("Steam"),
+		EpicManifests: f.at("EpicManifests"),
 	}
 }
 
@@ -206,6 +207,9 @@ func TestScanPresetWinsOverHeuristic(t *testing.T) {
 	if hk.SteamAppID != "367520" || !slices.Contains(hk.ExeNames, "hollow_knight.exe") {
 		t.Errorf("preset info lost when merging: %+v", hk)
 	}
+	if hk.Platform != "" {
+		t.Errorf("preset 带的 Steam AppID 只说明身份，没装进 Steam 不该标平台，got %q", hk.Platform)
+	}
 	// 猜出来的那个进程名也留着：多一个依据没坏处。
 	if runtime.GOOS == "windows" && !slices.Contains(hk.ExeNames, "hollow knight.exe") {
 		t.Errorf("heuristic exe hint should be kept alongside the preset's: %v", hk.ExeNames)
@@ -281,6 +285,9 @@ func TestScanAttachesSteamInstallInfo(t *testing.T) {
 	c := f.find(Scan(f.roots()), "Local/UnrealExample/Saved")
 	if c.SteamAppID != "1234567890" {
 		t.Errorf("SteamAppID = %q, want 1234567890", c.SteamAppID)
+	}
+	if c.Platform != PlatformSteam {
+		t.Errorf("Platform = %q, want %q", c.Platform, PlatformSteam)
 	}
 	if want := f.at(game); NormPath(c.InstallDir) != NormPath(want) {
 		t.Errorf("InstallDir = %q, want %q", c.InstallDir, want)
@@ -585,7 +592,7 @@ func TestScanRealMachine(t *testing.T) {
 	roots := DefaultRoots()
 	t.Logf("roots: %+v", roots)
 	for _, c := range Scan(roots) {
-		t.Logf("%-5v %-8v %-28q %s  exe=%v found=%v install=%q appid=%s",
-			c.Trusted, c.Kind, c.Name, c.Path, c.ExeNames, c.InstallExes, c.InstallDir, c.SteamAppID)
+		t.Logf("%-5v kind=%-8s platform=%-9s %-28q %s  exe=%v found=%v install=%q appid=%s",
+			c.Trusted, c.Kind, c.Platform, c.Name, c.Path, c.ExeNames, c.InstallExes, c.InstallDir, c.SteamAppID)
 	}
 }

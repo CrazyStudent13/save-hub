@@ -43,13 +43,14 @@ func DefaultRoots() Roots {
 		home = os.Getenv("USERPROFILE")
 	}
 	return Roots{
-		Home:       home,
-		LocalLow:   knownFolder(folderLocalLow, filepath.Join(home, "AppData", "LocalLow")),
-		Roaming:    knownFolder(folderRoaming, os.Getenv("APPDATA")),
-		Local:      knownFolder(folderLocal, os.Getenv("LOCALAPPDATA")),
-		Documents:  knownFolder(folderDocuments, filepath.Join(home, "Documents")),
-		SavedGames: knownFolder(folderSavedGames, filepath.Join(home, "Saved Games")),
-		Steam:      steamDir(),
+		Home:          home,
+		LocalLow:      knownFolder(folderLocalLow, filepath.Join(home, "AppData", "LocalLow")),
+		Roaming:       knownFolder(folderRoaming, os.Getenv("APPDATA")),
+		Local:         knownFolder(folderLocal, os.Getenv("LOCALAPPDATA")),
+		Documents:     knownFolder(folderDocuments, filepath.Join(home, "Documents")),
+		SavedGames:    knownFolder(folderSavedGames, filepath.Join(home, "Saved Games")),
+		Steam:         steamDir(),
+		EpicManifests: epicManifestsDir(),
 	}
 }
 
@@ -79,6 +80,19 @@ func steamDir() string {
 		if v, _, err := k.GetStringValue("InstallPath"); err == nil && isDir(v) {
 			return filepath.Clean(v)
 		}
+	}
+	return ""
+}
+
+// epicManifestsDir 从 ProgramData 找回 Epic Games Launcher 的安装清单目录，没有就返回空。
+func epicManifestsDir() string {
+	root := os.Getenv("ProgramData")
+	if root == "" {
+		return ""
+	}
+	dir := filepath.Join(root, "Epic", "EpicGamesLauncher", "Data", "Manifests")
+	if isDir(dir) {
+		return dir
 	}
 	return ""
 }

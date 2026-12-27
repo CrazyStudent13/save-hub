@@ -26,13 +26,14 @@ import (
 
 // Roots 是嗅探会涉及的系统目录。不存在的留空。
 type Roots struct {
-	Home       string // 用户主目录
-	LocalLow   string // AppData\LocalLow，Unity 游戏的主阵地
-	Roaming    string // AppData\Roaming
-	Local      string // AppData\Local
-	Documents  string // 「文档」，可能被 OneDrive 挪走，所以不能拼路径
-	SavedGames string // 「保存的游戏」
-	Steam      string // Steam 安装目录，没装为空
+	Home          string // 用户主目录
+	LocalLow      string // AppData\LocalLow，Unity 游戏的主阵地
+	Roaming       string // AppData\Roaming
+	Local         string // AppData\Local
+	Documents     string // 「文档」，可能被 OneDrive 挪走，所以不能拼路径
+	SavedGames    string // 「保存的游戏」
+	Steam         string // Steam 安装目录，没装为空
+	EpicManifests string // Epic Games Launcher 的安装清单目录，没装为空
 }
 
 // Candidate 是嗅探到的一个存档目录。
@@ -45,6 +46,7 @@ type Candidate struct {
 	InstallDir  string   // 游戏安装目录
 	InstallExes []string // 安装目录里翻到的全部 exe 名：只在拿不到进程路径时才拿来按名字认，见 gameproc.Running
 	SteamAppID  string   // 外部标识
+	Platform    string   // 安装来源平台：steam、epic 等；没识别出来为空
 	// 存档位置从原来只有日志/配置的目录挪到安装目录里的存档文件夹时，这里记着原来的路径，用来认领旧条目。
 	MovedFrom []string
 
@@ -83,11 +85,24 @@ func ScanWithGuesses(r Roots, guesses []DirGuess) []Candidate {
 	s.presets()
 	cands := s.finish()
 	apps := loadSteam(r.Steam)
+	epicApps := loadEpic(r.EpicManifests)
 	attachSteam(cands, apps)
 	attachSteamCloud(cands, r.Steam)
 	attachInstalled(cands, uninstallDirs())
 	LocateInInstall(cands)
 	cands = append(cands, rpgMakerCandidates(cands, apps, guesses)...)
+	attachEpic(cands, epicApps)
+	for i := range cands {
+		if cands[i].Platform == "" {
+			cands[i].Platform = PlatformFromInstallDir(cands[i].InstallDir)
+		}
+		if cands[i].Kind == "" {
+			if kind := KindFromInstallDir(cands[i].InstallDir); kind != "" {
+				cands[i].Kind = kind
+				cands[i].Trusted = true
+			}
+		}
+	}
 	slices.SortFunc(cands, func(a, b Candidate) int {
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
@@ -573,6 +588,9 @@ func merge(base, c Candidate) Candidate {
 	}
 	if base.SteamAppID == "" {
 		base.SteamAppID = c.SteamAppID
+	}
+	if base.Platform == "" {
+		base.Platform = c.Platform
 	}
 	if base.InstallDir == "" {
 		base.InstallDir = c.InstallDir
