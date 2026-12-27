@@ -6,7 +6,9 @@ import { computed, ref } from 'vue'
 // short 是按钮上显示的简短说法（侧栏窄，带计数的全名放不下）；不填就用 label。
 export type FilterOption = { value: string | null; label: string; short?: string }
 
-const props = defineProps<{ options: FilterOption[] }>()
+// actionLabel 可选：下拉底部追加一个操作项（比如分类下拉里的「管理分类…」）。
+const props = defineProps<{ options: FilterOption[]; actionLabel?: string }>()
+const emit = defineEmits<{ action: [] }>()
 const model = defineModel<string | null>({ required: true })
 
 const btn = ref<HTMLElement | null>(null)
@@ -18,7 +20,7 @@ const current = computed(() => props.options.find((o) => o.value === model.value
 function openPanel() {
   const r = btn.value!.getBoundingClientRect()
   // 贴着按钮下缘，快到窗口底就往上收。
-  const height = props.options.length * 28 + 12
+  const height = (props.options.length + (props.actionLabel ? 1 : 0)) * 32 + 12
   pos.value = {
     left: r.left,
     top: Math.max(8, Math.min(r.bottom + 4, window.innerHeight - height)),
@@ -34,6 +36,11 @@ function toggle() {
 function pick(value: string | null) {
   model.value = value
   open.value = false
+}
+
+function runAction() {
+  open.value = false
+  emit('action')
 }
 </script>
 
@@ -57,6 +64,10 @@ function pick(value: string | null) {
         >
           <span class="filter-check">{{ o.value === model ? '✓' : '' }}</span>
           <span class="filter-label">{{ o.label }}</span>
+        </button>
+        <button v-if="actionLabel" class="filter-item filter-action" @click="runAction">
+          <span class="filter-check"></span>
+          <span class="filter-label">{{ actionLabel }}</span>
         </button>
       </div>
     </div>

@@ -39,17 +39,19 @@ const categories = ref<CategoryView[]>([])
 const catFilter = ref<string | null>(null)
 // null 是全部状态；installed、uninstalled、unknown 和 Go 侧的 InstallState 一致。
 const statusFilter = ref<string | null>(null)
+// null 是全部联机方式；online、hybrid、single 三种值。它是独立于自定义分类的另一条筛选。
+const modeFilter = ref<string | null>(null)
 const catMgrOpen = ref(false)
 // 列表行上右键弹出的菜单和它里面的「设置分类」面板。
 const rowMenu = ref<{ x: number; y: number; game: Game } | null>(null)
 const rowCatMenu = ref<{ x: number; y: number; game: Game } | null>(null)
 
 const selected = computed(() => games.value.find((g) => g.id === selectedId.value) ?? null)
-// 三种基础分类（网游 / 含联机 / 纯单机）的数量，按全库算，给左侧基础分类筛选和分类树用。
+// 三种联机方式（网游 / 含联机 / 纯单机）的数量，按全库算，给左侧联机方式筛选用。
 const onlineCount = computed(() => games.value.filter((g) => g.playMode === 'online').length)
 const hybridCount = computed(() => games.value.filter((g) => g.playMode === 'hybrid').length)
 const singleCount = computed(() => games.value.length - onlineCount.value - hybridCount.value)
-// 没挂任何自定义分类的游戏数，按全库算。基础分类是独立的一层，不占玩家的自定义分类。
+// 没挂任何自定义分类的游戏数，按全库算。联机方式独立于自定义分类，不占玩家的分类。
 const uncategorizedCount = computed(() => games.value.filter((g) => !g.categories.length).length)
 // 三种安装状态的数量，按全库算，给筛选下拉用。
 function countInstallState(state: string): number {
@@ -59,15 +61,14 @@ const installedCount = computed(() => countInstallState('installed'))
 const uninstalledCount = computed(() => countInstallState('uninstalled'))
 const unknownCount = computed(() => countInstallState('unknown'))
 
-// 状态、分类和搜索框一起作用后的列表，左侧显示的就是它。
+// 状态、联机方式、分类和搜索框一起作用后的列表，左侧显示的就是它。
 const shownGames = computed(() => {
   const matched = games.value.filter((g) => {
     if (statusFilter.value !== null && g.installState !== statusFilter.value) return false
+    if (modeFilter.value === 'online' && g.playMode !== 'online') return false
+    if (modeFilter.value === 'hybrid' && g.playMode !== 'hybrid') return false
+    if (modeFilter.value === 'single' && (g.playMode === 'online' || g.playMode === 'hybrid')) return false
     if (catFilter.value === null) return true
-    // 内置的三种基础分类：@online 网游、@hybrid 含联机、@single 纯单机。
-    if (catFilter.value === '@online') return g.playMode === 'online'
-    if (catFilter.value === '@hybrid') return g.playMode === 'hybrid'
-    if (catFilter.value === '@single') return g.playMode !== 'online' && g.playMode !== 'hybrid'
     if (catFilter.value === '') return g.categories.length === 0
     return g.categories.includes(catFilter.value)
   })
@@ -82,12 +83,19 @@ const shownGames = computed(() => {
   )
 })
 
-// 三种基础分类的显示名；没列入已知网游/含联机名单的按纯单机处理。
+// 三种联机方式的显示名；没列入已知网游/含联机名单的按纯单机处理。
 function playModeText(g: Game): string {
   if (g.playMode === 'online') return '网游'
   if (g.playMode === 'hybrid') return '含联机'
   return '纯单机'
 }
+
+// 筛选条件变化后，当前选中的游戏不在结果里时改选第一款；没有匹配就清空选中。
+watch(shownGames, (list) => {
+  if (!selectedId.value || !list.some((g) => g.id === selectedId.value)) {
+    selectedId.value = list[0]?.id ?? null
+  }
+})
 
 async function reloadCategories() {
   categories.value = (await Service.ListCategories()) ?? []
@@ -871,6 +879,7 @@ async function onRestoreFile(file: string) {
         v-model:query="query"
         v-model:filter="catFilter"
         v-model:status="statusFilter"
+        v-model:mode="modeFilter"
         :games="shownGames"
         :total="games.length"
         :categories="categories"

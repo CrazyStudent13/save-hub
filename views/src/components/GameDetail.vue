@@ -146,14 +146,14 @@ const autoSlots = computed(() => props.slots.slots.filter((s) => s.auto))
             <span
               v-if="game.playMode === 'online'"
               class="badge"
-              title="基础分类：网游。进度主要保存在服务器，本地目录通常只有设置和缓存"
+              title="联机方式：网游。进度主要保存在服务器，本地目录通常只有设置和缓存"
             >网游</span>
             <span
               v-else-if="game.playMode === 'hybrid'"
               class="badge"
-              title="基础分类：含联机。买断制单机为主，另带在线模式；本地仍有真实的单机存档"
+              title="联机方式：含联机。买断制单机为主，另带在线模式；本地仍有真实的单机存档"
             >含联机</span>
-            <span v-else class="badge" title="基础分类：纯单机。本地有真实存档，可离线游玩">纯单机</span>
+            <span v-else class="badge" title="联机方式：纯单机。本地有真实存档，可离线游玩">纯单机</span>
           </h1>
           <div class="detail-meta">
             <span v-if="game.kind">{{ engineLabel[game.kind] ?? game.kind }}</span>

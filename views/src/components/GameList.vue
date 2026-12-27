@@ -4,10 +4,10 @@ import FilterDropdown from './FilterDropdown.vue'
 import GameRow from './GameRow.vue'
 import type { CategoryView, Game } from '../api'
 
-// games 是已经按状态、分类和搜索条件筛过的列表，筛选在 App.vue 里做，选中哪一款也以它为准。
+// games 是已经按状态、联机方式、分类和搜索条件筛过的列表，筛选在 App.vue 里做，选中哪一款也以它为准。
 // total 是库里全部游戏数，用来区分「一个游戏都没有」和「筛不出东西来」。
 // uncategorized 是没挂任何分类的游戏数（按全库算，不是按筛过的）。
-// onlineCount / hybridCount / singleCount 是三种内置基础分类的计数，按全库算。
+// onlineCount / hybridCount / singleCount 是三种联机方式的计数，按全库算，给联机方式下拉用。
 // installedCount / uninstalledCount / unknownCount 是按全库算的三种安装状态数，给状态下拉用。
 // categories 是分类总名单，筛选下拉和分类树都用它定顺序。
 const props = defineProps<{
@@ -28,6 +28,8 @@ const query = defineModel<string>('query', { default: '' })
 const filter = defineModel<string | null>('filter', { default: null })
 // null 是全部状态；installed、uninstalled、unknown 和 Go 侧的 InstallState 一致。
 const status = defineModel<string | null>('status', { default: null })
+// null 是全部联机方式；online、hybrid、single 是三种值，独立于玩家自定义分类。
+const mode = defineModel<string | null>('mode', { default: null })
 defineEmits<{
   select: [id: string]
   manageCategories: []
@@ -36,20 +38,29 @@ defineEmits<{
 
 // ---- 安装状态的选项。侧栏窄，按钮上只放得下简短的说法，带计数的全名在下拉里。 ----
 const statusOptions = computed(() => [
-  { value: null as string | null, label: '全部状态' },
+  { value: null as string | null, label: '全部状态', short: '状态' },
   { value: 'installed' as string | null, label: `已安装（${props.installedCount}）`, short: '已安装' },
   { value: 'uninstalled' as string | null, label: `未安装（${props.uninstalledCount}）`, short: '未安装' },
   { value: 'unknown' as string | null, label: `未找到安装目录（${props.unknownCount}）`, short: '未找到' },
 ])
 
-// ---- 分类筛选的选项 ----
+// ---- 联机方式：独立于自定义分类的一条筛选 ----
+const modeOptions = computed(() => [
+  { value: null as string | null, label: '全部联机方式', short: '联机' },
+  { value: 'online' as string | null, label: `网游（${props.onlineCount}）`, short: '网游' },
+  { value: 'hybrid' as string | null, label: `含联机（${props.hybridCount}）`, short: '含联机' },
+  { value: 'single' as string | null, label: `纯单机（${props.singleCount}）`, short: '纯单机' },
+])
+
+// ---- 自定义分类筛选的选项：联机方式不在这里面，另有一条下拉 ----
 const filterOptions = computed(() => [
-  { value: null as string | null, label: '全部分类' },
-  { value: '@online' as string | null, label: `网游（${props.onlineCount}）` },
-  { value: '@hybrid' as string | null, label: `含联机（${props.hybridCount}）` },
-  { value: '@single' as string | null, label: `纯单机（${props.singleCount}）` },
-  { value: '' as string | null, label: `未分类（${props.uncategorized}）` },
-  ...props.categories.map((c) => ({ value: c.name as string | null, label: `${c.name}（${c.count}）` })),
+  { value: null as string | null, label: '全部分类', short: '分类' },
+  ...props.categories.map((c) => ({
+    value: c.name as string | null,
+    label: `${c.name}（${c.count}）`,
+    short: c.name,
+  })),
+  { value: '' as string | null, label: `未分类（${props.uncategorized}）`, short: '未分类' },
 ])
 
 // ---- 显示方式：平铺一份，或者按分类收成可展开收起的树 ----
@@ -61,6 +72,7 @@ function setView(v: ViewMode) {
 }
 
 // ---- 分类树 ----
+// 分类树只放玩家的自定义分类和「未分类」；联机方式是上面的独立筛选，不在这里分组。
 // 挂了多个分类的游戏会在每个分类下都出现；没挂分类的收进「未分类」。空的组不显示。
 const collapsed = ref<string[]>([])
 function toggleGroup(name: string) {
@@ -74,15 +86,6 @@ function isOpen(name: string): boolean {
 
 const groups = computed(() => {
   const out: { name: string; games: Game[] }[] = []
-  // 三种长期内置的基础分类，排在玩家自定义分类前面；每个游戏恰好属于其中一组。
-  for (const [name, match] of [
-    ['网游', (g: Game) => g.playMode === 'online'],
-    ['含联机', (g: Game) => g.playMode === 'hybrid'],
-    ['纯单机', (g: Game) => g.playMode !== 'online' && g.playMode !== 'hybrid'],
-  ] as const) {
-    const kind = props.games.filter(match)
-    if (kind.length) out.push({ name, games: kind })
-  }
   for (const c of props.categories) {
     const games = props.games.filter((g) => g.categories.includes(c.name))
     if (games.length) out.push({ name: c.name, games })
@@ -96,7 +99,14 @@ const groups = computed(() => {
 <template>
   <aside class="sidebar">
     <div class="sidebar-search">
-      <input id="game-search" v-model="query" type="search" placeholder="搜索游戏、路径或分类" aria-label="搜索游戏" />
+      <input
+        id="game-search"
+        v-model="query"
+        type="search"
+        placeholder="搜索游戏、路径或分类"
+        aria-label="搜索游戏"
+        title="搜索游戏名、路径、自定义分类或联机方式"
+      />
       <div class="view-toggle" role="group" aria-label="列表显示方式">
         <button
           :class="{ active: view === 'flat' }"
@@ -110,8 +120,8 @@ const groups = computed(() => {
         </button>
         <button
           :class="{ active: view === 'tree' }"
-          title="按分类树显示"
-          aria-label="按分类树显示"
+          title="按自定义分类分组显示"
+          aria-label="按自定义分类分组显示"
           @click="setView('tree')"
         >
           <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round">
@@ -123,10 +133,16 @@ const groups = computed(() => {
         </button>
       </div>
     </div>
+    <!-- 三个筛选条件保持一行；管理分类收在分类下拉底部。 -->
     <div class="sidebar-filter">
       <FilterDropdown v-model="status" :options="statusOptions" />
-      <FilterDropdown v-model="filter" :options="filterOptions" />
-      <button class="mini" title="新建、改名、删除分类或调整顺序" @click="$emit('manageCategories')">管理分类</button>
+      <FilterDropdown v-model="mode" :options="modeOptions" />
+      <FilterDropdown
+        v-model="filter"
+        :options="filterOptions"
+        action-label="管理分类…"
+        @action="$emit('manageCategories')"
+      />
     </div>
 
     <ul v-if="view === 'flat'" class="game-list">

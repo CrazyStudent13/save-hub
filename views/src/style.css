@@ -341,11 +341,11 @@ input::placeholder {
   user-select: none;
 }
 
-/* 筛选：状态下拉、分类下拉加管理入口。 */
+/* 筛选保持一行：状态、联机方式、分类三个下拉；管理分类收在分类下拉底部。 */
 .sidebar-filter {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: 4px;
   padding: 8px;
   border-bottom: 1px solid var(--border);
 }
@@ -357,10 +357,12 @@ input::placeholder {
   color: var(--muted);
 }
 
-/* 两个下拉并排分这一行的宽度，「管理分类」实在挤不下就换行。 */
+/* 三个下拉等分这一行；文案用 short（状态/联机/分类），完整选项在弹出面板里。 */
 .sidebar-filter .filter-btn {
   flex: 1 1 0;
-  min-width: 72px;
+  min-width: 0;
+  gap: 4px;
+  padding: 0 6px;
 }
 
 /* 自定义下拉：按钮和弹出的选项都是同一套圆角。 */
@@ -413,6 +415,13 @@ input::placeholder {
 .filter-item.active {
   color: var(--accent);
   font-weight: 600;
+}
+
+.filter-action {
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  color: var(--muted);
 }
 
 .filter-check {
