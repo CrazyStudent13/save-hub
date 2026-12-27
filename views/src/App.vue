@@ -8,8 +8,18 @@ import CategoryManager from './components/CategoryManager.vue'
 import CategoryMenu from './components/CategoryMenu.vue'
 import ContextMenu, { type MenuItem } from './components/ContextMenu.vue'
 import FileRestoreDialog from './components/FileRestoreDialog.vue'
+import FilterDropdown from './components/FilterDropdown.vue'
+import UiIcon from './components/UiIcon.vue'
 import { initTheme } from './theme'
 import { Service, currentSnapshotIn, emptyFileView, errText, formatSize, normalizeGame } from './api'
+import {
+  compareGameNames,
+  gameDisplayName,
+  gameNameSearchText,
+  languageOptionsForGames,
+  nameLanguage,
+  setNameLanguage,
+} from './displayLanguage'
 import type {
   CategoryView,
   FileView,
@@ -32,6 +42,11 @@ const storage = ref<StorageInfo | null>(null)
 const settingsOpen = ref(false)
 const settingsPage = ref<SettingsPage>('storage')
 const settings = ref<SettingsView | null>(null)
+const languageOptions = computed(() => languageOptionsForGames(games.value))
+const nameLanguageModel = computed<string | null>({
+  get: () => nameLanguage.value,
+  set: (value) => setNameLanguage(value),
+})
 
 // ---- 筛选 ----
 const categories = ref<CategoryView[]>([])
@@ -73,14 +88,16 @@ const shownGames = computed(() => {
     return g.categories.includes(catFilter.value)
   })
   const q = query.value.trim().toLowerCase()
-  if (!q) return matched
-  return matched.filter(
-    (g) =>
-      g.name.toLowerCase().includes(q) ||
-      g.path.toLowerCase().includes(q) ||
-      playModeText(g).includes(q) ||
-      g.categories.some((c) => c.toLowerCase().includes(q)),
-  )
+  const filtered = !q
+    ? matched
+    : matched.filter(
+        (g) =>
+          gameNameSearchText(g).includes(q) ||
+          g.path.toLowerCase().includes(q) ||
+          playModeText(g).includes(q) ||
+          g.categories.some((c) => c.toLowerCase().includes(q)),
+      )
+  return filtered.slice().sort(compareGameNames)
 })
 
 // 三种联机方式的显示名；没列入已知网游/含联机名单的按纯单机处理。
@@ -323,7 +340,7 @@ async function onAddGame() {
     if (!path) return
     const game = normalizeGame(await Service.AddGame(path))
     selectedId.value = game.id
-    return `已添加「${game.name}」`
+    return `已添加「${gameDisplayName(game)}」`
   })
 }
 
@@ -364,13 +381,14 @@ async function onStorageChanged() {
 async function onLaunch(game: Game) {
   await run(async () => {
     await Service.LaunchGame(game.id)
-    return `已尝试启动「${game.name}」，游戏窗口可能要等几秒才出来`
+    return `已尝试启动「${gameDisplayName(game)}」，游戏窗口可能要等几秒才出来`
   })
 }
 
 async function onRenameGame(game: Game) {
-  const name = await ask({ title: '重命名游戏', inputLabel: '名称', value: game.name, required: true })
-  if (name === null || name === game.name) return
+  const currentName = gameDisplayName(game)
+  const name = await ask({ title: '重命名游戏', inputLabel: '名称', value: currentName, required: true })
+  if (name === null || name === currentName) return
   await run(() => Service.RenameGame(game.id, name))
 }
 
@@ -394,7 +412,7 @@ async function onSetInstallDir(game: Game) {
     const path = await Service.PickInstallDir()
     if (!path) return
     await Service.SetInstallDir(game.id, path)
-    return `已把「${game.name}」的安装目录设为 ${path}`
+    return `已把「${gameDisplayName(game)}」的安装目录设为 ${path}`
   })
 }
 
@@ -403,8 +421,8 @@ async function onRemoveGame(game: Game) {
   const answer = await ask({
     title: '移除游戏',
     message: count
-      ? `「${game.name}」还有 ${count} 份备份存档。移除游戏会把这些备份存档一并删掉，删掉就找不回来了。`
-      : `不再在列表里显示「${game.name}」？之后仍可以用「添加游戏」手动加回来。`,
+      ? `「${gameDisplayName(game)}」还有 ${count} 份备份存档。移除游戏会把这些备份存档一并删掉，删掉就找不回来了。`
+      : `不再在列表里显示「${gameDisplayName(game)}」？之后仍可以用「添加游戏」手动加回来。`,
     confirmText: count ? '移除并删除备份存档' : '移除',
     danger: true,
   })
@@ -748,7 +766,7 @@ async function onClearKept(game: Game) {
   const count = game.snapshots.filter((s) => !s.slotId).length
   const answer = await ask({
     title: '清空旧备份存档',
-    message: `删除「${game.name}」的全部 ${count} 份旧备份存档？当前备份存档不受影响。删除后无法恢复。`,
+    message: `删除「${gameDisplayName(game)}」的全部 ${count} 份旧备份存档？当前备份存档不受影响。删除后无法恢复。`,
     confirmText: '清空',
     danger: true,
   })
@@ -856,6 +874,14 @@ async function onRestoreFile(file: string) {
       </span>
       <span class="toolbar-spacer" />
       <span v-if="busy" class="busy"><span class="spinner" aria-hidden="true" />处理中…</span>
+      <div v-if="languageOptions.length" class="toolbar-language">
+        <UiIcon name="globe" class="toolbar-language-icon" />
+        <FilterDropdown
+          v-model="nameLanguageModel"
+          :options="languageOptions"
+          aria-label="切换游戏名称的显示语言"
+        />
+      </div>
       <button :disabled="busy" title="重新在本机找一遍存档目录" @click="onRefresh">重新嗅探</button>
       <button :disabled="busy" @click="onAddGame">添加游戏</button>
       <span class="toolbar-divider" />
@@ -983,6 +1009,7 @@ async function onRestoreFile(file: string) {
       v-if="settingsOpen"
       v-model:page="settingsPage"
       :settings="settings"
+      :language-options="languageOptions"
       @close="settingsOpen = false"
       @changed="onStorageChanged"
       @saved="refreshSettings"

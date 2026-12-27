@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { currentSnapshotIn, formatSize, originLabel, platformLabel } from '../api'
+import { gameDisplayName } from '../displayLanguage'
 import type { CategoryView, Game, SaveFilesState, SaveLayoutState, SaveSlotView, SnapshotView } from '../api'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 import FileViewPanel from './FileViewPanel.vue'
@@ -249,7 +250,7 @@ const autoSlots = computed(() => props.slots.slots.filter((s) => s.auto))
     <section class="detail-game">
       <header class="detail-head">
         <div class="detail-title">
-          <h1>{{ game.name }}</h1>
+          <h1>{{ gameDisplayName(game) }}</h1>
         </div>
         <div class="detail-actions">
           <button :disabled="busy || !game.canLaunch" :title="launchTitle" @click="emit('launch')">启动</button>

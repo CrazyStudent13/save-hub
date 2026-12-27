@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 列表里的一行游戏：平铺和分类树两种模式都用它。分类标签只在右侧详情里显示，行上不占位置。
 import { currentSnapshotIn, platformLabel } from '../api'
+import { gameDisplayName } from '../displayLanguage'
 import type { Game } from '../api'
 
 defineProps<{ game: Game; selectedId: string | null }>()
@@ -32,7 +33,7 @@ const unconfirmedTitle =
 
 // 悬停提示里带上名字、分类和安装状态，行太窄看不全的时候有用。
 function rowTitle(game: Game): string {
-  const lines = [game.name]
+  const lines = [gameDisplayName(game)]
   const source = platformLabel[game.platform] ?? (game.source === 'manual' ? '手动添加' : '来源未识别')
   lines.push(`来源：${source}`)
   if (game.categories.length) lines.push(`分类：${game.categories.join('、')}`)
@@ -61,9 +62,9 @@ function rowTitle(game: Game): string {
     @contextmenu.prevent="$emit('menu', game, $event.clientX, $event.clientY)"
   >
     <img v-if="game.iconUrl" class="game-icon" :src="game.iconUrl" alt="" loading="lazy" />
-    <span v-else class="game-icon placeholder" aria-hidden="true">{{ game.name.slice(0, 1).toUpperCase() }}</span>
+    <span v-else class="game-icon placeholder" aria-hidden="true">{{ gameDisplayName(game).slice(0, 1).toUpperCase() }}</span>
     <span class="game-title">
-      <span class="game-name">{{ game.name }}</span>
+      <span class="game-name">{{ gameDisplayName(game) }}</span>
       <!-- 照 Steam 的写法。名字和后缀分开放：名字再长也是它先截断，「正在运行」始终露出来。 -->
       <span v-if="game.running.length" class="running-suffix">- 正在运行</span>
     </span>

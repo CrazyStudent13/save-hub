@@ -59,7 +59,7 @@ export const MODE_MIGRATE = 'migrate'
 // 界面上到处写 `?.` 太啰嗦，取到数据时统一换成空数组，用这组不带 null 的类型。
 export type Game = Omit<
   GameView,
-  'exeNames' | 'slots' | 'snapshots' | 'running' | 'categories' | 'iconUrl'
+  'exeNames' | 'slots' | 'snapshots' | 'running' | 'categories' | 'iconUrl' | 'localizedNames'
 > & {
   exeNames: string[]
   slots: Slot[]
@@ -67,9 +67,14 @@ export type Game = Omit<
   running: string[]
   categories: string[]
   iconUrl: string // 提取到图标时的地址；空表示没有，界面显示占位符
+  localizedNames: Record<string, string> // 多语言标题：语言代码 → 标题
 }
 
 export function normalizeGame(g: GameView): Game {
+  const localizedNames: Record<string, string> = {}
+  for (const [code, title] of Object.entries(g.localizedNames ?? {})) {
+    if (title) localizedNames[code] = title
+  }
   return {
     ...g,
     exeNames: g.exeNames ?? [],
@@ -78,6 +83,8 @@ export function normalizeGame(g: GameView): Game {
     running: g.running ?? [],
     categories: g.categories ?? [],
     iconUrl: g.iconUrl ?? '',
+    nameEdited: g.nameEdited ?? false,
+    localizedNames,
   }
 }
 

@@ -6,7 +6,9 @@ import icon from '../../../build/appicon.svg'
 import { MODE_MIGRATE, MODE_SWITCH, Service, errText, formatSize } from '../api'
 import type { DataDirCheck, SettingsView } from '../api'
 import { setTheme, THEME_OPTIONS, type ThemePref } from '../theme'
+import { nameLanguage, setNameLanguage } from '../displayLanguage'
 import DialogFrame from './DialogFrame.vue'
+import FilterDropdown from './FilterDropdown.vue'
 
 export type SettingsPage = 'storage' | 'appearance' | 'ai' | 'account' | 'about'
 
@@ -18,7 +20,10 @@ const pages: { id: SettingsPage; label: string }[] = [
   { id: 'about', label: '关于' },
 ]
 
-const props = defineProps<{ settings: SettingsView | null }>()
+const props = defineProps<{
+  settings: SettingsView | null
+  languageOptions: { value: string; label: string }[]
+}>()
 const page = defineModel<SettingsPage>('page', { required: true })
 const emit = defineEmits<{ close: []; changed: []; saved: []; error: [message: string] }>()
 
@@ -144,6 +149,19 @@ async function onThemePick(value: ThemePref) {
   }
 }
 
+const themeOptions = THEME_OPTIONS.map((option) => ({ value: option.value as string, label: option.label }))
+const themeModel = computed<string | null>({
+  get: () => themePref.value || null,
+  set: (value) => {
+    if (value === 'system' || value === 'light' || value === 'dark') void onThemePick(value)
+  },
+})
+
+const nameLanguageModel = computed<string | null>({
+  get: () => nameLanguage.value,
+  set: (value) => setNameLanguage(value),
+})
+
 // ---- 关于页 ----
 const siteHost = computed(() => {
   const site = props.settings?.site
@@ -257,17 +275,24 @@ const siteHost = computed(() => {
               <div class="setting-group">
                 <div class="setting-label">主题</div>
                 <div class="setting-value">
-                  <div class="choice-options">
-                    <label v-for="option in THEME_OPTIONS" :key="option.value">
-                      <input
-                        type="radio"
-                        :value="option.value"
-                        :checked="themePref === option.value"
-                        @change="onThemePick(option.value)"
-                      />
-                      <span>{{ option.label }}</span>
-                    </label>
+                  <div v-if="themePref" class="setting-dropdown">
+                    <FilterDropdown v-model="themeModel" :options="themeOptions" aria-label="界面主题" />
                   </div>
+                </div>
+              </div>
+              <div v-if="languageOptions.length" class="setting-group">
+                <div class="setting-label">名称语言</div>
+                <div class="setting-value">
+                  <div class="setting-dropdown">
+                    <FilterDropdown
+                      v-model="nameLanguageModel"
+                      :options="languageOptions"
+                      aria-label="游戏名称显示语言"
+                    />
+                  </div>
+                  <p class="setting-hint">
+                    游戏列表和详情里显示的名称语言；没有对应标题时回退到原名。你自己改过名的游戏不随这里切换。
+                  </p>
                 </div>
               </div>
             </template>

@@ -7,7 +7,7 @@ import { computed, ref } from 'vue'
 export type FilterOption = { value: string | null; label: string; short?: string }
 
 // actionLabel 可选：下拉底部追加一个操作项（比如分类下拉里的「管理分类…」）。
-const props = defineProps<{ options: FilterOption[]; actionLabel?: string }>()
+const props = defineProps<{ options: FilterOption[]; actionLabel?: string; ariaLabel?: string }>()
 const emit = defineEmits<{ action: [] }>()
 const model = defineModel<string | null>({ required: true })
 
@@ -45,7 +45,13 @@ function runAction() {
 </script>
 
 <template>
-  <button ref="btn" class="filter-btn" :aria-label="current?.label" :title="current?.label" @click="toggle">
+  <button
+    ref="btn"
+    class="filter-btn"
+    :aria-label="ariaLabel ?? current?.label"
+    :title="ariaLabel ?? current?.label"
+    @click="toggle"
+  >
     <span class="filter-label">{{ current?.short ?? current?.label }}</span>
     <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M2.5 4.5L6 8l3.5-3.5" />
