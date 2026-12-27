@@ -1,3 +1,13 @@
+/* 整页滚动条始终预留位置：在长页面和短页面之间切换时，版心不会左右跳动。 */
+html {
+  scrollbar-gutter: stable;
+}
+
+/* 发布记录多起来后侧栏也会滚动；同样预留位置，展开时间线时侧栏内容不抖动。 */
+.VPSidebar {
+  scrollbar-gutter: stable;
+}
+
 /* 版本一览是五列表格；只放宽正文，不改布局宽度，避免窄屏时侧边栏被压缩。 */
 .VPContent .VPDoc .content-container,
 .VPContent .VPDoc.has-aside .content-container {

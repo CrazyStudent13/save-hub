@@ -284,6 +284,18 @@ input::placeholder {
   overflow: auto;
 }
 
+/* 可能随内容出现/消失的纵向滚动条：始终预留右侧槽位，避免卡片和按钮左右跳动。
+   弹出菜单（.pop）是一次性出现的，不在这里预留。 */
+.content,
+.game-list,
+.other-list,
+.modal-body,
+.file-list,
+.file-preview,
+.settings-page {
+  scrollbar-gutter: stable;
+}
+
 /* ---- 左侧列表 ---- */
 .sidebar {
   display: flex;
