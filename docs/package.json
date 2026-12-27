@@ -1,0 +1,14 @@
+{
+  "name": "save-hub-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev --port 5173",
+    "build": "vitepress build",
+    "preview": "vitepress preview --port 4173"
+  },
+  "devDependencies": {
+    "gray-matter": "4.0.3",
+    "vitepress": "1.6.4"
+  }
+}

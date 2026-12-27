@@ -1,10 +1,13 @@
 # dependencies
 views/node_modules/
+docs/node_modules/
 
 # build output
 bin/
 build/bin/
 views/dist/
+docs/.vitepress/cache/
+docs/.vitepress/dist/
 # wails3 build 在 Windows 上会临时生成到仓库根目录
 *.syso
 # wails3 package 会把 WebView2 引导程序下载到这里，是二进制文件

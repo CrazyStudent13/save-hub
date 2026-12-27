@@ -1,0 +1,41 @@
+/* 版本一览是五列表格；只放宽正文，不改布局宽度，避免窄屏时侧边栏被压缩。 */
+.VPContent .VPDoc .content-container,
+.VPContent .VPDoc.has-aside .content-container {
+  max-width: 1080px;
+}
+
+/* 发布记录侧边栏时间线：竖线 + 每个版本一个圆点。
+   直接复用 nest-article 文档站的视觉结构，入口仍是 /releases。 */
+.VPSidebar .VPSidebarItem.level-0:has(a.link[href*='/releases']) > .items {
+  position: relative;
+}
+
+.VPSidebar .VPSidebarItem.level-0:has(a.link[href*='/releases']) > .items::before {
+  content: '';
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  left: 3px;
+  width: 1px;
+  background-color: var(--vp-c-brand-3);
+  opacity: 0.5;
+}
+
+.VPSidebar .VPSidebarItem.level-1:has(> .item > a.link[href*='/releases']) {
+  position: relative;
+  padding-left: 20px;
+}
+
+.VPSidebar .VPSidebarItem.level-1:has(> .item > a.link[href*='/releases'])::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  z-index: 1;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--vp-c-brand-1);
+  box-shadow: 0 0 0 3px var(--vp-c-bg);
+  transform: translateY(-50%);
+}
