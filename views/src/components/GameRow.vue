@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 列表里的一行游戏：平铺和分类树两种模式都用它。分类标签只在右侧详情里显示，行上不占位置。
-import { currentSnapshotIn } from '../api'
+import { currentSnapshotIn, platformLabel } from '../api'
 import type { Game } from '../api'
 
 defineProps<{ game: Game; selectedId: string | null }>()
@@ -33,6 +33,8 @@ const unconfirmedTitle =
 // 悬停提示里带上名字、分类和安装状态，行太窄看不全的时候有用。
 function rowTitle(game: Game): string {
   const lines = [game.name]
+  const source = platformLabel[game.platform] ?? (game.source === 'manual' ? '手动添加' : '来源未识别')
+  lines.push(`来源：${source}`)
   if (game.categories.length) lines.push(`分类：${game.categories.join('、')}`)
   if (game.playMode === 'online') lines.push('联机方式：网游（在线游戏，进度主要保存在服务器）')
   else if (game.playMode === 'hybrid') lines.push('联机方式：单机为主，带在线模式（本地仍有单机存档）')

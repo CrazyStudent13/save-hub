@@ -100,6 +100,17 @@ export const originLabel: Record<string, string> = {
   replaced: '被新备份存档顶替',
 }
 
+// 游戏安装来源（平台）对应的显示名。值和 Go 侧 scan.Platform* 常量一致。
+export const platformLabel: Record<string, string> = {
+  steam: 'Steam',
+  epic: 'Epic',
+  gog: 'GOG',
+  ea: 'EA',
+  ubisoft: 'Ubisoft',
+  xbox: 'Xbox',
+  battlenet: '战网',
+}
+
 // 游戏当前的整套备份：放在存档位里的那一份。留底不算。
 export function currentSnapshotIn(game: Game): SnapshotView | undefined {
   return game.snapshots.find((s) => s.slotId)

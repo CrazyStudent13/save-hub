@@ -20,6 +20,18 @@
   --text-dim: #8a8a8a;
   --running: #2e8b3c;
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+  --tag-platform-bg: #e3eefb;
+  --tag-platform-border: #aac8e9;
+  --tag-platform-text: #1f4f82;
+  --tag-engine-bg: #ede6fa;
+  --tag-engine-border: #c9b8e8;
+  --tag-engine-text: #513a85;
+  --tag-single-bg: #e4f4e8;
+  --tag-single-border: #b0d4bb;
+  --tag-single-text: #245f36;
+  --tag-online-bg: #fbe4e1;
+  --tag-online-border: #e1b1ab;
+  --tag-online-text: #97372d;
   --radius: 4px;
   font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB",
     "Noto Sans CJK SC", system-ui, sans-serif;
@@ -47,6 +59,18 @@
   --text-dim: #868686;
   --running: #7ddb8a;
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  --tag-platform-bg: #20364f;
+  --tag-platform-border: #3b6088;
+  --tag-platform-text: #b4d3f5;
+  --tag-engine-bg: #322c4a;
+  --tag-engine-border: #554b7d;
+  --tag-engine-text: #d0c3f5;
+  --tag-single-bg: #213c2d;
+  --tag-single-border: #3c6a4d;
+  --tag-single-text: #b0e3bd;
+  --tag-online-bg: #462924;
+  --tag-online-border: #81473e;
+  --tag-online-text: #f5b8ae;
 }
 
 * {
@@ -653,9 +677,15 @@ input::placeholder {
 
 .detail-tags {
   display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+  gap: 4px;
+}
+
+.detail-tags-row {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
-  margin-top: 8px;
   gap: 4px 6px;
 }
 
@@ -664,6 +694,59 @@ input::placeholder {
   margin-right: 2px;
   color: var(--muted);
   font-size: 12px;
+}
+
+/* 系统标签：来源、引擎、联机方式等统一放在详情页的标签区块里。 */
+.tag {
+  flex: none;
+  max-width: 100%;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.tag.platform {
+  border-color: var(--tag-platform-border);
+  background: var(--tag-platform-bg);
+  color: var(--tag-platform-text);
+}
+
+.tag.engine {
+  border-color: var(--tag-engine-border);
+  background: var(--tag-engine-bg);
+  color: var(--tag-engine-text);
+}
+
+.tag.single {
+  border-color: var(--tag-single-border);
+  background: var(--tag-single-bg);
+  color: var(--tag-single-text);
+}
+
+.tag.hybrid {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.tag.online {
+  border-color: var(--tag-online-border);
+  background: var(--tag-online-bg);
+  color: var(--tag-online-text);
+}
+
+.tag.muted {
+  color: var(--muted);
+}
+
+.tag.warn {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-text);
 }
 
 /* ---- 右侧详情 ---- */
@@ -698,14 +781,6 @@ input::placeholder {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--muted);
-}
-
-.detail-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 4px;
   color: var(--muted);
 }
 

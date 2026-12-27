@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { currentSnapshotIn, formatSize, originLabel } from '../api'
+import { currentSnapshotIn, formatSize, originLabel, platformLabel } from '../api'
 import type { CategoryView, Game, SaveFilesState, SaveLayoutState, SaveSlotView, SnapshotView } from '../api'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 import FileViewPanel from './FileViewPanel.vue'
@@ -171,7 +171,44 @@ const engineLabel: Record<string, string> = {
   godot: 'Godot',
   'steam-emu': 'Steam 模拟器',
   rpgmaker: 'RPG Maker',
+  rage: 'RAGE 引擎',
 }
+
+type TagTone = 'platform' | 'engine' | 'single' | 'hybrid' | 'online' | 'warn' | 'muted'
+type InfoTag = { label: string; title: string; tone: TagTone }
+
+const playModeLabels: Record<string, { label: string; title: string; tone: TagTone }> = {
+  online: { label: '网游', title: '联机方式：网游。进度主要保存在服务器，本地目录通常只有设置和缓存', tone: 'online' },
+  hybrid: { label: '含联机', title: '联机方式：含联机。买断制单机为主，另带在线模式；本地仍有真实的单机存档', tone: 'hybrid' },
+  single: { label: '纯单机', title: '联机方式：纯单机。本地有真实存档，可离线游玩', tone: 'single' },
+}
+
+// 系统标签：来源平台、引擎、联机方式和未确认，统一放在详情页顶部的标签区块里。
+const infoTags = computed<InfoTag[]>(() => {
+  const tags: InfoTag[] = []
+  const platform = platformLabel[props.game.platform]
+  if (platform) {
+    const appID = props.game.platform === 'steam' && props.game.steamAppId ? `，Steam AppID ${props.game.steamAppId}` : ''
+    tags.push({ label: platform, title: `来源：${platform}${appID}`, tone: 'platform' })
+  } else if (props.game.source === 'manual') {
+    tags.push({ label: '手动添加', title: '来源：手动添加，没有识别到官方平台的安装记录', tone: 'muted' })
+  } else {
+    tags.push({
+      label: '来源未识别',
+      title: '没有识别到官方平台的安装记录（Steam、Epic 等），可能来自其他渠道或独立安装包；清理前请确认',
+      tone: 'warn',
+    })
+  }
+  const engine = engineLabel[props.game.kind] ?? props.game.kind
+  if (engine) tags.push({ label: engine, title: `引擎：${engine}`, tone: 'engine' })
+  else tags.push({ label: '引擎未识别', title: '没有识别到明确的引擎特征', tone: 'muted' })
+  const mode = playModeLabels[props.game.playMode] ?? playModeLabels.single
+  tags.push({ label: mode.label, title: mode.title, tone: mode.tone })
+  if (!props.game.trusted) {
+    tags.push({ label: '未确认', title: '嗅探时没有找到明确的引擎特征，请确认这确实是存档目录', tone: 'warn' })
+  }
+  return tags
+})
 
 // 头部的分类标签，按分类总名单的顺序排，和左边分类树里一致。
 const gameTags = computed(() =>
@@ -212,25 +249,7 @@ const autoSlots = computed(() => props.slots.slots.filter((s) => s.auto))
     <section class="detail-game">
       <header class="detail-head">
         <div class="detail-title">
-          <h1>
-            {{ game.name }}
-            <span v-if="!game.trusted" class="badge" title="嗅探时没有找到明确的引擎特征，请确认这确实是存档目录">未确认</span>
-            <span
-              v-if="game.playMode === 'online'"
-              class="badge"
-              title="联机方式：网游。进度主要保存在服务器，本地目录通常只有设置和缓存"
-            >网游</span>
-            <span
-              v-else-if="game.playMode === 'hybrid'"
-              class="badge"
-              title="联机方式：含联机。买断制单机为主，另带在线模式；本地仍有真实的单机存档"
-            >含联机</span>
-            <span v-else class="badge" title="联机方式：纯单机。本地有真实存档，可离线游玩">纯单机</span>
-          </h1>
-          <div class="detail-meta">
-            <span v-if="game.kind">{{ engineLabel[game.kind] ?? game.kind }}</span>
-            <span v-if="game.steamAppId">Steam {{ game.steamAppId }}</span>
-          </div>
+          <h1>{{ game.name }}</h1>
         </div>
         <div class="detail-actions">
           <button :disabled="busy || !game.canLaunch" :title="launchTitle" @click="emit('launch')">启动</button>
@@ -255,10 +274,22 @@ const autoSlots = computed(() => props.slots.slots.filter((s) => s.auto))
         </div>
       </header>
 
-      <!-- 分类标签单独占一行，不挤在标题和操作按钮旁边。 -->
-      <div v-if="gameTags.length" class="detail-tags">
-        <span class="detail-tags-label">分类</span>
-        <span v-for="c in gameTags" :key="c" class="chip">{{ c }}</span>
+      <!-- 系统标签和自定义分类各占一行，统一收在标签区块里，不散在标题两边。 -->
+      <div class="detail-tags">
+        <div class="detail-tags-row">
+          <span class="detail-tags-label">标签</span>
+          <span
+            v-for="tag in infoTags"
+            :key="tag.label + tag.title"
+            class="tag"
+            :class="tag.tone"
+            :title="tag.title"
+          >{{ tag.label }}</span>
+        </div>
+        <div v-if="gameTags.length" class="detail-tags-row">
+          <span class="detail-tags-label">分类</span>
+          <span v-for="c in gameTags" :key="c" class="chip">{{ c }}</span>
+        </div>
       </div>
 
       <div class="install-line">
