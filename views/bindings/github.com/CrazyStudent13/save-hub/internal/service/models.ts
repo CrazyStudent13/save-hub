@@ -123,6 +123,16 @@ export interface DataDirCheck {
 export interface GameView {
     "id": string;
     "name": string;
+
+    /**
+     * 用户改过名字：界面不再按语言替换显示名
+     */
+    "nameEdited": boolean;
+
+    /**
+     * 多语言标题：语言代码 → 标题
+     */
+    "localizedNames": { [_ in string]?: string } | null;
     "path": string;
 
     /**

@@ -1180,6 +1180,9 @@ func TestRefreshAddsMergesAndHonoursIgnore(t *testing.T) {
 	if res.Added != 0 || len(games) != 2 || renamed.Name != "空洞骑士" {
 		t.Fatalf("second refresh should add nothing and keep the custom name: added %d, listed %d, renamed = %+v", res.Added, len(games), renamed)
 	}
+	if !renamed.NameEdited {
+		t.Error("renaming a game should mark its name as edited so language switching never overrides it")
+	}
 
 	// 移除之后不会被加回来；新装的游戏会被加进来。
 	if err := f.svc.RemoveGame(mc.ID, false); err != nil {

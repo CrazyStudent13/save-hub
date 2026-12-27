@@ -75,20 +75,22 @@ type Snapshot struct {
 
 // Game 是库里的一个游戏条目，对应本机的一个存档目录。
 type Game struct {
-	ID          string     `json:"id"`
-	Name        string     `json:"name"`
-	Path        string     `json:"path"`
-	Source      string     `json:"source"`      // auto：嗅探到的；manual：用户手动添加的
-	Trusted     bool       `json:"trusted"`     // 嗅探时有明确的引擎特征或预设依据，或者用户从界面成功启动过
-	Kind        string     `json:"kind"`        // 引擎线索，如 unity
-	ExeNames    []string   `json:"exeNames"`    // 预设或用户给的进程名，全小写：名字对上就算游戏在运行
-	InstallDir  string     `json:"installDir"`  // 游戏安装目录，按路径判断是否在运行
-	InstallExes []string   `json:"installExes"` // 安装目录里翻到的全部 exe 名，全小写。只在拿不到进程路径时才按名字认，见 gameproc.Running
-	SteamAppID  string     `json:"steamAppId"`  // 外部标识，日后对服务端的游戏列表用
-	Platform    string     `json:"platform"`    // 安装来源平台：steam、epic 等；没识别出来为空
-	Categories  []string   `json:"categories"`  // 挂着的分类名，按总名单的顺序排
-	Slots       []Slot     `json:"slots"`
-	Snapshots   []Snapshot `json:"snapshots"`
+	ID             string            `json:"id"`
+	Name           string            `json:"name"`
+	NameEdited     bool              `json:"nameEdited"`     // 用户改过名字：界面不再按语言替换显示名
+	LocalizedNames map[string]string `json:"localizedNames"` // 多语言标题：语言代码 → 标题
+	Path           string            `json:"path"`
+	Source         string            `json:"source"`      // auto：嗅探到的；manual：用户手动添加的
+	Trusted        bool              `json:"trusted"`     // 嗅探时有明确的引擎特征或预设依据，或者用户从界面成功启动过
+	Kind           string            `json:"kind"`        // 引擎线索，如 unity
+	ExeNames       []string          `json:"exeNames"`    // 预设或用户给的进程名，全小写：名字对上就算游戏在运行
+	InstallDir     string            `json:"installDir"`  // 游戏安装目录，按路径判断是否在运行
+	InstallExes    []string          `json:"installExes"` // 安装目录里翻到的全部 exe 名，全小写。只在拿不到进程路径时才按名字认，见 gameproc.Running
+	SteamAppID     string            `json:"steamAppId"`  // 外部标识，日后对服务端的游戏列表用
+	Platform       string            `json:"platform"`    // 安装来源平台：steam、epic 等；没识别出来为空
+	Categories     []string          `json:"categories"`  // 挂着的分类名，按总名单的顺序排
+	Slots          []Slot            `json:"slots"`
+	Snapshots      []Snapshot        `json:"snapshots"`
 }
 
 // Library 是整个索引。
@@ -416,6 +418,9 @@ func (s *Store) AddGame(g Game) (Game, error) {
 	if g.Categories == nil {
 		g.Categories = []string{}
 	}
+	if g.LocalizedNames == nil {
+		g.LocalizedNames = map[string]string{}
+	}
 	if g.Snapshots == nil {
 		g.Snapshots = []Snapshot{}
 	}
@@ -441,6 +446,7 @@ func (s *Store) RenameGame(gameID, name string) error {
 			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
 		}
 		g.Name = name
+		g.NameEdited = true
 		return nil
 	})
 }
@@ -837,6 +843,9 @@ func normalize(l *Library) {
 		g.Snapshots = filled(g.Snapshots)
 		g.ExeNames = filled(g.ExeNames)
 		g.Categories = filled(g.Categories)
+		if g.LocalizedNames == nil {
+			g.LocalizedNames = map[string]string{}
+		}
 	}
 }
 

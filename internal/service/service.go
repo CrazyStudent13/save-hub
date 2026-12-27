@@ -90,29 +90,31 @@ func New(st *store.Store, roots scan.Roots, env Env) *Service {
 
 // GameView 是给前端看的一款游戏：库里的条目加上此刻的本地状态。
 type GameView struct {
-	ID           string         `json:"id"`
-	Name         string         `json:"name"`
-	Path         string         `json:"path"`
-	Source       string         `json:"source"`     // auto：嗅探到的；manual：手动添加的
-	Trusted      bool           `json:"trusted"`    // false 表示嗅探时没有明确依据、也没从界面启动过，界面标「未确认」
-	Kind         string         `json:"kind"`       // 引擎线索，如 unity
-	ExeNames     []string       `json:"exeNames"`   // 用来判断是否在运行的进程名
-	SteamAppID   string         `json:"steamAppId"` // 外部标识
-	Platform     string         `json:"platform"`   // 安装来源平台：steam、epic 等；没识别出来为空
-	InstallDir   string         `json:"installDir"` // 安装目录：Steam 清单、注册表、按名字猜的，或者用户指定的
-	Categories   []string       `json:"categories"` // 挂着的分类名
-	IconURL      string         `json:"iconUrl"`    // 图标的地址，提取不到时为空，界面显示占位符
-	Slots        []store.Slot   `json:"slots"`
-	Snapshots    []SnapshotView `json:"snapshots"`    // 新的在前
-	Present      bool           `json:"present"`      // 存档目录还在不在
-	TooLarge     bool           `json:"tooLarge"`     // 超过单份上限，备份不了
-	InstallState string         `json:"installState"` // InstallYes、InstallNo 或 InstallUnknown
-	CanLaunch    bool           `json:"canLaunch"`    // 知不知道怎么启动这款游戏
-	LocalSize    int64          `json:"localSize"`
-	LocalFiles   int            `json:"localFiles"`
-	LocalTime    string         `json:"localTime"` // 最近一次改动的时间，目录里没有文件时为空
-	Running      []string       `json:"running"`   // 对得上的进程名；空表示没查到在运行
-	PlayMode     string         `json:"playMode"`  // gamemode 的判断：online=纯网游，hybrid=单机为主带在线模式，空=普通单机/未列入
+	ID             string            `json:"id"`
+	Name           string            `json:"name"`
+	NameEdited     bool              `json:"nameEdited"`     // 用户改过名字：界面不再按语言替换显示名
+	LocalizedNames map[string]string `json:"localizedNames"` // 多语言标题：语言代码 → 标题
+	Path           string            `json:"path"`
+	Source         string            `json:"source"`     // auto：嗅探到的；manual：手动添加的
+	Trusted        bool              `json:"trusted"`    // false 表示嗅探时没有明确依据、也没从界面启动过，界面标「未确认」
+	Kind           string            `json:"kind"`       // 引擎线索，如 unity
+	ExeNames       []string          `json:"exeNames"`   // 用来判断是否在运行的进程名
+	SteamAppID     string            `json:"steamAppId"` // 外部标识
+	Platform       string            `json:"platform"`   // 安装来源平台：steam、epic 等；没识别出来为空
+	InstallDir     string            `json:"installDir"` // 安装目录：Steam 清单、注册表、按名字猜的，或者用户指定的
+	Categories     []string          `json:"categories"` // 挂着的分类名
+	IconURL        string            `json:"iconUrl"`    // 图标的地址，提取不到时为空，界面显示占位符
+	Slots          []store.Slot      `json:"slots"`
+	Snapshots      []SnapshotView    `json:"snapshots"`    // 新的在前
+	Present        bool              `json:"present"`      // 存档目录还在不在
+	TooLarge       bool              `json:"tooLarge"`     // 超过单份上限，备份不了
+	InstallState   string            `json:"installState"` // InstallYes、InstallNo 或 InstallUnknown
+	CanLaunch      bool              `json:"canLaunch"`    // 知不知道怎么启动这款游戏
+	LocalSize      int64             `json:"localSize"`
+	LocalFiles     int               `json:"localFiles"`
+	LocalTime      string            `json:"localTime"` // 最近一次改动的时间，目录里没有文件时为空
+	Running        []string          `json:"running"`   // 对得上的进程名；空表示没查到在运行
+	PlayMode       string            `json:"playMode"`  // gamemode 的判断：online=纯网游，hybrid=单机为主带在线模式，空=普通单机/未列入
 }
 
 // SnapshotView 是给前端看的一份快照。
@@ -198,6 +200,18 @@ func (s *Service) Refresh() (RefreshResult, error) {
 	}
 	ev := &saveEvidence{cache: map[string]bool{}}
 	accepted := filterCandidates(s.store.Library(), cands, ev)
+	appIDs := make([]string, 0)
+	for _, g := range s.store.Library().Games {
+		if g.SteamAppID != "" {
+			appIDs = append(appIDs, g.SteamAppID)
+		}
+	}
+	for _, c := range accepted {
+		if c.SteamAppID != "" {
+			appIDs = append(appIDs, c.SteamAppID)
+		}
+	}
+	localized := scan.SteamLocalizedNames(s.roots.Steam, appIDs)
 	added := 0
 	err := s.store.Update(func(l *store.Library) error {
 		for i := range l.Games {
@@ -220,6 +234,11 @@ func (s *Service) Refresh() (RefreshResult, error) {
 				if kind := scan.KindFromInstallDir(l.Games[i].InstallDir); kind != "" {
 					l.Games[i].Kind = kind
 					l.Games[i].Trusted = true
+				}
+			}
+			if l.Games[i].SteamAppID != "" {
+				if names := localized[l.Games[i].SteamAppID]; len(names) > 0 {
+					l.Games[i].LocalizedNames = names
 				}
 			}
 		}
@@ -291,6 +310,11 @@ func newAutoGame(c scan.Candidate) store.Game {
 // mergeInto 把嗅探到的新信息补进已有的条目。名字和路径不动，那是用户可能改过的。
 func mergeInto(g *store.Game, c scan.Candidate) {
 	g.Trusted = g.Trusted || c.Trusted
+	// 旧条目里已经改过名字、现在又对不上嗅探名称的，别让按语言显示的名字把它盖掉。
+	if !g.NameEdited && g.Source == store.SourceAuto && g.Name != "" && c.Name != "" &&
+		scan.NormName(g.Name) != scan.NormName(c.Name) {
+		g.NameEdited = true
+	}
 	if g.Kind == "" {
 		g.Kind = c.Kind
 	}
@@ -491,19 +515,21 @@ func (s *Service) ClearKept(gameID string) error {
 // view 把库里的条目和此刻的本地状态拼成前端要的样子。
 func (s *Service) view(g store.Game, procs procTable) GameView {
 	v := GameView{
-		ID:         g.ID,
-		Name:       g.Name,
-		Path:       g.Path,
-		Source:     g.Source,
-		Trusted:    g.Trusted,
-		Kind:       g.Kind,
-		ExeNames:   g.ExeNames,
-		SteamAppID: g.SteamAppID,
-		InstallDir: g.InstallDir,
-		Slots:      g.Slots,
-		Snapshots:  []SnapshotView{},
-		Running:    []string{},
-		PlayMode:   string(gamemode.Classify(g.Name, g.SteamAppID, g.ExeNames, g.InstallDir, g.Path)),
+		ID:             g.ID,
+		Name:           g.Name,
+		NameEdited:     g.NameEdited,
+		LocalizedNames: g.LocalizedNames,
+		Path:           g.Path,
+		Source:         g.Source,
+		Trusted:        g.Trusted,
+		Kind:           g.Kind,
+		ExeNames:       g.ExeNames,
+		SteamAppID:     g.SteamAppID,
+		InstallDir:     g.InstallDir,
+		Slots:          g.Slots,
+		Snapshots:      []SnapshotView{},
+		Running:        []string{},
+		PlayMode:       string(gamemode.Classify(g.Name, g.SteamAppID, g.ExeNames, g.InstallDir, g.Path)),
 	}
 	v.Platform = g.Platform
 	if v.Platform == "" {
