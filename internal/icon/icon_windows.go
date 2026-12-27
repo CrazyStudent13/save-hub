@@ -68,6 +68,12 @@ type bitmapInfo struct {
 	Colors [1]uint32
 }
 
+// monoBitmapInfo 是读 1bpp 掩码用的 BITMAPINFO，需要两个颜色表项。
+type monoBitmapInfo struct {
+	Header bitmapInfoHeader
+	Colors [2]uint32
+}
+
 // Extract 把 exePath 里的主图标存成 dest 指向的 PNG，size 是想要的边长（像素）。
 func Extract(exePath, dest string, size int) error {
 	if size <= 0 {
@@ -134,13 +140,55 @@ func hiconToPNG(hIcon windows.Handle, dest string) error {
 		return fmt.Errorf("读取图标的像素失败")
 	}
 
+	hasAlpha, anyColor := false, false
+	for i := 0; i < w*h; i++ {
+		if buf[i*4+3] != 0 {
+			hasAlpha = true
+		}
+		if buf[i*4] != 0 || buf[i*4+1] != 0 || buf[i*4+2] != 0 {
+			anyColor = true
+		}
+	}
+	// 有些图标的颜色位图 alpha 全是 0，透明信息实际在单色的 AND 掩码里
+	// （例如 32x32、256x256 的资源）。这时用掩码生成 alpha，否则会存下一张空白图。
+	if !hasAlpha && anyColor && ii.hbmMask != 0 {
+		mbmi := monoBitmapInfo{Header: bitmapInfoHeader{
+			Size:        uint32(unsafe.Sizeof(bitmapInfoHeader{})),
+			Width:       int32(w),
+			Height:      -int32(h),
+			Planes:      1,
+			BitCount:    1,
+			Compression: 0,
+		}}
+		stride := (w + 31) / 32 * 4
+		mask := make([]byte, stride*h)
+		if r, _, _ := procGetDIBits.Call(hdc, uintptr(ii.hbmMask), 0, uintptr(h), uintptr(unsafe.Pointer(&mask[0])), uintptr(unsafe.Pointer(&mbmi)), 0); int32(r) > 0 {
+			for y := 0; y < h; y++ {
+				for x := 0; x < w; x++ {
+					a := byte(255)
+					if mask[y*stride+x/8]&(1<<uint(7-x%8)) != 0 {
+						a = 0
+					}
+					buf[(y*w+x)*4+3] = a
+				}
+			}
+		}
+	}
+
 	// 拿到的是 BGRA 一行行排的像素，换成 RGBA。
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	visible := false
 	for i := 0; i < w*h; i++ {
 		img.Pix[i*4+0] = buf[i*4+2]
 		img.Pix[i*4+1] = buf[i*4+1]
 		img.Pix[i*4+2] = buf[i*4+0]
 		img.Pix[i*4+3] = buf[i*4+3]
+		if buf[i*4+3] != 0 {
+			visible = true
+		}
+	}
+	if !visible {
+		return fmt.Errorf("图标没有可见像素")
 	}
 
 	f, err := os.Create(dest)

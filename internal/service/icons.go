@@ -30,10 +30,15 @@ func (s *Service) extractIcons(lib store.Library, guesses []scan.DirGuess) {
 	os.MkdirAll(dir, 0o755)
 	for _, g := range lib.Games {
 		dest := filepath.Join(dir, g.ID+".png")
-		_, cached := os.Stat(dest)
-		// RPG Maker 的旧缓存可能是通用 Game.exe 的默认图标；每次刷新让它按更好的来源重取一次。
-		if cached == nil && g.Kind != "rpgmaker" {
-			continue
+		if _, err := os.Stat(dest); err == nil {
+			visible := icon.IsVisibleIcon(dest)
+			if g.Kind != "rpgmaker" && visible {
+				continue
+			}
+			if !visible {
+				// 全透明或损坏的缓存删掉重提；这次再提不出来就别留一张空白图在界面上。
+				os.Remove(dest)
+			}
 		}
 		src := g.InstallDir
 		if src == "" {
