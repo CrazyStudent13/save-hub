@@ -93,6 +93,7 @@ const shownGames = computed(() => {
     : matched.filter(
         (g) =>
           gameNameSearchText(g).includes(q) ||
+          g.registryKey.toLowerCase().includes(q) ||
           g.path.toLowerCase().includes(q) ||
           playModeText(g).includes(q) ||
           g.categories.some((c) => c.toLowerCase().includes(q)),
@@ -499,7 +500,7 @@ function onMoveCategory(name: string, up: boolean) {
 
 // 列表行上右键弹出的菜单里都有什么。
 function rowMenuItems(game: Game): MenuItem[] {
-  return [
+  const items: MenuItem[] = [
     {
       label: '设置分类…',
       action: () => {
@@ -507,13 +508,16 @@ function rowMenuItems(game: Game): MenuItem[] {
       },
     },
     { label: '重命名…', action: () => onRenameGame(game) },
-    {
+  ]
+  if (!game.registryKey) {
+    items.push({
       label: '打开原始存档位置',
       disabled: !game.present,
       action: () => run(() => Service.OpenPath(game.path)),
-    },
-    { label: '移除…', danger: true, action: () => onRemoveGame(game) },
-  ]
+    })
+  }
+  items.push({ label: '移除…', danger: true, action: () => onRemoveGame(game) })
+  return items
 }
 
 // ---- 存档 ----
@@ -737,16 +741,21 @@ async function onRestoreSlot(game: Game, slot: SaveSlotView) {
 // ---- 快照 ----
 async function onRestore(game: Game, snap: SnapshotView) {
   const where = snap.slotId ? '当前备份存档' : '这份旧备份存档'
+  const target = game.registryKey ? '注册表存档位置' : '原始存档位置'
+  const what = game.registryKey ? 'PlayerPrefs' : '原始存档'
   const answer = await ask({
     title: '全部恢复',
-    message: `把${where}（${snap.time}）整套放回原始存档位置，覆盖现在的全部原始存档？\n恢复前会先把当前的原始存档自动备份一份，不会丢。`,
+    message: `把${where}（${snap.time}）整套放回${target}，覆盖现在的全部${what}？\n恢复前会先把当前的${what}自动备份一份，不会丢。`,
     confirmText: '全部恢复',
     danger: true,
   })
   if (answer === null) return
   await run(async () => {
     const result = await Service.Restore(game.id, snap.id)
-    return (result.warning || '已全部恢复到原始存档') + (result.keptId ? '，恢复前的原始存档已自动备份' : '')
+    return (
+      result.warning ||
+      (game.registryKey ? '已全部恢复到注册表存档' : '已全部恢复到原始存档')
+    ) + (result.keptId ? '，恢复前的原始存档已自动备份' : '')
   })
 }
 

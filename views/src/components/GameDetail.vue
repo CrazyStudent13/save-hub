@@ -19,6 +19,17 @@ const props = defineProps<{
   storageRoot: string // 存档库的位置，用来拼出某份备份存档的文件夹
 }>()
 
+const isRegistry = computed(() => !!props.game.registryKey)
+const savePath = computed(() => (isRegistry.value ? `HKCU\\${props.game.registryKey}` : props.game.path))
+const saveLocationLabel = computed(() => (isRegistry.value ? '注册表存档位置' : '原始存档位置'))
+const rawSectionTitle = computed(() => (isRegistry.value ? '注册表存档' : '原始存档'))
+const localSummary = computed(() => {
+  if (!props.game.present) return ''
+  const time = props.game.localTime ? ` · 改动于 ${props.game.localTime}` : ''
+  const unit = isRegistry.value ? '个注册表值' : '个文件'
+  return `本地 ${props.game.localFiles} ${unit} · ${formatSize(props.game.localSize)}${time}`
+})
+
 const emit = defineEmits<{
   sync: []
   restore: [snapshot: SnapshotView]
@@ -203,6 +214,13 @@ const infoTags = computed<InfoTag[]>(() => {
   const engine = engineLabel[props.game.kind] ?? props.game.kind
   if (engine) tags.push({ label: engine, title: `引擎：${engine}`, tone: 'engine' })
   else tags.push({ label: '引擎未识别', title: '没有识别到明确的引擎特征', tone: 'muted' })
+  if (props.game.registryKey) {
+    tags.push({
+      label: '注册表存档',
+      title: `进度保存在 Windows 注册表 HKCU\\${props.game.registryKey}（Unity PlayerPrefs），不在文件里`,
+      tone: 'engine',
+    })
+  }
   const mode = playModeLabels[props.game.playMode] ?? playModeLabels.single
   tags.push({ label: mode.label, title: mode.title, tone: mode.tone })
   if (!props.game.trusted) {
@@ -220,6 +238,7 @@ const gameTags = computed(() =>
 )
 
 function summary(snap: SnapshotView): string {
+  if (props.game.registryKey) return `注册表存档 · ${formatSize(snap.size)}`
   return `${snap.fileCount} 个文件 · ${formatSize(snap.size)}`
 }
 
@@ -227,6 +246,7 @@ function summary(snap: SnapshotView): string {
 const currentSummary = computed(() => {
   const c = current.value
   if (!c) return ''
+  if (props.game.registryKey) return summary(c)
   // 网游不按存档位统计本地设置/缓存，只报文件数和大小。
   if (props.game.playMode === 'online') return summary(c)
   if (props.slots.state === 'ready' && manualSlots.value.length) {
@@ -330,12 +350,13 @@ const autoSlots = computed(() => props.slots.slots.filter((s) => s.auto))
     <!-- 下半部分一：原始存档。游戏自己目录里的文件，这里只负责看位置和状态。 -->
     <section class="section">
       <div class="section-head">
-        <h2>原始存档</h2>
+        <h2>{{ rawSectionTitle }}</h2>
         <div class="row-actions">
           <button class="primary" :disabled="busy || cannotBackup" :title="syncTitle" @click="emit('sync')">
             同步存档
           </button>
           <button
+            v-if="!game.registryKey"
             class="icon"
             :disabled="!game.present"
             :title="game.present ? '打开原始存档目录' : '原始存档目录不存在，打不开'"
@@ -347,12 +368,9 @@ const autoSlots = computed(() => props.slots.slots.filter((s) => s.auto))
         </div>
       </div>
       <div class="save-where">
-        <span class="save-where-label">原始存档位置</span>
-        <span class="save-path" :title="game.path">{{ game.path }}</span>
-        <span v-if="game.present">
-          本地 {{ game.localFiles }} 个文件 · {{ formatSize(game.localSize) }}
-          <template v-if="game.localTime"> · 改动于 {{ game.localTime }}</template>
-        </span>
+        <span class="save-where-label">{{ saveLocationLabel }}</span>
+        <span class="save-path" :title="savePath">{{ savePath }}</span>
+        <span v-if="game.present">{{ localSummary }}</span>
       </div>
       <div v-if="game.playMode === 'online'" class="banner">
         这是在线游戏（网游）：游戏进度主要保存在服务器，本地目录里的文件多半是设置和缓存。下面只按文件列出备份内容，不按存档位统计，也不提供按存档位的 AI 解读。
@@ -363,10 +381,15 @@ const autoSlots = computed(() => props.slots.slots.filter((s) => s.auto))
         这时备份出来的内容可能不完整。
       </div>
       <div v-else-if="!game.present" class="banner warn">
-        原始存档目录不存在，游戏可能已经卸载或者换了位置。恢复备份存档时会把它重新写回这个位置。
+        <template v-if="game.registryKey">
+          注册表存档不存在，游戏可能还没运行过，或者进度已经被清掉了。恢复备份存档时会把这个注册表位置重新写回来。
+        </template>
+        <template v-else>
+          原始存档目录不存在，游戏可能已经卸载或者换了位置。恢复备份存档时会把它重新写回这个位置。
+        </template>
       </div>
       <div v-else-if="game.tooLarge" class="banner warn">
-        原始存档目录超过了单份 200 MB 的上限，暂时不能备份。
+        {{ game.registryKey ? '注册表存档超过了单份 200 MB 的上限，暂时不能备份。' : '原始存档目录超过了单份 200 MB 的上限，暂时不能备份。' }}
       </div>
     </section>
 
@@ -407,7 +430,7 @@ const autoSlots = computed(() => props.slots.slots.filter((s) => s.auto))
           <button
             class="icon"
             :disabled="busy || current.missing || game.running.length > 0"
-            :title="game.running.length ? '游戏正在运行，先退出游戏' : '全部恢复：把当前备份存档整套放回原始存档位置，覆盖现在的原始存档'"
+            :title="game.running.length ? '游戏正在运行，先退出游戏' : (game.registryKey ? '全部恢复：把当前备份存档整套写回注册表存档位置，覆盖现在的 PlayerPrefs' : '全部恢复：把当前备份存档整套放回原始存档位置，覆盖现在的原始存档')"
             aria-label="全部恢复当前备份存档"
             @click="emit('restore', current)"
           >
@@ -434,6 +457,10 @@ const autoSlots = computed(() => props.slots.slots.filter((s) => s.auto))
 
       <!-- 当前备份存档按游戏里的存档位列出来：一个存档位可能包含多个文件，摘要优先看它的主文件。 -->
       <div v-if="current && !current.missing" class="save-files">
+        <p v-if="game.registryKey" class="save-file-note">
+          注册表存档按整套同步和恢复：同步时导出当前的 Unity PlayerPrefs，恢复时整套写回，不按单个文件或存档位操作。
+        </p>
+        <template v-else>
         <p v-if="game.playMode === 'online'" class="save-file-note">
           这是在线游戏，本地内容不按存档位整理；备份存档里的文件收在下面的「按文件查看」里。
         </p>
@@ -553,6 +580,7 @@ const autoSlots = computed(() => props.slots.slots.filter((s) => s.auto))
             </div>
           </div>
         </CollapsePanel>
+        </template>
       </div>
     </section>
 
@@ -596,13 +624,14 @@ const autoSlots = computed(() => props.slots.slots.filter((s) => s.auto))
             <button
               class="icon"
               :disabled="busy || snap.missing || game.running.length > 0"
-              :title="game.running.length ? '游戏正在运行，先退出游戏' : '全部恢复：把这份旧备份存档整套放回原始存档位置，覆盖现在的原始存档'"
+              :title="game.running.length ? '游戏正在运行，先退出游戏' : (game.registryKey ? '全部恢复：把这份旧备份存档整套写回注册表存档位置，覆盖现在的 PlayerPrefs' : '全部恢复：把这份旧备份存档整套放回原始存档位置，覆盖现在的原始存档')"
               aria-label="全部恢复这份旧备份存档"
               @click="emit('restore', snap)"
             >
               <UiIcon name="restore" />
             </button>
             <button
+              v-if="!game.registryKey"
               class="icon"
               :disabled="busy || snap.missing"
               title="单独恢复：从这份旧备份存档里挑文件放回原始存档，别的不动"

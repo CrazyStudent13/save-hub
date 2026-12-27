@@ -88,6 +88,7 @@ type Game struct {
 	InstallExes    []string          `json:"installExes"` // 安装目录里翻到的全部 exe 名，全小写。只在拿不到进程路径时才按名字认，见 gameproc.Running
 	SteamAppID     string            `json:"steamAppId"`  // 外部标识，日后对服务端的游戏列表用
 	Platform       string            `json:"platform"`    // 安装来源平台：steam、epic 等；没识别出来为空
+	RegistryKey    string            `json:"registryKey"` // 非空：进度在 HKCU 的这个注册表键里（Unity PlayerPrefs），不在文件里
 	Categories     []string          `json:"categories"`  // 挂着的分类名，按总名单的顺序排
 	Slots          []Slot            `json:"slots"`
 	Snapshots      []Snapshot        `json:"snapshots"`

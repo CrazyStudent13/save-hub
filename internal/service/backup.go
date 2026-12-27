@@ -6,6 +6,7 @@ import (
 
 	"github.com/CrazyStudent13/save-hub/internal/archive"
 	"github.com/CrazyStudent13/save-hub/internal/store"
+	"github.com/CrazyStudent13/save-hub/internal/unityprefs"
 )
 
 // 备份结果。
@@ -40,8 +41,8 @@ func (s *Service) Backup(gameID string, slotID string) (BackupResult, error) {
 	if slotID == "" || !hasSlot {
 		return BackupResult{}, fmt.Errorf("%w：存档位 %s", store.ErrNotFound, slotID)
 	}
-	if info, err := os.Stat(g.Path); err != nil || !info.IsDir() {
-		return BackupResult{}, fmt.Errorf("存档目录不存在：%s", g.Path)
+	if err := s.saveSourceAvailable(g); err != nil {
+		return BackupResult{}, err
 	}
 	procs, _ := s.loadProcs()
 	return s.backupInto(g, slot, s.running(g, procs))
@@ -60,8 +61,8 @@ func (s *Service) SyncBackup(gameID string) (BackupResult, error) {
 	if !found {
 		return BackupResult{}, fmt.Errorf("%w：游戏 %s", store.ErrNotFound, gameID)
 	}
-	if info, err := os.Stat(g.Path); err != nil || !info.IsDir() {
-		return BackupResult{}, fmt.Errorf("存档目录不存在：%s", g.Path)
+	if err := s.saveSourceAvailable(g); err != nil {
+		return BackupResult{}, err
 	}
 	procs, _ := s.loadProcs()
 	hits := s.running(g, procs)
@@ -117,6 +118,18 @@ func (s *Service) copySave(g store.Game) (string, archive.Stats, error) {
 	dir, err := s.store.TempDir()
 	if err != nil {
 		return "", archive.Stats{}, err
+	}
+	if g.RegistryKey != "" {
+		if err := unityprefs.WriteSnapshot(g.RegistryKey, dir); err != nil {
+			os.RemoveAll(dir)
+			return "", archive.Stats{}, fmt.Errorf("保存注册表存档失败：%w", err)
+		}
+		stats, err := archive.InspectDir(dir)
+		if err != nil {
+			os.RemoveAll(dir)
+			return "", archive.Stats{}, fmt.Errorf("保存注册表存档失败：%w", err)
+		}
+		return dir, stats, nil
 	}
 	stats, err := archive.CopyDir(g.Path, dir, MaxSourceBytes)
 	if err != nil {

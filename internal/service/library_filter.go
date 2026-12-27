@@ -52,6 +52,9 @@ func candidateStrong(c scan.Candidate) bool {
 	if c.IsPreset() || c.SteamAppID != "" {
 		return true
 	}
+	if c.RegistryKey != "" {
+		return true
+	}
 	if validInstallDir(c.InstallDir) {
 		return true
 	}
@@ -59,7 +62,7 @@ func candidateStrong(c scan.Candidate) bool {
 }
 
 func gameStrong(g store.Game) bool {
-	if g.SteamAppID != "" || validInstallDir(g.InstallDir) {
+	if g.SteamAppID != "" || g.RegistryKey != "" || validInstallDir(g.InstallDir) {
 		return true
 	}
 	return gamemode.Classify(g.Name, g.SteamAppID, g.ExeNames, g.InstallDir, g.Path) != ""

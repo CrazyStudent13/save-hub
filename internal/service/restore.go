@@ -48,6 +48,9 @@ func (s *Service) Restore(gameID string, snapshotID string) (RestoreResult, erro
 	if !ok {
 		return res, fmt.Errorf("%w：快照 %s", store.ErrNotFound, snapshotID)
 	}
+	if g.RegistryKey != "" {
+		return s.restoreRegistry(g, snap)
+	}
 	target := g.Path
 	if err := s.checkSaveDir(target); err != nil {
 		return res, err

@@ -18,6 +18,7 @@ import (
 	"github.com/CrazyStudent13/save-hub/internal/icon"
 	"github.com/CrazyStudent13/save-hub/internal/scan"
 	"github.com/CrazyStudent13/save-hub/internal/store"
+	"github.com/CrazyStudent13/save-hub/internal/unityprefs"
 )
 
 // MaxSourceBytes 是单份存档目录的上限。存档通常很小，超过这个数的多半是
@@ -95,15 +96,16 @@ type GameView struct {
 	NameEdited     bool              `json:"nameEdited"`     // 用户改过名字：界面不再按语言替换显示名
 	LocalizedNames map[string]string `json:"localizedNames"` // 多语言标题：语言代码 → 标题
 	Path           string            `json:"path"`
-	Source         string            `json:"source"`     // auto：嗅探到的；manual：手动添加的
-	Trusted        bool              `json:"trusted"`    // false 表示嗅探时没有明确依据、也没从界面启动过，界面标「未确认」
-	Kind           string            `json:"kind"`       // 引擎线索，如 unity
-	ExeNames       []string          `json:"exeNames"`   // 用来判断是否在运行的进程名
-	SteamAppID     string            `json:"steamAppId"` // 外部标识
-	Platform       string            `json:"platform"`   // 安装来源平台：steam、epic 等；没识别出来为空
-	InstallDir     string            `json:"installDir"` // 安装目录：Steam 清单、注册表、按名字猜的，或者用户指定的
-	Categories     []string          `json:"categories"` // 挂着的分类名
-	IconURL        string            `json:"iconUrl"`    // 图标的地址，提取不到时为空，界面显示占位符
+	Source         string            `json:"source"`      // auto：嗅探到的；manual：手动添加的
+	Trusted        bool              `json:"trusted"`     // false 表示嗅探时没有明确依据、也没从界面启动过，界面标「未确认」
+	Kind           string            `json:"kind"`        // 引擎线索，如 unity
+	ExeNames       []string          `json:"exeNames"`    // 用来判断是否在运行的进程名
+	SteamAppID     string            `json:"steamAppId"`  // 外部标识
+	Platform       string            `json:"platform"`    // 安装来源平台：steam、epic 等；没识别出来为空
+	InstallDir     string            `json:"installDir"`  // 安装目录：Steam 清单、注册表、按名字猜的，或者用户指定的
+	RegistryKey    string            `json:"registryKey"` // 非空：进度在 HKCU 的这个注册表键里（Unity PlayerPrefs）
+	Categories     []string          `json:"categories"`  // 挂着的分类名
+	IconURL        string            `json:"iconUrl"`     // 图标的地址，提取不到时为空，界面显示占位符
 	Slots          []store.Slot      `json:"slots"`
 	Snapshots      []SnapshotView    `json:"snapshots"`    // 新的在前
 	Present        bool              `json:"present"`      // 存档目录还在不在
@@ -302,6 +304,7 @@ func newAutoGame(c scan.Candidate) store.Game {
 		InstallExes: nonNil(c.InstallExes),
 		SteamAppID:  c.SteamAppID,
 		Platform:    c.Platform,
+		RegistryKey: c.RegistryKey,
 		Slots:       store.DefaultSlots(),
 		Snapshots:   []store.Snapshot{},
 	}
@@ -337,6 +340,9 @@ func mergeInto(g *store.Game, c scan.Candidate) {
 		if _, err := os.Stat(g.InstallDir); err != nil {
 			g.InstallDir = c.InstallDir
 		}
+	}
+	if g.RegistryKey == "" {
+		g.RegistryKey = c.RegistryKey
 	}
 	if len(c.InstallExes) > 0 {
 		g.InstallExes = c.InstallExes
@@ -532,6 +538,7 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 		ExeNames:       g.ExeNames,
 		SteamAppID:     g.SteamAppID,
 		InstallDir:     g.InstallDir,
+		RegistryKey:    g.RegistryKey,
 		Slots:          g.Slots,
 		Snapshots:      []SnapshotView{},
 		Running:        []string{},
@@ -550,11 +557,22 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 	if s.hasIcon(g.ID) {
 		v.IconURL = "/icons/" + g.ID + ".png"
 	}
-	local := inspectDir(g.Path, MaxSourceBytes)
-	v.Present, v.TooLarge = local.Present, local.TooLarge
-	v.LocalSize, v.LocalFiles = local.Size, local.Files
-	if !local.Latest.IsZero() {
-		v.LocalTime = local.Latest.Format(TimeLayout)
+	if g.RegistryKey != "" {
+		info, err := unityprefs.Inspect(g.RegistryKey)
+		if err == nil {
+			v.Present, v.TooLarge = info.Present, info.Bytes > MaxSourceBytes
+			v.LocalFiles, v.LocalSize = info.Values, info.Bytes
+			if !info.Modified.IsZero() {
+				v.LocalTime = info.Modified.Local().Format(TimeLayout)
+			}
+		}
+	} else {
+		local := inspectDir(g.Path, MaxSourceBytes)
+		v.Present, v.TooLarge = local.Present, local.TooLarge
+		v.LocalSize, v.LocalFiles = local.Size, local.Files
+		if !local.Latest.IsZero() {
+			v.LocalTime = local.Latest.Format(TimeLayout)
+		}
 	}
 	v.InstallState, v.CanLaunch = installState(g)
 	v.Running = s.running(g, procs)

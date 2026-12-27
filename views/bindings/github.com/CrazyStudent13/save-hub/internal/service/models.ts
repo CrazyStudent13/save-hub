@@ -171,6 +171,11 @@ export interface GameView {
     "installDir": string;
 
     /**
+     * 非空：进度在 HKCU 的这个注册表键里（Unity PlayerPrefs）
+     */
+    "registryKey": string;
+
+    /**
      * 挂着的分类名
      */
     "categories": string[] | null;

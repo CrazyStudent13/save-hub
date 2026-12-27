@@ -21,7 +21,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/CrazyStudent13/save-hub/internal/gamemode"
 	"github.com/CrazyStudent13/save-hub/internal/saves"
+	"github.com/CrazyStudent13/save-hub/internal/unityprefs"
 )
 
 // Roots 是嗅探会涉及的系统目录。不存在的留空。
@@ -47,6 +49,7 @@ type Candidate struct {
 	InstallExes []string // 安装目录里翻到的全部 exe 名：只在拿不到进程路径时才拿来按名字认，见 gameproc.Running
 	SteamAppID  string   // 外部标识
 	Platform    string   // 安装来源平台：steam、epic 等；没识别出来为空
+	RegistryKey string   // 非空：进度在 HKCU 的这个注册表键里（Unity PlayerPrefs），不在文件里
 	// 存档位置从原来只有日志/配置的目录挪到安装目录里的存档文件夹时，这里记着原来的路径，用来认领旧条目。
 	MovedFrom []string
 	// 认出安装目录后建议把旧的自动名字换掉时，这里记着旧名字；用户手动改过的名字不受影响。
@@ -91,6 +94,7 @@ func ScanWithGuesses(r Roots, guesses []DirGuess) []Candidate {
 	attachSteam(cands, apps)
 	attachSteamCloud(cands, r.Steam)
 	attachInstalled(cands, uninstallDirs())
+	attachUnityPrefsInstallDirs(cands, guesses)
 	LocateInInstall(cands)
 	cands = append(cands, rpgMakerCandidates(cands, apps, guesses)...)
 	renpyCands := renpyInstallCandidates(cands, apps, guesses)
@@ -136,6 +140,9 @@ func LocateInInstall(cands []Candidate) {
 		if dir == "" {
 			continue
 		}
+		// 安装目录里找到了真正的文件存档：之前因为 LocalLow 里只有日志而当成
+		// 注册表存档的候选，要改回文件存档，不能把文件进度漏掉只备份注册表。
+		c.RegistryKey = ""
 		c.MovedFrom = append(c.MovedFrom, c.Path)
 		c.Path = dir
 		c.Trusted = true
@@ -359,6 +366,15 @@ func (s *sniffer) unity() {
 			c := Candidate{Name: product, Path: dir, ExeNames: exeHint(product)}
 			if fileExists(filepath.Join(dir, "Player.log")) || fileExists(filepath.Join(dir, "Player-prev.log")) {
 				c.Kind, c.Trusted = "unity", true
+			}
+			// Unity 的 PlayerPrefs 写在 HKCU\Software\<公司>\<产品>。只有 LocalLow 里没有
+			// 可识别的存档文件、注册表里又有不像设置项的游戏进度值，并且不是已知的
+			// 联机游戏（本地注册表里通常只是设置、缓存和账号信息）时，才把它当注册表存档。
+			if gamemode.Classify(product, "", c.ExeNames, "", dir) == "" {
+				if key, ok := unityprefs.Find(vendor, product); ok && !HasSaves(dir) {
+					c.RegistryKey = key
+					c.Kind, c.Trusted = "unity", true
+				}
 			}
 			s.add(c)
 		}
@@ -611,6 +627,9 @@ func merge(base, c Candidate) Candidate {
 	}
 	if base.InstallDir == "" {
 		base.InstallDir = c.InstallDir
+	}
+	if base.RegistryKey == "" {
+		base.RegistryKey = c.RegistryKey
 	}
 	return base
 }

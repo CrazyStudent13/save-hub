@@ -87,6 +87,9 @@ func (s *Service) RestoreFiles(gameID string, snapshotID string, files []string)
 	if !ok {
 		return res, fmt.Errorf("%w：快照 %s", store.ErrNotFound, snapshotID)
 	}
+	if g.RegistryKey != "" {
+		return res, errors.New("注册表存档按整套恢复，请在备份存档上使用全部恢复")
+	}
 	target := g.Path
 	if err := s.checkSaveDir(target); err != nil {
 		return res, err
