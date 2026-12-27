@@ -51,6 +51,11 @@ type Candidate struct {
 	preset bool
 }
 
+// IsPreset reports whether the candidate came from a built-in save-location preset.
+func (c Candidate) IsPreset() bool {
+	return c.preset
+}
+
 // maxChildren 限制一层里最多往下看多少个子目录。 QQ、微信这类按账号开目录的
 // 软件动辄上千个，游戏厂商不会有那么多款游戏。
 const maxChildren = 80
@@ -103,7 +108,7 @@ var installSaveDirs = map[string]bool{
 func LocateInInstall(cands []Candidate) {
 	for i := range cands {
 		c := &cands[i]
-		if c.InstallDir == "" || c.preset || hasSaves(c.Path) {
+		if c.InstallDir == "" || c.preset || HasSaves(c.Path) {
 			continue
 		}
 		dir := saveDirInInstall(c.InstallDir)
@@ -128,7 +133,7 @@ func saveDirInInstall(installDir string) string {
 		low := strings.ToLower(d)
 		if installSaveDirs[low] || strings.Contains(low, "save") || strings.Contains(low, "record") {
 			full := filepath.Join(installDir, d)
-			if hasSaves(full) {
+			if HasSaves(full) {
 				return full
 			}
 		}
@@ -136,9 +141,9 @@ func saveDirInInstall(installDir string) string {
 	return ""
 }
 
-// hasSaves 粗略判断一个目录里有没有像存档的文件：最多往下看三层、最多看几千个文件，
+// HasSaves 粗略判断一个目录里有没有像存档的文件：最多往下看三层、最多看几千个文件，
 // 交给 saves.Analyze 一起判断（它会滤掉日志、截图、缓存这些）。
-func hasSaves(dir string) bool {
+func HasSaves(dir string) bool {
 	files := collectSaveFiles(dir, 3, 5000)
 	if len(files) == 0 {
 		return false
@@ -232,6 +237,9 @@ type sniffer struct {
 }
 
 func (s *sniffer) add(c Candidate) {
+	if IsNonGameName(c.Name) {
+		return
+	}
 	s.cands = append(s.cands, c)
 }
 

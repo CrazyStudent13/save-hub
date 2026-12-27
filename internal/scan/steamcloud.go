@@ -18,11 +18,11 @@ func attachSteamCloud(cands []Candidate, root string) {
 	remotes := steamCloudRemotes(root)
 	for i := range cands {
 		c := &cands[i]
-		if c.SteamAppID == "" || c.preset || hasSaves(c.Path) {
+		if c.SteamAppID == "" || c.preset || HasSaves(c.Path) {
 			continue
 		}
 		remote := remotes[strings.ToLower(c.SteamAppID)]
-		if remote == "" || !hasSaves(remote) {
+		if remote == "" || !HasSaves(remote) {
 			continue
 		}
 		c.MovedFrom = append(c.MovedFrom, c.Path)

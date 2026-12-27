@@ -184,16 +184,21 @@ func (s *Service) Refresh() (RefreshResult, error) {
 		}
 	}
 	scan.LocateInInstall(cands)
+	ev := &saveEvidence{cache: map[string]bool{}}
+	accepted := filterCandidates(s.store.Library(), cands, ev)
 	added := 0
 	err := s.store.Update(func(l *store.Library) error {
 		for i := range l.Games {
 			splitDiscoveredExes(&l.Games[i])
 		}
-		for _, c := range cands {
+		for _, c := range accepted {
 			if absorbCandidate(l, c) {
 				added++
 			}
 		}
+		// 旧的自动条目以前可能靠引擎日志/缓存混进来了；按同一套规则清掉弱条目和同名重复项。
+		// 手动添加、已有快照或自定义分类的条目不受影响。
+		l.Games = pruneAutoGames(l.Games, accepted, ev)
 		fillInstallDirs(l.Games, guesses)
 		return nil
 	})

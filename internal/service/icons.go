@@ -115,6 +115,7 @@ func guessInstallDirFull(name string, guesses []scan.DirGuess) string {
 
 // guessInstallDir 按名字在各磁盘的目录里猜安装位置：全名相等的优先，
 // 其次是唯一一个名字里包含它的目录；对不上或者对上好几个都不猜，宁可没有图标也不给错。
+// 名字太短（少于 4 个字符）时只认全名相等，避免 b1 这类短名字撞进 GUID 之类的长目录名。
 func guessInstallDir(name string, guesses []scan.DirGuess) string {
 	key := scan.NormName(name)
 	if len(key) < 2 {
@@ -124,7 +125,7 @@ func guessInstallDir(name string, guesses []scan.DirGuess) string {
 	for _, g := range guesses {
 		if g.Key == key {
 			equal = append(equal, g.Path)
-		} else if len(g.Key) >= len(key) && strings.Contains(g.Key, key) {
+		} else if len(key) >= 4 && len(g.Key) >= len(key) && strings.Contains(g.Key, key) {
 			contains = append(contains, g.Path)
 		}
 	}

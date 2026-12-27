@@ -57,6 +57,26 @@ func isNoise(name string) bool {
 	return noise[strings.ToLower(name)]
 }
 
+// nonGameNames 是能明确确认不是游戏的工具/组件（规范化后的名字）。
+// 这些目录即使带着 Unity / Unreal 的日志或 Saved 结构，也不该当成可管理存档的游戏。
+var nonGameNames = map[string]bool{
+	"live2dviewerex":             true,
+	"live2dviewerexcontrolpanel": true,
+}
+
+// IsNonGameName 判断一个候选名字是不是明确的非游戏：
+// 已知工具名单，以及引擎的崩溃上报器（CrashReportClient 一类）。
+func IsNonGameName(name string) bool {
+	key := normName(name)
+	if key == "" {
+		return false
+	}
+	if nonGameNames[key] {
+		return true
+	}
+	return strings.HasPrefix(key, "crashreport")
+}
+
 // saveExts 是一看到就能认定是存档的扩展名。.dat、.json 这些太常见的不算。
 var saveExts = map[string]bool{
 	".sav": true, ".save": true, // 通用

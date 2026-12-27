@@ -542,6 +542,37 @@ func TestSteamCloudDoesNotOverrideRealSaves(t *testing.T) {
 	}
 }
 
+func TestScanSkipsKnownNonGameFolders(t *testing.T) {
+	f := fake(t)
+	// Unreal 的崩溃上报器：有 Saved 和日志，但不是游戏。
+	f.put("Local/CrashReportClient/Saved/Config/Windows/Engine.ini")
+	f.put("Local/CrashReportClient/Saved/Logs/CrashReportClient.log")
+	// Live2DViewerEX 是工具，连同控制面板一起跳过。
+	f.put("LocalLow/Pavo Studio/Live2DViewerEX/Player.log")
+	f.put("LocalLow/Pavo Studio/Live2DViewerEX Control Panel/Player.log")
+	// 普通 Unity 游戏照常保留。
+	f.put("LocalLow/Studio/RealGame/Player.log")
+	f.put("LocalLow/Studio/RealGame/slot1.dat")
+
+	cands := Scan(f.roots())
+	f.check(cands, map[string]want{
+		"LocalLow/Studio/RealGame": {"RealGame", "unity", true},
+	})
+}
+
+func TestIsNonGameName(t *testing.T) {
+	for _, name := range []string{"CrashReportClient", "Live2DViewerEX", "Live2DViewerEX Control Panel"} {
+		if !IsNonGameName(name) {
+			t.Errorf("IsNonGameName(%q) = false, want true", name)
+		}
+	}
+	for _, name := range []string{"Dark Land Chronicle The Fallen Elf", "Naraka", "Crash Bandicoot", "Live2D Game"} {
+		if IsNonGameName(name) {
+			t.Errorf("IsNonGameName(%q) = true, want false", name)
+		}
+	}
+}
+
 // TestScanRealMachine 在真机器上跑一遍嗅探并打印结果，用来看规则效果：
 //
 //	SAVEHUB_REAL_SCAN=1 go test ./internal/scan -run RealMachine -v

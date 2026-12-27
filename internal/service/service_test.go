@@ -1184,6 +1184,7 @@ func TestRefreshAddsMergesAndHonoursIgnore(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.write(filepath.Join(f.roots.LocalLow, "Nintendo", "Pikmin", "Player.log"), "log")
+	f.write(filepath.Join(f.roots.LocalLow, "Nintendo", "Pikmin", "slot1.dat"), "v1")
 	res, err = f.svc.Refresh()
 	if err != nil {
 		t.Fatal(err)
