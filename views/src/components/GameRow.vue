@@ -71,11 +71,6 @@ function rowTitle(game: Game): string {
       class="badge"
       title="在线游戏（网游）：进度主要保存在服务器，本地目录通常只有设置和缓存"
     >网游</span>
-    <span
-      v-else-if="game.playMode === 'hybrid'"
-      class="badge"
-      title="买断制单机为主，另带在线模式；本地仍有真实的单机存档"
-    >含联机</span>
     <span class="game-count">{{ backupLabel(game) }}</span>
   </li>
 </template>
