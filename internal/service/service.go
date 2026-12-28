@@ -55,10 +55,15 @@ type Service struct {
 
 	mu         sync.Mutex
 	aiMu       sync.Mutex // AI 解读的缓存读写和调用顺序
+	authMu     sync.Mutex // 账号会话状态和设置读写
 	settings   config.Settings
 	settingsEr error // 设置文件损坏时的原因，读得出设置后清掉
 	ops        int   // 正在进行的备份、恢复数。换存放位置要等它们结束。
 	changing   bool  // 正在换存放位置。这时不接备份和恢复。
+
+	authBaseURL string    // 当前登录服务地址
+	authToken   string    // 当前登录会话；空表示未登录
+	authUser    *AuthUser // 当前登录用户；token 有效但还没取到信息时为 nil
 
 	// 这几个在测试里替换，好不去碰真实的进程表、文件占用、目录换入、对话框和窗口。
 	loadProcs    func() (procTable, error)
@@ -86,6 +91,7 @@ func New(st *store.Store, roots scan.Roots, env Env) *Service {
 	if env.SettingsWritable {
 		s.settings, s.settingsEr = config.Load(env.SettingsPath)
 	}
+	s.initAuth()
 	return s
 }
 

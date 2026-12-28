@@ -53,6 +53,100 @@ export interface AIProgress {
     "time"?: string;
 }
 
+export interface AuthActionResult {
+    "error": AuthFailure | null;
+}
+
+export interface AuthCaptchaView {
+    "enabled": boolean;
+    "image": string;
+    "uuid": string;
+    "failed": boolean;
+    "message": string;
+}
+
+/**
+ * AuthFailure 是账号操作失败的原因。Code 是服务端业务码，网络或本地校验错误为 0。
+ */
+export interface AuthFailure {
+    "code": number;
+    "message": string;
+
+    /**
+     * 账号停用时的时间
+     */
+    "stopTime": string;
+
+    /**
+     * 账号停用时的原因
+     */
+    "stopReason": string;
+}
+
+export interface AuthLoginInput {
+    "username": string;
+    "password": string;
+    "code": string;
+    "uuid": string;
+}
+
+export interface AuthLoginResult {
+    "state": AuthState;
+    "error": AuthFailure | null;
+}
+
+export interface AuthRegisterConfigView {
+    "emailRegisterEnabled": boolean;
+    "failed": boolean;
+    "message": string;
+}
+
+export interface AuthRegisterInput {
+    "username": string;
+    "password": string;
+    "email": string;
+    "emailCode": string;
+    "code": string;
+    "uuid": string;
+}
+
+/**
+ * AuthState 是账号登录此刻的状态，给工具栏和设置页用。
+ */
+export interface AuthState {
+    /**
+     * 当前生效的登录服务地址
+     */
+    "baseUrl": string;
+
+    /**
+     * 内置默认地址，界面用来恢复默认
+     */
+    "defaultBaseUrl": string;
+
+    /**
+     * 是否已登录并拿到了用户信息
+     */
+    "signedIn": boolean;
+
+    /**
+     * 已登录时的用户信息；未登录为 nil
+     */
+    "user": AuthUser | null;
+}
+
+/**
+ * AuthUser 是登录后展示的账号信息。
+ */
+export interface AuthUser {
+    "userId": number;
+    "userName": string;
+    "nickName": string;
+    "email": string;
+    "avatar": string;
+    "roles": string[] | null;
+}
+
 /**
  * BackupResult 是一次备份的结果。
  */

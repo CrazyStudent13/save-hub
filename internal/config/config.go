@@ -46,9 +46,16 @@ const (
 
 // Settings 是设置文件的内容。字段都允许为空，空就是默认值。
 type Settings struct {
-	DataDir string `json:"dataDir"` // 存档库的位置；空表示默认位置
-	Theme   string `json:"theme"`   // ThemeSystem、ThemeLight、ThemeDark；空或认不出的按 ThemeSystem
-	AI      AI     `json:"ai"`      // 内置 AI 解读用的接口配置
+	DataDir string `json:"dataDir"`       // 存档库的位置；空表示默认位置
+	Theme   string `json:"theme"`         // ThemeSystem、ThemeLight、ThemeDark；空或认不出的按 ThemeSystem
+	AI      AI     `json:"ai"`            // 内置 AI 解读用的接口配置
+	Auth    Auth   `json:"auth,omitzero"` // 账号登录的服务地址和会话凭证
+}
+
+// Auth 是账号登录用的配置。Token 是登录后服务端发回的会话凭证，只存在本机设置文件里。
+type Auth struct {
+	BaseURL string `json:"baseUrl,omitempty"` // 登录服务地址；空表示默认的本地服务
+	Token   string `json:"token,omitempty"`   // 当前登录会话；空表示未登录
 }
 
 // AI 是 AI 解读的接口配置：任何 OpenAI 兼容的 /chat/completions 服务都行。

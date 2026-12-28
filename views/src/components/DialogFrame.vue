@@ -4,32 +4,44 @@
 import { nextTick, onMounted, ref } from 'vue'
 import { trapFocus } from '../focus'
 
-defineProps<{ title: string; width?: string }>()
+const props = withDefaults(
+  defineProps<{ title: string; width?: string; dismissible?: boolean; variant?: string }>(),
+  {
+    dismissible: true,
+    variant: '',
+  },
+)
 const emit = defineEmits<{ close: [] }>()
 
 const frame = ref<HTMLElement | null>(null)
 const onTrap = trapFocus(frame)
 
+function requestDismiss() {
+  if (props.dismissible) emit('close')
+}
+
 // 弹出来先把焦点放进框里，Esc 才有着落；里面要聚焦输入框的话由内容自己来。
 onMounted(async () => {
   await nextTick()
-  frame.value?.focus()
+  if (!frame.value || frame.value.contains(document.activeElement)) return
+  frame.value.focus()
 })
 </script>
 
 <template>
   <Teleport to="body">
-    <div class="modal-mask" @mousedown.self="emit('close')">
+    <div class="modal-mask" @mousedown.self="requestDismiss">
       <div
         ref="frame"
         class="modal"
+        :class="variant"
         role="dialog"
         aria-modal="true"
         :aria-label="title"
         tabindex="-1"
         :style="width ? { width } : undefined"
         @keydown="onTrap"
-        @keydown.esc="emit('close')"
+        @keydown.esc="requestDismiss"
       >
         <header class="modal-head">
           <h3>{{ title }}</h3>

@@ -1919,3 +1919,346 @@ button.row-title {
   max-width: 400px;
   margin-bottom: 4px;
 }
+
+/* ---- 账号登录与注册 ---- */
+.toolbar button.icon.account-signed-in {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.account-avatar {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 3px;
+  object-fit: cover;
+  background: var(--panel);
+}
+
+.account-avatar-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--selected);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* 登录弹窗按 Client 端登录框的比例放大一档，仍沿用全局 4px 圆角。 */
+.modal.auth-dialog .modal-head {
+  height: auto;
+  padding: 18px 14px 8px 24px;
+  border-bottom: 0;
+}
+
+.modal.auth-dialog .modal-head h3 {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.modal.auth-dialog .modal-head .icon {
+  width: 30px;
+  height: 30px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+
+.modal.auth-dialog .modal-head .icon:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.modal.auth-dialog .modal-head .icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.auth-body {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 8px 24px 8px;
+  overflow-y: auto;
+}
+
+.auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 60px;
+}
+
+.auth-field input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  font-size: 14px;
+}
+
+.auth-field input::placeholder {
+  color: var(--muted);
+}
+
+.auth-field input.invalid,
+.auth-field input.invalid:focus {
+  border-color: var(--danger);
+}
+
+.auth-tip {
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.auth-hint {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.auth-strength {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 16px;
+}
+
+.auth-strength-bars {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+}
+
+.auth-strength-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  transition: background-color 0.15s ease;
+}
+
+.auth-strength-bar.on.lv-1 {
+  background: var(--danger);
+}
+
+.auth-strength-bar.on.lv-2 {
+  background: #d29922;
+}
+
+.auth-strength-bar.on.lv-3 {
+  background: var(--running);
+}
+
+.auth-strength-label {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.auth-strength-label.strength-1 {
+  color: var(--danger);
+}
+
+.auth-strength-label.strength-2 {
+  color: #a86a00;
+}
+
+.auth-strength-label.strength-3 {
+  color: var(--running);
+}
+
+:root[data-theme='dark'] .auth-strength-label.strength-2 {
+  color: #e0b341;
+}
+
+.auth-captcha-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.auth-captcha-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.auth-captcha-img {
+  flex: none;
+  width: 104px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+img.auth-captcha-img {
+  cursor: pointer;
+  object-fit: contain;
+}
+
+.auth-captcha-retry {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border-style: dashed;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+}
+
+.auth-code-wrap {
+  position: relative;
+}
+
+.auth-code-wrap input {
+  width: 100%;
+  height: 40px;
+  padding-right: 100px;
+  font-size: 14px;
+}
+
+.auth-send-code {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  height: 24px;
+  padding: 0 6px;
+  transform: translateY(-50%);
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.auth-send-code:hover:not(:disabled) {
+  background: var(--bg);
+  color: var(--accent-hover);
+}
+
+.auth-send-code:disabled {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.auth-config-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.auth-inline-btn {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.auth-inline-btn:hover:not(:disabled) {
+  background: none;
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
+.auth-submit {
+  width: 100%;
+  height: 40px;
+  margin-top: 4px;
+  font-size: 14px;
+}
+
+.auth-blocked {
+  padding: 8px 10px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  background: var(--bg);
+  user-select: text;
+}
+
+.auth-blocked p {
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.auth-blocked-title {
+  margin-bottom: 2px;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.auth-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 24px 20px;
+}
+
+.auth-foot-btn {
+  height: auto;
+  max-width: 72%;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+
+.auth-foot-btn:hover:not(:disabled) {
+  background: none;
+  color: var(--accent);
+}
+
+.auth-foot-btn.accent {
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.auth-foot-btn.accent:hover:not(:disabled) {
+  color: var(--accent-hover);
+}
+
+/* ---- 设置里的账号页 ---- */
+.account-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.account-name {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.account-service-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.account-service-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.account-service-row button {
+  flex: none;
+}

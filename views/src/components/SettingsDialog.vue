@@ -9,6 +9,7 @@ import { setTheme, THEME_OPTIONS, type ThemePref } from '../theme'
 import { nameLanguage, setNameLanguage } from '../displayLanguage'
 import DialogFrame from './DialogFrame.vue'
 import FilterDropdown from './FilterDropdown.vue'
+import AccountPanel from '../auth/AccountPanel.vue'
 
 export type SettingsPage = 'storage' | 'appearance' | 'ai' | 'account' | 'about'
 
@@ -25,7 +26,13 @@ const props = defineProps<{
   languageOptions: { value: string; label: string }[]
 }>()
 const page = defineModel<SettingsPage>('page', { required: true })
-const emit = defineEmits<{ close: []; changed: []; saved: []; error: [message: string] }>()
+const emit = defineEmits<{
+  close: []
+  changed: []
+  saved: []
+  notice: [message: string]
+  error: [message: string]
+}>()
 
 function openLink(key: 'site' | 'repo') {
   Service.OpenLink(key).catch((err: unknown) => emit('error', errText(err)))
@@ -329,15 +336,10 @@ const siteHost = computed(() => {
             </template>
 
             <template v-else-if="page === 'account'">
-              <div class="setting-group">
-                <div class="setting-label">账号</div>
-                <div class="setting-value">
-                  <p>账号登录和云端备份还在开发中。现在的备份都存在这台电脑上，不需要登录。</p>
-                  <div class="setting-actions">
-                    <button disabled title="还在开发中">登录</button>
-                  </div>
-                </div>
-              </div>
+              <AccountPanel
+                @notice="(message) => emit('notice', message)"
+                @error="(message) => emit('error', message)"
+              />
             </template>
 
             <template v-else>
