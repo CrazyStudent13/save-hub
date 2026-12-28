@@ -487,7 +487,9 @@ func signal(dir, name string, dirs, files []string) (Candidate, bool) {
 		return Candidate{Name: name, Path: filepath.Join(dir, "Saved"), Kind: "unreal", Trusted: true}, true
 	}
 	// 文件夹里直接放着存档文件。
-	if slices.ContainsFunc(files, func(f string) bool { return saveExts[strings.ToLower(filepath.Ext(f))] }) {
+	if slices.ContainsFunc(files, func(f string) bool {
+		return saveExts[strings.ToLower(filepath.Ext(f))] || saves.IsRPGMakerSave(f)
+	}) {
 		return Candidate{Name: name, Path: dir, Trusted: true}, true
 	}
 	// Ren'Py 这类引擎把全局进度存成一个叫 persistent 的文件，没有扩展名。

@@ -22,28 +22,8 @@ func rpgMakerCandidates(existing []Candidate, apps map[string]steamApp, guesses 
 			seenInstall[NormPath(c.InstallDir)] = true
 		}
 	}
-	type install struct {
-		name, dir, appID, platform string
-	}
-	var installs []install
-	for id, app := range apps {
-		if app.InstallDir == "" || !isDir(app.InstallDir) {
-			continue
-		}
-		installs = append(installs, install{name: app.Name, dir: app.InstallDir, appID: id, platform: PlatformSteam})
-	}
-	// 非 Steam 的游戏从 GuessDirs 里找。备份/下载目录里的副本不算安装，免得库里冒出很多重复游戏。
-	for _, g := range guesses {
-		if g.Path == "" || isBackupLike(g.Path) || !isDir(g.Path) {
-			continue
-		}
-		installs = append(installs, install{
-			name: cleanRPGName(filepath.Base(g.Path)), dir: g.Path, platform: PlatformFromInstallDir(g.Path),
-		})
-	}
-
 	var out []Candidate
-	for _, in := range installs {
+	for _, in := range steamAndGuessInstalls(apps, guesses) {
 		installKey := NormPath(in.dir)
 		if seenInstall[installKey] {
 			continue
@@ -66,14 +46,14 @@ func rpgMakerCandidates(existing []Candidate, apps map[string]steamApp, guesses 
 		}
 		name := in.name
 		if name == "" {
-			name = cleanRPGName(filepath.Base(in.dir))
+			name = cleanInstallName(filepath.Base(in.dir))
 		}
 		out = append(out, Candidate{
 			Name:        name,
 			Path:        saveDir,
-			Kind:        "rpgmaker",
+			Kind:        KindRPGMaker,
 			Trusted:     true,
-			ExeNames:    exeHint(name),
+			ExeNames:    topLevelGameExes(in.dir),
 			InstallDir:  in.dir,
 			InstallExes: installExes,
 			SteamAppID:  in.appID,
@@ -224,36 +204,6 @@ func hasRPGMakerSaves(dir string, isSave func(string) bool) bool {
 	}
 	for _, e := range entries {
 		if !e.IsDir() && isSave(e.Name()) {
-			return true
-		}
-	}
-	return false
-}
-
-// cleanRPGName 去掉目录名前面的「[PC]」「[PC硬盘]」这类标记，留下游戏名。
-func cleanRPGName(name string) string {
-	name = strings.TrimSpace(name)
-	if strings.HasPrefix(name, "[") {
-		if i := strings.Index(name, "]"); i >= 0 && i+1 < len(name) {
-			name = strings.TrimSpace(name[i+1:])
-		}
-	}
-	if name == "" {
-		return "RPG Maker 游戏"
-	}
-	return name
-}
-
-// isBackupLike 判断目录路径像不像备份/下载副本；这类目录不当成安装的游戏。
-func isBackupLike(path string) bool {
-	for _, seg := range strings.FieldsFunc(strings.ToLower(path), func(r rune) bool { return r == '/' || r == '\\' }) {
-		for _, mark := range []string{"backup", "备份", "download", "下载", "baidunetdisk", "网盘", "recycle"} {
-			if strings.Contains(seg, mark) {
-				return true
-			}
-		}
-		switch seg {
-		case "补丁", "patch", "patches", "crack", "trainer", "cheat", "修改器":
 			return true
 		}
 	}

@@ -32,7 +32,7 @@ func (s *Service) extractIcons(lib store.Library, guesses []scan.DirGuess) {
 		dest := filepath.Join(dir, g.ID+".png")
 		if _, err := os.Stat(dest); err == nil {
 			visible := icon.IsVisibleIcon(dest)
-			if g.Kind != "rpgmaker" && visible {
+			if g.Kind != scan.KindRPGMaker && visible {
 				continue
 			}
 			if !visible {
@@ -48,7 +48,7 @@ func (s *Service) extractIcons(lib store.Library, guesses []scan.DirGuess) {
 		if strings.HasSuffix(strings.ToLower(filepath.Base(src)), "_data") {
 			src = filepath.Dir(src)
 		}
-		if g.Kind == "rpgmaker" {
+		if g.Kind == scan.KindRPGMaker {
 			// 1) 游戏自己换过的图标（MV/MZ 的 package.json window.icon；Tunnel、绯月这类）；
 			//    默认的 RPG Maker 骑士图标要跳过。
 			localIcon := icon.RPGMakerIconPath(src)

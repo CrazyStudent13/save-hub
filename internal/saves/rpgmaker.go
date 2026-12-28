@@ -28,6 +28,11 @@ func IsRPGMakerLegacySave(name string) bool {
 	return rpgLegacyFile.MatchString(path.Base(name))
 }
 
+// IsRPGMakerSave 判断文件名是不是 RPG Maker 的玩家存档（MV/MZ 或老引擎都算）。
+func IsRPGMakerSave(name string) bool {
+	return IsRPGMakerModernSave(name) || IsRPGMakerLegacySave(name)
+}
+
 // ruleRPGMaker 处理 RPG Maker 的玩家存档位：一个 fileN / SaveN 就是一格，不能和同秒的
 // global/config/common 合并，也不能被自动存档环规则误判（玩家填满 10 格以上后很容易出现回卷）。
 func ruleRPGMaker(a *analyzer) {

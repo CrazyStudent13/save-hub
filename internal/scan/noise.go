@@ -79,13 +79,11 @@ func IsNonGameName(name string) bool {
 }
 
 // saveExts 是一看到就能认定是存档的扩展名。.dat、.json 这些太常见的不算。
+// RPG Maker 的存档还要对上 fileN / SaveN 的名字，交给 saves.IsRPGMakerSave 判断。
 var saveExts = map[string]bool{
 	".sav": true, ".save": true, // 通用
-	".rpgsave":  true, // RPG Maker
-	".rmmzsave": true, // RPG Maker MZ
-	".lsd":      true, // RPG Maker 2000/2003
-	".es3":      true, // Easy Save（Unity 插件）
-	".ksd":      true, // 吉里吉里
+	".es3": true, // Easy Save（Unity 插件）
+	".ksd": true, // 吉里吉里
 }
 
 // saveDirNames 是专门用来放存档的目录名（一律小写）。
