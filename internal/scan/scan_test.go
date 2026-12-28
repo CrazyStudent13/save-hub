@@ -216,6 +216,35 @@ func TestScanPresetWinsOverHeuristic(t *testing.T) {
 	}
 }
 
+// 新增的存档预设要能展开占位符并带齐身份信息：热门新作和本地确认过路径的游戏。
+func TestNewPresetsBringIdentity(t *testing.T) {
+	f := fake(t)
+	f.put("Roaming/Balatro/1/save.jkr")
+	f.put("Roaming/EldenRing/76561198000000000/ER0000.sl2")
+	f.put("LocalLow/ZeekerssRBLX/Lethal Company/SaveFile1")
+	f.put("LocalLow/NavilaSoftware/Bunny eShop/SaveData/slot1.nvlsav")
+	f.put("LocalLow/yusuiInc/觅长生/Avatar0_0.sav")
+	f.put("Local/Wandering_Sword/Saved/76561198000000000/SaveGames/0.sav")
+
+	cands := Scan(f.roots())
+	checks := []struct {
+		key, name, kind, steam string
+	}{
+		{"Roaming/Balatro", "Balatro", "", "2379780"},
+		{"Roaming/EldenRing", "Elden Ring", "", "1245620"},
+		{"LocalLow/ZeekerssRBLX/Lethal Company", "Lethal Company", "unity", "1966720"},
+		{"LocalLow/NavilaSoftware/Bunny eShop", "Bunny eShop", "unity", "1111460"},
+		{"LocalLow/yusuiInc/觅长生", "觅长生", "unity", "1189490"},
+		{"Local/Wandering_Sword/Saved", "Wandering Sword", "unreal", "1876890"},
+	}
+	for _, c := range checks {
+		got := f.find(cands, c.key)
+		if got.Name != c.name || got.Kind != c.kind || got.SteamAppID != c.steam || !got.Trusted {
+			t.Errorf("%s = %+v, want name %q kind %q steam %q trusted", c.key, got, c.name, c.kind, c.steam)
+		}
+	}
+}
+
 func TestScanSkipsGamesWithEmptyFolders(t *testing.T) {
 	f := fake(t)
 	f.mkdir("Roaming/RenPy/EmptyGame")
