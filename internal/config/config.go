@@ -54,8 +54,16 @@ type Settings struct {
 
 // Auth 是账号登录用的配置。Token 是登录后服务端发回的会话凭证，只存在本机设置文件里。
 type Auth struct {
-	BaseURL string `json:"baseUrl,omitempty"` // 登录服务地址；空表示默认的本地服务
-	Token   string `json:"token,omitempty"`   // 当前登录会话；空表示未登录
+	BaseURL    string           `json:"baseUrl,omitempty"`    // 登录服务地址；空表示默认的本地服务
+	Token      string           `json:"token,omitempty"`      // 当前登录会话；空表示未登录
+	Remembered *RememberedLogin `json:"remembered,omitempty"` // 用户勾选记住密码时保存的登录信息
+}
+
+// RememberedLogin 是本机记住的登录信息，只在本机设置文件里，过期后自动清除。
+type RememberedLogin struct {
+	Username  string `json:"username,omitempty"`
+	Password  string `json:"password,omitempty"`
+	ExpiresAt int64  `json:"expiresAt,omitempty"` // Unix 秒
 }
 
 // AI 是 AI 解读的接口配置：任何 OpenAI 兼容的 /chat/completions 服务都行。

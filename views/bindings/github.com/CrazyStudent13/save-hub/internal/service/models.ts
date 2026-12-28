@@ -88,6 +88,7 @@ export interface AuthLoginInput {
     "password": string;
     "code": string;
     "uuid": string;
+    "remember": boolean;
 }
 
 export interface AuthLoginResult {
@@ -108,6 +109,14 @@ export interface AuthRegisterInput {
     "emailCode": string;
     "code": string;
     "uuid": string;
+}
+
+/**
+ * AuthRememberedLogin 是回填登录框用的已保存账号和密码。
+ */
+export interface AuthRememberedLogin {
+    "username": string;
+    "password": string;
 }
 
 /**
@@ -133,6 +142,11 @@ export interface AuthState {
      * 已登录时的用户信息；未登录为 nil
      */
     "user": AuthUser | null;
+
+    /**
+     * 30 天内记住的登录信息；没有或已过期为 nil
+     */
+    "remembered": AuthRememberedLogin | null;
 }
 
 /**

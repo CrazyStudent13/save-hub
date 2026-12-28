@@ -61,9 +61,10 @@ type Service struct {
 	ops        int   // 正在进行的备份、恢复数。换存放位置要等它们结束。
 	changing   bool  // 正在换存放位置。这时不接备份和恢复。
 
-	authBaseURL string    // 当前登录服务地址
-	authToken   string    // 当前登录会话；空表示未登录
-	authUser    *AuthUser // 当前登录用户；token 有效但还没取到信息时为 nil
+	authBaseURL  string                  // 当前登录服务地址
+	authToken    string                  // 当前登录会话；空表示未登录
+	authUser     *AuthUser               // 当前登录用户；token 有效但还没取到信息时为 nil
+	authRemember *config.RememberedLogin // 本机记住的登录信息；过期前有效
 
 	// 这几个在测试里替换，好不去碰真实的进程表、文件占用、目录换入、对话框和窗口。
 	loadProcs    func() (procTable, error)

@@ -10,12 +10,21 @@ import (
 	"github.com/CrazyStudent13/save-hub/internal/config"
 )
 
+const rememberLoginTTL = 30 * 24 * time.Hour
+
 // AuthState 是账号登录此刻的状态，给工具栏和设置页用。
 type AuthState struct {
-	BaseURL        string    `json:"baseUrl"`        // 当前生效的登录服务地址
-	DefaultBaseURL string    `json:"defaultBaseUrl"` // 内置默认地址，界面用来恢复默认
-	SignedIn       bool      `json:"signedIn"`       // 是否已登录并拿到了用户信息
-	User           *AuthUser `json:"user"`           // 已登录时的用户信息；未登录为 nil
+	BaseURL        string               `json:"baseUrl"`        // 当前生效的登录服务地址
+	DefaultBaseURL string               `json:"defaultBaseUrl"` // 内置默认地址，界面用来恢复默认
+	SignedIn       bool                 `json:"signedIn"`       // 是否已登录并拿到了用户信息
+	User           *AuthUser            `json:"user"`           // 已登录时的用户信息；未登录为 nil
+	Remembered     *AuthRememberedLogin `json:"remembered"`     // 30 天内记住的登录信息；没有或已过期为 nil
+}
+
+// AuthRememberedLogin 是回填登录框用的已保存账号和密码。
+type AuthRememberedLogin struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
 }
 
 // AuthUser 是登录后展示的账号信息。
@@ -41,6 +50,7 @@ type AuthLoginInput struct {
 	Password string `json:"password"`
 	Code     string `json:"code"`
 	UUID     string `json:"uuid"`
+	Remember bool   `json:"remember"`
 }
 
 type AuthRegisterInput struct {
@@ -82,6 +92,26 @@ func (s *Service) initAuth() {
 	}
 	s.authBaseURL = base
 	s.authToken = strings.TrimSpace(s.settings.Auth.Token)
+	remembered := s.settings.Auth.Remembered
+	if rememberedLoginValid(remembered, time.Now()) {
+		copy := *remembered
+		copy.Username = strings.TrimSpace(copy.Username)
+		s.authRemember = &copy
+		return
+	}
+	if remembered != nil {
+		s.settings.Auth.Remembered = nil
+		if s.env.SettingsWritable {
+			if cur, err := config.Load(s.env.SettingsPath); err == nil {
+				cur.Auth.Remembered = nil
+				_ = config.Save(s.env.SettingsPath, cur)
+			}
+		}
+	}
+}
+
+func rememberedLoginValid(r *config.RememberedLogin, now time.Time) bool {
+	return r != nil && strings.TrimSpace(r.Username) != "" && r.Password != "" && r.ExpiresAt > now.Unix()
 }
 
 func (s *Service) authBase() string {
@@ -100,6 +130,12 @@ func (s *Service) authStateLocked() AuthState {
 		user.Roles = append([]string{}, user.Roles...)
 		state.SignedIn = true
 		state.User = &user
+	}
+	if rememberedLoginValid(s.authRemember, time.Now()) {
+		state.Remembered = &AuthRememberedLogin{
+			Username: strings.TrimSpace(s.authRemember.Username),
+			Password: s.authRemember.Password,
+		}
 	}
 	return state
 }
@@ -132,7 +168,7 @@ func (s *Service) RestoreAuth() AuthState {
 			if s.authBaseURL == base && s.authToken == token {
 				s.authToken = ""
 				s.authUser = nil
-				_ = s.saveAuthLocked(base, "")
+				_ = s.saveAuthLocked(s.authConfigLocked())
 			}
 			state := s.authStateLocked()
 			s.authMu.Unlock()
@@ -179,18 +215,28 @@ func (s *Service) SetAuthBaseURL(raw string) error {
 	if normalized == s.authBaseURL {
 		return nil
 	}
-	if err := s.saveAuthLocked(normalized, ""); err != nil {
+	cfg := config.Auth{BaseURL: normalized}
+	if err := s.saveAuthLocked(cfg); err != nil {
 		return err
 	}
 	s.authBaseURL = normalized
 	s.authToken = ""
 	s.authUser = nil
+	s.authRemember = nil
 	return nil
 }
 
+func (s *Service) authConfigLocked() config.Auth {
+	cfg := config.Auth{BaseURL: s.authBaseURL, Token: s.authToken}
+	if rememberedLoginValid(s.authRemember, time.Now()) {
+		copy := *s.authRemember
+		cfg.Remembered = &copy
+	}
+	return cfg
+}
+
 // saveAuthLocked 把账号配置写进设置文件，同时更新内存里的设置。调用方须持有 authMu。
-func (s *Service) saveAuthLocked(base, token string) error {
-	cfg := config.Auth{BaseURL: base, Token: token}
+func (s *Service) saveAuthLocked(cfg config.Auth) error {
 	if s.env.SettingsWritable {
 		cur, _ := config.Load(s.env.SettingsPath)
 		cur.Auth = cfg
@@ -241,7 +287,16 @@ func (s *Service) AuthLogin(in AuthLoginInput) AuthLoginResult {
 	}
 	s.authToken = token
 	s.authUser = authUserFrom(info)
-	_ = s.saveAuthLocked(base, token)
+	if in.Remember {
+		s.authRemember = &config.RememberedLogin{
+			Username:  username,
+			Password:  in.Password,
+			ExpiresAt: time.Now().Add(rememberLoginTTL).Unix(),
+		}
+	} else {
+		s.authRemember = nil
+	}
+	_ = s.saveAuthLocked(s.authConfigLocked())
 	state := s.authStateLocked()
 	s.authMu.Unlock()
 	return AuthLoginResult{State: state}
@@ -292,7 +347,7 @@ func (s *Service) AuthLogout() AuthActionResult {
 	base, token := s.authBaseURL, s.authToken
 	s.authToken = ""
 	s.authUser = nil
-	_ = s.saveAuthLocked(base, "")
+	_ = s.saveAuthLocked(s.authConfigLocked())
 	s.authMu.Unlock()
 	if token != "" {
 		_ = auth.NewClient(base).Logout(context.Background(), token)

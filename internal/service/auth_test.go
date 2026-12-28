@@ -433,6 +433,152 @@ func TestAuthMemoryOnlyWhenSettingsNotWritable(t *testing.T) {
 	}
 }
 
+func TestAuthRememberedLoginLifecycle(t *testing.T) {
+	f := newFixture(t)
+	var mu sync.Mutex
+	tokenSeq := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/api/login":
+			tokenSeq++
+			jsonReply(w, http.StatusOK, `{"code":200,"msg":"登录成功","data":{"token":"tok-`+string(rune('0'+tokenSeq))+`"}}`)
+		case "/api/getInfo":
+			if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer tok-") {
+				jsonReply(w, http.StatusOK, `{"code":200,"msg":"ok","user":{"userId":1,"userName":"alice","nickName":"Alice"},"roles":["user"],"permissions":[]}`)
+				return
+			}
+			jsonReply(w, http.StatusUnauthorized, `{"code":401,"msg":"认证失败"}`)
+		case "/api/logout":
+			jsonReply(w, http.StatusOK, `{"code":200,"msg":"ok"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	if err := f.svc.SetAuthBaseURL(srv.URL + "/api"); err != nil {
+		t.Fatal(err)
+	}
+
+	before := time.Now()
+	res := f.svc.AuthLogin(AuthLoginInput{Username: " alice@example.com ", Password: "secret", Remember: true})
+	after := time.Now()
+	if res.Error != nil || !res.State.SignedIn || res.State.Remembered == nil {
+		t.Fatalf("login with remember = %+v", res)
+	}
+	if res.State.Remembered.Username != "alice@example.com" || res.State.Remembered.Password != "secret" {
+		t.Errorf("remembered state = %+v", res.State.Remembered)
+	}
+	cfg, err := config.Load(f.env.SettingsPath)
+	if err != nil || cfg.Auth.Remembered == nil {
+		t.Fatalf("saved remembered login = %+v err = %v", cfg.Auth.Remembered, err)
+	}
+	saved := cfg.Auth.Remembered
+	if saved.Username != "alice@example.com" || saved.Password != "secret" {
+		t.Errorf("saved remembered = %+v", saved)
+	}
+	minExpiry := before.Add(rememberLoginTTL).Unix()
+	maxExpiry := after.Add(rememberLoginTTL).Unix()
+	if saved.ExpiresAt < minExpiry || saved.ExpiresAt > maxExpiry {
+		t.Errorf("expiresAt = %d, want within [%d, %d]", saved.ExpiresAt, minExpiry, maxExpiry)
+	}
+
+	// 重启后记住的账号直接可用，退出登录也不清掉它。
+	restarted := New(f.svc.store, f.roots, f.env)
+	state := restarted.GetAuthState()
+	if state.Remembered == nil || state.Remembered.Username != "alice@example.com" || state.Remembered.Password != "secret" {
+		t.Errorf("restarted remembered = %+v", state.Remembered)
+	}
+	if restored := restarted.RestoreAuth(); !restored.SignedIn || restored.Remembered == nil {
+		t.Errorf("restored = %+v", restored)
+	}
+	restarted.AuthLogout()
+	state = restarted.GetAuthState()
+	if state.SignedIn || state.Remembered == nil || state.Remembered.Password != "secret" {
+		t.Errorf("state after logout = %+v", state)
+	}
+	cfg, _ = config.Load(f.env.SettingsPath)
+	if cfg.Auth.Token != "" || cfg.Auth.Remembered == nil || cfg.Auth.Remembered.Password != "secret" {
+		t.Errorf("config after logout = %+v", cfg.Auth)
+	}
+
+	// 不勾选记住密码再登录一次，会清掉之前保存的密码。
+	res = restarted.AuthLogin(AuthLoginInput{Username: "alice@example.com", Password: "new-secret", Remember: false})
+	if res.Error != nil || !res.State.SignedIn || res.State.Remembered != nil {
+		t.Fatalf("login without remember = %+v", res)
+	}
+	cfg, _ = config.Load(f.env.SettingsPath)
+	if cfg.Auth.Remembered != nil || cfg.Auth.Token == "" {
+		t.Errorf("config after unchecked login = %+v", cfg.Auth)
+	}
+
+	// 换登录服务地址时，记住的密码也一起清掉。
+	res = restarted.AuthLogin(AuthLoginInput{Username: "alice@example.com", Password: "secret", Remember: true})
+	if res.Error != nil || res.State.Remembered == nil {
+		t.Fatalf("login before base change = %+v", res)
+	}
+	if err := restarted.SetAuthBaseURL("https://other.example.com/api"); err != nil {
+		t.Fatal(err)
+	}
+	if state := restarted.GetAuthState(); state.Remembered != nil || state.SignedIn {
+		t.Errorf("state after base change = %+v", state)
+	}
+	cfg, _ = config.Load(f.env.SettingsPath)
+	if cfg.Auth.Remembered != nil || cfg.Auth.Token != "" {
+		t.Errorf("config after base change = %+v", cfg.Auth)
+	}
+}
+
+func TestAuthExpiredRememberedLoginCleanedOnStartup(t *testing.T) {
+	f := newFixture(t)
+	expired := &config.RememberedLogin{
+		Username:  "old@example.com",
+		Password:  "old-secret",
+		ExpiresAt: time.Now().Add(-time.Hour).Unix(),
+	}
+	err := config.Save(f.env.SettingsPath, config.Settings{
+		DataDir: "D:/saves",
+		AI:      config.AI{APIKey: "keep-me"},
+		Auth:    config.Auth{BaseURL: auth.DefaultBaseURL, Remembered: expired},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := New(f.svc.store, f.roots, f.env)
+	if state := svc.GetAuthState(); state.Remembered != nil {
+		t.Errorf("expired remembered login should not be exposed: %+v", state.Remembered)
+	}
+	cfg, err := config.Load(f.env.SettingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Auth.Remembered != nil {
+		t.Errorf("expired remembered login should be removed from settings: %+v", cfg.Auth.Remembered)
+	}
+	if cfg.DataDir != "D:/saves" || cfg.AI.APIKey != "keep-me" {
+		t.Errorf("other settings should be kept: %+v", cfg)
+	}
+
+	// 内存里到期后，状态查询也不再返回记住的密码。
+	f2 := newFixture(t)
+	if err := config.Save(f2.env.SettingsPath, config.Settings{Auth: config.Auth{
+		Remembered: &config.RememberedLogin{Username: "a@b.co", Password: "secret", ExpiresAt: time.Now().Add(time.Hour).Unix()},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	svc2 := New(f2.svc.store, f2.roots, f2.env)
+	if state := svc2.GetAuthState(); state.Remembered == nil {
+		t.Fatal("expected remembered login before expiry")
+	}
+	svc2.authMu.Lock()
+	svc2.authRemember.ExpiresAt = time.Now().Add(-time.Second).Unix()
+	svc2.authMu.Unlock()
+	if state := svc2.GetAuthState(); state.Remembered != nil {
+		t.Errorf("expired in-memory remembered login should be hidden: %+v", state.Remembered)
+	}
+}
+
 func TestAuthLoginDiscardsSessionWhenBaseChangesMidFlight(t *testing.T) {
 	f := newFixture(t)
 	entered := make(chan struct{})

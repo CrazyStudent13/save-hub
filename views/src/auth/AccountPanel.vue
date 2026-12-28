@@ -131,7 +131,7 @@ async function onLogout() {
         </button>
       </div>
       <p class="setting-hint">
-        默认 {{ auth.defaultBaseUrl }}。只填主机地址会自动补上 /api；更换服务地址会退出当前账号。
+        默认 {{ auth.defaultBaseUrl }}。只填主机地址会自动补上 /api；更换服务地址会退出当前账号并清除本机记住的密码。
       </p>
     </div>
   </div>

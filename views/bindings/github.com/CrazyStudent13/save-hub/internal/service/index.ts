@@ -16,6 +16,7 @@ export type {
     AuthLoginResult,
     AuthRegisterConfigView,
     AuthRegisterInput,
+    AuthRememberedLogin,
     AuthState,
     AuthUser,
     BackupResult,

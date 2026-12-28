@@ -4,6 +4,7 @@ import type {
   AuthCaptchaView,
   AuthFailure,
   AuthLoginInput,
+  AuthRememberedLogin,
   AuthRegisterConfigView,
   AuthRegisterInput,
   AuthState,
@@ -21,6 +22,7 @@ export const auth = reactive({
   defaultBaseUrl: INITIAL_BASE_URL,
   signedIn: false,
   user: null as AuthUser | null,
+  remembered: null as AuthRememberedLogin | null,
   ready: false,
 })
 
@@ -54,6 +56,7 @@ function applyState(state: AuthState | null | undefined) {
   if (state.defaultBaseUrl) auth.defaultBaseUrl = state.defaultBaseUrl
   auth.baseUrl = state.baseUrl || auth.defaultBaseUrl
   auth.user = state.user ? { ...state.user, roles: state.user.roles ?? [] } : null
+  auth.remembered = state.remembered ? { ...state.remembered } : null
   auth.signedIn = !!state.signedIn && !!auth.user
 }
 

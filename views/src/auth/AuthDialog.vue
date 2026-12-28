@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import DialogFrame from '../components/DialogFrame.vue'
+import CaptchaField from './CaptchaField.vue'
 import {
   auth,
   authServiceConfigVisible,
@@ -60,6 +61,7 @@ const touched = reactive<Record<FormField, boolean>>({
 })
 const blocked = ref<{ time: string; reason: string } | null>(null)
 const submitting = ref(false)
+const remember = ref(false)
 const emailInput = ref<HTMLInputElement | null>(null)
 const passwordInput = ref<HTMLInputElement | null>(null)
 
@@ -273,6 +275,7 @@ function resetForm() {
   touched.confirm = false
   touched.emailCode = false
   blocked.value = null
+  remember.value = false
   captcha.enabled = false
   captcha.image = ''
   captcha.uuid = ''
@@ -291,11 +294,20 @@ function resetForm() {
   registerCaptcha.loading = false
 }
 
+function applyRemembered() {
+  const saved = auth.remembered
+  if (!saved) return
+  form.email = saved.username
+  form.password = saved.password
+  remember.value = true
+}
+
 function switchMode() {
   if (submitting.value) return
   authDialog.mode = authDialog.mode === 'login' ? 'register' : 'login'
   resetForm()
   if (authDialog.mode === 'login') {
+    applyRemembered()
     void refreshCaptcha()
   } else {
     void refreshRegisterConfig(true)
@@ -384,6 +396,7 @@ async function doSubmit() {
     password: form.password,
     code: captcha.enabled ? captcha.code.trim() : '',
     uuid: captcha.enabled ? captcha.uuid : '',
+    remember: remember.value,
   })
   if (!failure) {
     emit('notice', '登录成功')
@@ -413,6 +426,7 @@ async function handleSubmit() {
 onMounted(() => {
   resetForm()
   if (mode.value === 'login') {
+    applyRemembered()
     void refreshCaptcha()
   } else {
     void refreshRegisterConfig(true)
@@ -487,37 +501,24 @@ onBeforeUnmount(() => {
         <p v-if="fieldError('password')" class="auth-tip">{{ errors.password }}</p>
       </div>
 
-      <div v-if="mode === 'login' && captcha.enabled" class="auth-field">
-        <div class="auth-captcha-row">
-          <input
-            v-model="captcha.code"
-            :class="{ invalid: captcha.codeTouched && !captcha.code.trim() }"
-            type="text"
-            maxlength="5"
-            placeholder="请输入验证码"
-            aria-label="验证码"
-            autocomplete="off"
-            @blur="captcha.codeTouched = true"
-          />
-          <img
-            v-if="captcha.image"
-            class="auth-captcha-img"
-            :src="captcha.image"
-            alt="验证码"
-            title="看不清？点击刷新"
-            @click="refreshCaptcha()"
-          />
-          <div
-            v-else
-            class="auth-captcha-img auth-captcha-retry"
-            :title="captcha.loading ? '验证码加载中' : '验证码加载失败，点击重试'"
-            @click="refreshCaptcha()"
-          >
-            {{ captcha.loading ? '加载中…' : '加载失败，点击重试' }}
-          </div>
-        </div>
-        <p v-if="captcha.codeTouched && !captcha.code.trim()" class="auth-tip">请输入验证码</p>
+      <div v-if="mode === 'login'" class="auth-options">
+        <label class="auth-remember">
+          <input v-model="remember" type="checkbox" />
+          <span>30 天内记住密码</span>
+        </label>
+        <button type="button" class="auth-switch" :disabled="submitting" @click="switchMode">
+          注册
+        </button>
       </div>
+
+      <CaptchaField
+        v-if="mode === 'login' && captcha.enabled"
+        v-model="captcha.code"
+        v-model:touched="captcha.codeTouched"
+        :image="captcha.image"
+        :loading="captcha.loading"
+        @refresh="refreshCaptcha()"
+      />
 
       <div v-if="mode === 'register'" class="auth-field">
         <input
@@ -551,42 +552,14 @@ onBeforeUnmount(() => {
         <span v-else class="auth-hint">正在读取注册方式…</span>
       </div>
 
-      <div
+      <CaptchaField
         v-if="mode === 'register' && registerConfig.ready && !registerConfig.emailRegisterEnabled"
-        class="auth-field"
-      >
-        <div class="auth-captcha-row">
-          <input
-            v-model="registerCaptcha.code"
-            :class="{ invalid: registerCaptcha.codeTouched && !registerCaptcha.code.trim() }"
-            type="text"
-            maxlength="5"
-            placeholder="请输入验证码"
-            aria-label="验证码"
-            autocomplete="off"
-            @blur="registerCaptcha.codeTouched = true"
-          />
-          <img
-            v-if="registerCaptcha.image"
-            class="auth-captcha-img"
-            :src="registerCaptcha.image"
-            alt="验证码"
-            title="看不清？点击刷新"
-            @click="refreshRegisterCaptcha()"
-          />
-          <div
-            v-else
-            class="auth-captcha-img auth-captcha-retry"
-            :title="registerCaptcha.loading ? '验证码加载中' : '验证码加载失败，点击重试'"
-            @click="refreshRegisterCaptcha()"
-          >
-            {{ registerCaptcha.loading ? '加载中…' : '加载失败，点击重试' }}
-          </div>
-        </div>
-        <p v-if="registerCaptcha.codeTouched && !registerCaptcha.code.trim()" class="auth-tip">
-          请输入验证码
-        </p>
-      </div>
+        v-model="registerCaptcha.code"
+        v-model:touched="registerCaptcha.codeTouched"
+        :image="registerCaptcha.image"
+        :loading="registerCaptcha.loading"
+        @refresh="refreshRegisterCaptcha()"
+      />
 
       <div
         v-if="mode === 'register' && registerConfig.ready && registerConfig.emailRegisterEnabled"
@@ -623,7 +596,7 @@ onBeforeUnmount(() => {
       </button>
     </form>
 
-    <footer class="auth-foot">
+    <footer v-if="authServiceConfigVisible || mode === 'register'" class="auth-foot">
       <button
         v-if="authServiceConfigVisible"
         type="button"
@@ -635,13 +608,14 @@ onBeforeUnmount(() => {
         登录服务：{{ serviceLabel }}
       </button>
       <button
+        v-if="mode === 'register'"
         type="button"
         class="auth-foot-btn accent"
-        :title="mode === 'login' ? '没有账号？去注册' : '已有账号？去登录'"
+        title="已有账号？去登录"
         :disabled="submitting"
         @click="switchMode"
       >
-        {{ mode === 'login' ? '注册' : '登录' }}
+        登录
       </button>
     </footer>
   </DialogFrame>
