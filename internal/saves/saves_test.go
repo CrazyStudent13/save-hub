@@ -472,3 +472,101 @@ func TestConsecutiveWithoutWrapIsNotAuto(t *testing.T) {
 		}
 	}
 }
+
+// Bakin 那种成对存档：低编号是手动档，高编号另起一段且写入时间连续倒序的是自动存档；
+// permanent_*.dat 和 userconf.dat 是全局数据，不放存档位。
+func TestPairedNumberedIsolatedAutoBlock(t *testing.T) {
+	base := time.Unix(1700000000, 0)
+	var files []File
+	addPair := func(n int, sec int64) {
+		for _, ext := range []string{".gd", ".rst"} {
+			files = append(files, File{
+				Name:     fmt.Sprintf("gamesave_%03d%s", n, ext),
+				Size:     100,
+				Modified: base.Add(time.Duration(sec) * time.Second),
+			})
+		}
+	}
+	for i, n := range []int{2, 3, 4, 5, 6} {
+		sec := int64(100 + i*500)
+		addPair(n, sec)
+		files = append(files, File{
+			Name:     fmt.Sprintf("thumb_%03d.png", n),
+			Size:     30,
+			Modified: base.Add(time.Duration(sec) * time.Second),
+		})
+	}
+	// 自动存档 81..85，按 85,84,83,82,81 的顺序写入，还没回卷。
+	for seq, n := range []int{85, 84, 83, 82, 81} {
+		addPair(n, int64(10000+seq*3600))
+	}
+	files = append(files,
+		File{Name: "permanent_eve.dat", Size: 10, Modified: base},
+		File{Name: "permanent_mes.dat", Size: 10, Modified: base},
+		File{Name: "userconf.dat", Size: 10, Modified: base},
+	)
+	l := Analyze(files)
+	want := []string{
+		"存档 002", "存档 003", "存档 004", "存档 005", "存档 006",
+		"自动存档 81", "自动存档 82", "自动存档 83", "自动存档 84", "自动存档 85",
+	}
+	if got := labels(l); !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	for _, s := range l.Slots {
+		if len(s.Files) != 2 {
+			t.Errorf("slot %q files = %v, want paired .gd/.rst", s.Label, s.Files)
+		}
+		if strings.HasPrefix(s.Label, "自动存档") != s.Auto {
+			t.Errorf("slot %q auto = %v", s.Label, s.Auto)
+		}
+	}
+	slotFiles := map[string]bool{}
+	for _, s := range l.Slots {
+		for _, name := range s.Files {
+			slotFiles[name] = true
+		}
+	}
+	for _, name := range []string{"permanent_eve.dat", "permanent_mes.dat", "userconf.dat", "thumb_002.png"} {
+		if slotFiles[name] {
+			t.Errorf("%s should not be in a save slot", name)
+		}
+	}
+	if len(l.Other) != 8 {
+		t.Errorf("other = %d (%v), want 5 thumbnails + 3 global files", len(l.Other), l.Other)
+	}
+}
+
+// 自动存档写满一圈后即使紧挨着手动编号，也能按回卷识别；倒序编号写入同样适用。
+func TestShortWrappedDescendingRingBecomesAuto(t *testing.T) {
+	base := time.Unix(1700000000, 0)
+	var files []File
+	for seq, n := range []int{78, 79, 80} {
+		files = append(files, File{
+			Name:     fmt.Sprintf("gamesave_%03d.gd", n),
+			Size:     100,
+			Modified: base.Add(time.Duration(seq) * time.Hour),
+		})
+	}
+	// 自动环 81..85 回卷后的修改时间顺序：84,83,82,81,85。
+	for seq, n := range []int{84, 83, 82, 81, 85} {
+		files = append(files, File{
+			Name:     fmt.Sprintf("gamesave_%03d.gd", n),
+			Size:     100,
+			Modified: base.Add(100*time.Hour + time.Duration(seq)*time.Minute),
+		})
+	}
+	l := Analyze(files)
+	want := []string{
+		"存档 078", "存档 079", "存档 080",
+		"自动存档 81", "自动存档 82", "自动存档 83", "自动存档 84", "自动存档 85",
+	}
+	if got := labels(l); !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	for _, s := range l.Slots {
+		if strings.HasPrefix(s.Label, "自动存档") != s.Auto {
+			t.Errorf("slot %q auto = %v", s.Label, s.Auto)
+		}
+	}
+}

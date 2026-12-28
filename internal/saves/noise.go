@@ -69,12 +69,18 @@ var noiseWords = []string{
 	"cloudsavedata", "mmkv", "persist", "prdr",
 	// AliceSoft 的系统/设置文件；妮姬 SDK 的触发/持久化数据；Unity WebView 的本地库。
 	"afinfo", "afbgmmode", "commonsystemdata", "msgskip", "volume", "nksd_trigger", "library",
+	// Bakin 的用户配置。
+	"userconf",
 	// 动作游戏里的服装/外观解锁数据，不是可读档的存档位。
 	"costume",
 }
 
 func noiseName(stem string) bool {
 	s := strings.ToLower(stem)
+	// Bakin 的 permanent_*.dat 是跨存档共享的全局数据，不是可读档的单个存档位。
+	if strings.HasPrefix(s, "permanent_") {
+		return true
+	}
 	for _, w := range noiseWords {
 		if strings.Contains(s, w) {
 			return true
