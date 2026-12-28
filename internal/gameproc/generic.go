@@ -10,6 +10,8 @@ import (
 var genericExes = map[string]bool{
 	"launcher.exe":            true,
 	"game.exe":                true,
+	"rpg_rt.exe":              true, // RPG Maker 2000/2003 的通用外壳
+	"nw.exe":                  true, // NW.js 运行时，RPG Maker MV/MZ 等共用
 	"update.exe":              true,
 	"updater.exe":             true,
 	"helper.exe":              true,
@@ -33,8 +35,13 @@ var genericMarks = []string{
 	"redist", "dxsetup", "prereq", "setup", "install", "unins",
 }
 
-// genericExe 判断 name（全小写、带 .exe）是不是哪家软件都可能带的程序。
-func genericExe(name string) bool {
+// GenericExe 判断 name 是不是哪家软件都可能带的程序（不分大小写）。
+// 这两类名字光凭名字说明不了是哪款游戏，只能靠进程路径在不在安装目录里判断。
+func GenericExe(name string) bool {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "" {
+		return false
+	}
 	if genericExes[name] {
 		return true
 	}

@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/CrazyStudent13/save-hub/internal/gamemode"
+	"github.com/CrazyStudent13/save-hub/internal/gameproc"
 	"github.com/CrazyStudent13/save-hub/internal/saves"
 	"github.com/CrazyStudent13/save-hub/internal/unityprefs"
 )
@@ -42,9 +43,9 @@ type Roots struct {
 type Candidate struct {
 	Name        string
 	Path        string
-	Kind        string   // 引擎线索：unity、unreal、renpy、godot、steam-emu
+	Kind        string   // 引擎线索：unity、unreal、renpy、godot、rpgmaker、rage、steam-emu
 	Trusted     bool     // 有预设或引擎特征做依据；否则只是像存档目录
-	ExeNames    []string // 预设或引擎特征给出的进程名，全小写带 .exe：名字对上就算游戏在运行
+	ExeNames    []string // 预设或引擎特征给出的进程名，全小写带 .exe：名字对上就算游戏在运行；不含通用程序名
 	InstallDir  string   // 游戏安装目录
 	InstallExes []string // 安装目录里翻到的全部 exe 名：只在拿不到进程路径时才拿来按名字认，见 gameproc.Running
 	SteamAppID  string   // 外部标识
@@ -112,6 +113,11 @@ func ScanWithGuesses(r Roots, guesses []DirGuess) []Candidate {
 				cands[i].Trusted = true
 			}
 		}
+	}
+	// 通用进程名（game.exe、launcher.exe 这类）分不出是哪款游戏，不写进 ExeNames，
+	// 免得别的游戏跑同名进程时被当成这款游戏在运行；它们在 InstallExes 里，靠安装目录认。
+	for i := range cands {
+		cands[i].ExeNames = slices.DeleteFunc(cands[i].ExeNames, gameproc.GenericExe)
 	}
 	slices.SortFunc(cands, func(a, b Candidate) int {
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))

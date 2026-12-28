@@ -77,11 +77,33 @@ func TestRunningDoesNotTrustInstallDirNamesWhenThePathIsKnown(t *testing.T) {
 	}
 }
 
-// 前一份名单里有的按前一份算，哪怕它在后一份里是通用名字。
-func TestRunningGivenNamesWinOverInstallDirNames(t *testing.T) {
-	tbl := &Table{procs: []proc{{Name: "launcher.exe", Path: `X:\Elsewhere\Launcher.exe`}}}
-	if got := tbl.Running([]string{"Launcher.exe"}, []string{"launcher.exe"}, `D:\Games\Foo`); !slices.Equal(got, []string{"launcher.exe"}) {
-		t.Errorf("Running = %v, want [launcher.exe]: a given name is the user's call", got)
+// 通用名字写在 exeNames 里也不能跨目录认：扫描规则会把安装目录顶层的 game.exe
+// 写进 ExeNames，别的游戏跑同名的 Game.exe 时这款游戏也会被标成正在运行。
+func TestRunningIgnoresGenericNamesEvenWhenGiven(t *testing.T) {
+	const (
+		leanna = `E:\steam\steamapps\common\Leanna's Slice of Life`
+		maid   = `E:\steam\steamapps\common\Miss Lisette's Assassin Maid`
+	)
+	tbl := &Table{procs: []proc{
+		{Name: "game.exe", Path: maid + `\Game.exe`},
+	}}
+	if got := tbl.Running([]string{"game.exe"}, []string{"game.exe"}, leanna); len(got) != 0 {
+		t.Errorf("Running = %v, another game's Game.exe must not make this game look running", got)
+	}
+	if got := tbl.Running([]string{"game.exe"}, []string{"game.exe"}, maid); !slices.Equal(got, []string{"game.exe"}) {
+		t.Errorf("Running = %v, want [game.exe] when the process is inside the install dir", got)
+	}
+
+	// 路径拿不到时通用名字也不能按名字算。
+	hidden := &Table{procs: []proc{{Name: "game.exe", Path: ""}}}
+	if got := hidden.Running([]string{"game.exe"}, []string{"game.exe"}, leanna); len(got) != 0 {
+		t.Errorf("Running without paths = %v, a generic name must not identify the game", got)
+	}
+
+	// 用户给的通用名字同样不能跨目录认。
+	other := &Table{procs: []proc{{Name: "launcher.exe", Path: `X:\Elsewhere\Launcher.exe`}}}
+	if got := other.Running([]string{"Launcher.exe"}, []string{"launcher.exe"}, `D:\Games\Foo`); len(got) != 0 {
+		t.Errorf("Running = %v, a generic name must not match a process in another directory", got)
 	}
 }
 

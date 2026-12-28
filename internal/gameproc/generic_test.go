@@ -19,6 +19,8 @@ func TestGenericExe(t *testing.T) {
 		"oalinst.exe":                      true,
 		// 通用的外壳和运行时
 		"launcher.exe": true,
+		"rpg_rt.exe":   true,
+		"nw.exe":       true,
 		"update.exe":   true,
 		"ffmpeg.exe":   true,
 		"node.exe":     true,
@@ -31,8 +33,14 @@ func TestGenericExe(t *testing.T) {
 		"hollow_knight.exe":           false,
 	}
 	for name, want := range cases {
-		if got := genericExe(name); got != want {
-			t.Errorf("genericExe(%q) = %v, want %v", name, got, want)
+		if got := GenericExe(name); got != want {
+			t.Errorf("GenericExe(%q) = %v, want %v", name, got, want)
 		}
+	}
+	if !GenericExe(" Game.EXE ") {
+		t.Error("GenericExe should ignore case and surrounding blanks")
+	}
+	if GenericExe("") {
+		t.Error("an empty name is not a generic program")
 	}
 }

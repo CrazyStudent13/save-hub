@@ -52,6 +52,28 @@ func TestInstallSaveCandidatesPickLatestSaveDir(t *testing.T) {
 	}
 }
 
+// 主程序叫 Game.exe 的游戏不把通用名写进 ExeNames，主程序留在 InstallExes 里，
+// 运行时靠安装目录路径认，免得别的游戏跑 Game.exe 时也被当成它在运行。
+func TestInstallSaveCandidatesKeepGenericExeOutOfExeNames(t *testing.T) {
+	f := fake(t)
+	install := "Games/Leanna"
+	f.put(install + "/Game.exe")
+	for _, name := range []string{"FLAG101", "SaveData101.dat", "sel101"} {
+		writeText(t, f.at(install+"/save/"+name), name)
+	}
+	cands := ScanWithGuesses(f.roots(), []DirGuess{{Path: f.at(install)}})
+	if len(cands) != 1 {
+		t.Fatalf("candidates = %+v, want 1", cands)
+	}
+	c := cands[0]
+	if slices.Contains(c.ExeNames, "game.exe") {
+		t.Errorf("ExeNames = %v, game.exe is generic and must not be listed", c.ExeNames)
+	}
+	if !slices.Contains(c.InstallExes, "game.exe") {
+		t.Errorf("InstallExes = %v, want game.exe kept for the install-dir rule", c.InstallExes)
+	}
+}
+
 // 没有游戏 exe、或者 save 目录里没有能认出的存档，都不生成候选。
 func TestInstallSaveCandidatesNeedGameExeAndSaves(t *testing.T) {
 	f := fake(t)

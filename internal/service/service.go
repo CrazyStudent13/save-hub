@@ -218,6 +218,9 @@ func (s *Service) Refresh() (RefreshResult, error) {
 	err := s.store.Update(func(l *store.Library) error {
 		for i := range l.Games {
 			splitDiscoveredExes(&l.Games[i])
+			// 旧扫描规则会把安装目录顶层的 game.exe 这类通用名写进 ExeNames，
+			// 它们光凭名字认不出游戏，留着只会让人以为还在用。
+			l.Games[i].ExeNames = slices.DeleteFunc(l.Games[i].ExeNames, gameproc.GenericExe)
 		}
 		for _, c := range accepted {
 			if absorbCandidate(l, c) {
