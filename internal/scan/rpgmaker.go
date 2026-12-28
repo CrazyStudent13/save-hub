@@ -4,15 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
-)
 
-// RPG Maker 系列的存档文件名：MV/MZ 的 fileN.rpgsave / fileN.rmmzsave，
-// 老引擎的 SaveN.rvdata2 / SaveN.rvdata / SaveN.rxdata / SaveN.lsd。
-var (
-	rpgModernFile = regexp.MustCompile(`(?i)^file(\d+)\.(rpgsave|rmmzsave)$`)
-	rpgLegacyFile = regexp.MustCompile(`(?i)^save\d+\.(rxdata|rvdata|rvdata2|lsd)$`)
+	"github.com/CrazyStudent13/save-hub/internal/saves"
 )
 
 // rpgMakerCandidates 在 Steam 清单的安装目录和 GuessDirs 的目录里找 RPG Maker 游戏。
@@ -169,7 +163,7 @@ func isModernRPGMakerBase(base string) bool {
 func rpgSaveDir(base string) string {
 	for _, name := range []string{"save", "Save", "SAVE"} {
 		dir := filepath.Join(base, name)
-		if hasRPGMakerSaves(dir, rpgModernFile) {
+		if hasRPGMakerSaves(dir, saves.IsRPGMakerModernSave) {
 			return dir
 		}
 	}
@@ -183,7 +177,7 @@ func detectRGSS(installDir string) string {
 		return ""
 	}
 	for _, dir := range rpgSaveCandidates(installDir) {
-		if hasRPGMakerSaves(dir, rpgLegacyFile) {
+		if hasRPGMakerSaves(dir, saves.IsRPGMakerLegacySave) {
 			return dir
 		}
 	}
@@ -196,7 +190,7 @@ func detectRPG2000(installDir string) string {
 		return ""
 	}
 	for _, dir := range rpgSaveCandidates(installDir) {
-		if hasRPGMakerSaves(dir, rpgLegacyFile) {
+		if hasRPGMakerSaves(dir, saves.IsRPGMakerLegacySave) {
 			return dir
 		}
 	}
@@ -222,14 +216,14 @@ func rpgSaveCandidates(installDir string) []string {
 	return out
 }
 
-// hasRPGMakerSaves 判断目录里有没有符合 re 的玩家存档文件（config/global 不算）。
-func hasRPGMakerSaves(dir string, re *regexp.Regexp) bool {
+// hasRPGMakerSaves 判断目录里有没有玩家存档文件（config/global 不算）。
+func hasRPGMakerSaves(dir string, isSave func(string) bool) bool {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return false
 	}
 	for _, e := range entries {
-		if !e.IsDir() && re.MatchString(e.Name()) {
+		if !e.IsDir() && isSave(e.Name()) {
 			return true
 		}
 	}
