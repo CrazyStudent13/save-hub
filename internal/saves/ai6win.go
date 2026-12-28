@@ -1,6 +1,7 @@
 package saves
 
 import (
+	"fmt"
 	"path"
 	"regexp"
 	"sort"
@@ -9,7 +10,8 @@ import (
 )
 
 // AI6WIN 的存档位：同一编号的 FLAGNNN、SaveDataNNN.dat、selNNN、thmNNN 是同一格存档。
-// 编号 000 和 onemes.dat 是全局数据（已读文本、设置等），不是玩家存档位。
+// 编号从 1 开始：001..100 是手动存档，101..110 是快速存档，111..120 是自动存档。
+// 编号 000 和 onemes.dat 是全局数据（已读文本、设置等），超出 120 的是旧版残留文件，都不是当前存档位。
 var (
 	ai6WinFlag = regexp.MustCompile(`(?i)^flag(\d{3})$`)
 	ai6WinData = regexp.MustCompile(`(?i)^savedata(\d{3})\.dat$`)
@@ -48,8 +50,8 @@ func isAI6WinLayout(files []File) bool {
 }
 
 // ruleAI6Win 按共有编号把 FLAG / SaveData / sel / thm 合成一个存档位。
-// 000 是全局数据；sel 只有 8 字节、SaveData 只有 4 字节的是没用的空位，
-// 和全局文件一起放回「其他文件」，不单独算一格。
+// 存档是否占用只看 SaveData 是否大于 4 字节：空位会留下 4 字节占位文件，
+// 删除存档后还可能残留大的 sel 文件，不能把这种残留当存档。
 func ruleAI6Win(a *analyzer) {
 	if !isAI6WinLayout(a.cands) {
 		return
@@ -76,7 +78,7 @@ func ruleAI6Win(a *analyzer) {
 			keys = append(keys, key)
 		}
 		g.files = append(g.files, f)
-		if (kind == "sel" && f.Size > 8) || (kind == "savedata" && f.Size > 4) {
+		if kind == "savedata" && f.Size > 4 {
 			g.hasSaves = true
 		}
 	}
@@ -86,13 +88,22 @@ func ruleAI6Win(a *analyzer) {
 		parts := strings.SplitN(key, "\x00", 2)
 		dir, num := parts[0], parts[1]
 		n, _ := strconv.Atoi(num)
-		if n == 0 || !g.hasSaves {
+		if n < 1 || n > 120 || !g.hasSaves {
 			a.putOther(g.files...)
 			continue
 		}
-		label := "存档 " + strconv.Itoa(n)
+		auto := n >= 101
+		var label string
+		switch {
+		case n <= 100:
+			label = fmt.Sprintf("存档 %02d", n)
+		case n <= 110:
+			label = fmt.Sprintf("快速存档 %02d", n-100)
+		default:
+			label = fmt.Sprintf("自动存档 %02d", n-110)
+		}
 		for _, f := range g.files {
-			a.add("ai6win:"+dir+":"+num, label, false, f)
+			a.add("ai6win:"+dir+":"+num, label, auto, f)
 		}
 	}
 	for _, f := range a.cands {

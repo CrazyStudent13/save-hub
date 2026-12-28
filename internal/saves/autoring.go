@@ -30,7 +30,7 @@ func markAutoRings(slots []Slot, files []File) {
 	groups := map[string][]numberedSlot{}
 	for i := range slots {
 		s := &slots[i]
-		if s.Auto || strings.HasPrefix(s.Key, "rpg:") {
+		if s.Auto || strings.HasPrefix(s.Key, "rpg:") || strings.HasPrefix(s.Key, "ai6win:") {
 			continue
 		}
 		// 一个存档位可能是 .gd + .rst 这种同编号多文件，用主文件判断编号和前缀。
