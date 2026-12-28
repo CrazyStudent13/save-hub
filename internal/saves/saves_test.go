@@ -349,6 +349,34 @@ func TestRPGMakerLegacyAndRingExemption(t *testing.T) {
 	}
 }
 
+// WOLF RPG Editor：SaveDataNN.sav 一格一个，同秒写入不能合并；SaveData999 是自动存档，System.sav 不是存档位。
+func TestWolfRPGSaveDataSlots(t *testing.T) {
+	l := Analyze([]File{
+		at("SaveData01.sav", 10),
+		at("SaveData02.sav", 10),
+		at("SaveData03.sav", 10),
+		at("SaveData08.sav", 20),
+		at("SaveData999.sav", 20),
+		at("System.sav", 20),
+		at("steam_autocloud.vdf", 20),
+	})
+	if got, want := labels(l), []string{"存档 1", "存档 2", "存档 3", "存档 8", "自动存档"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	for i, s := range l.Slots {
+		if len(s.Files) != 1 {
+			t.Errorf("slot %q files = %v, want single file", s.Label, s.Files)
+		}
+		wantAuto := i == 4
+		if s.Auto != wantAuto {
+			t.Errorf("slot %q Auto = %v, want %v", s.Label, s.Auto, wantAuto)
+		}
+	}
+	if len(l.Other) != 2 {
+		t.Errorf("other = %v, want System.sav and steam_autocloud.vdf", l.Other)
+	}
+}
+
 // 同名的不同扩展名合并成同一个存档位；不认识的普通数据文件不算存档。
 func TestSameStemAndUnknownData(t *testing.T) {
 	l := Analyze([]File{

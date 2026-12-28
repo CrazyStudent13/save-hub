@@ -14,6 +14,7 @@ var layoutRules = []func(*analyzer){
 	ruleEmbeddedImages,
 	ruleRPGMaker,
 	ruleAI6Win,
+	ruleWolfRPG,
 	ruleSidecars,
 	ruleNumberedGroups,
 	ruleSameStem,
