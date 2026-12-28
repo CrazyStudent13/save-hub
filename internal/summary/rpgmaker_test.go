@@ -10,6 +10,9 @@ import (
 // 一段真实的 RPG Maker MV config.rpgsave（Base64 LZString）。
 const rpgMVConfigFixture = "N4IghgNg7mCeDOARM8AWIBcAzS8CmANCAMYD2AtuWAHYAmASnuUwEZ4BOmOE+RLA5uQBqpCAFdmmAEwAGPv3gjxkjLKLMlEvNLkh8mlWpBV4AFw4HtGAIwyZAXyAAA=="
 
+// 同样的内容用标准 lz-string 1.x compressToBase64 压出来的结果；真实文件末尾多带了几个零位和补位，不影响解压。
+const rpgMVConfigPacked = "N4IghgNg7mCeDOARM8AWIBcAzS8CmANCAMYD2AtuWAHYAmASnuUwEZ4BOmOE+RLA5uQBqpCAFdmmAEwAGPv3gjxkjLKLMlEvNLkh8mlWpBV4AFw4HtGAIwyZAXyA"
+
 func TestParseRPGMakerMV(t *testing.T) {
 	res := Parse([]byte(rpgMVConfigFixture), false)
 	if res.Format != FormatRPGMaker || res.Root == nil {
@@ -92,5 +95,38 @@ func TestParseRPGMakerMZRawZlib(t *testing.T) {
 	res := Parse(z.Bytes(), false)
 	if res.Format != FormatRPGMaker {
 		t.Errorf("raw zlib RPG Maker save format = %q, want rpgmaker", res.Format)
+	}
+}
+
+func TestPackRPGMakerRoundTrip(t *testing.T) {
+	raw, variant, ok := UnpackRPGMaker([]byte(rpgMVConfigFixture))
+	if !ok || variant != "MV" {
+		t.Fatalf("unpack fixture: ok=%v variant=%q", ok, variant)
+	}
+	packed, err := PackRPGMaker(raw, "MV")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(packed) != rpgMVConfigPacked {
+		t.Errorf("MV re-packed fixture mismatch:\n got %s\nwant %s", packed, rpgMVConfigPacked)
+	}
+	for _, js := range []string{
+		`{"system":{"_framesOnSave":3600},"actors":{"_data":[{"_name":"勇者","_level":5}]}}`,
+		`[{"title":"存档 1","time":"2026-12-28"},{"title":"存档 2","time":"2026-12-29"}]`,
+		strings.Repeat(`{"k":"vvvvvvvvvvvvvvv","n":123456789}`, 50),
+	} {
+		for _, variant := range []string{"MV", "MZ"} {
+			encoded, err := PackRPGMaker([]byte(js), variant)
+			if err != nil {
+				t.Fatalf("pack %s: %v", variant, err)
+			}
+			decoded, gotVariant, ok := UnpackRPGMaker(encoded)
+			if !ok {
+				t.Fatalf("unpack %s failed for %q", variant, js[:min(len(js), 40)])
+			}
+			if gotVariant != variant || string(decoded) != js {
+				t.Errorf("%s round trip mismatch: variant=%q decoded=%q want=%q", variant, gotVariant, decoded, js)
+			}
+		}
 	}
 }

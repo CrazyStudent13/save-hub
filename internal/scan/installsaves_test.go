@@ -50,6 +50,9 @@ func TestInstallSaveCandidatesPickLatestSaveDir(t *testing.T) {
 	if !slices.Contains(found.InstallExes, "samplegame.exe") || slices.Contains(found.ExeNames, "unins000.exe") {
 		t.Errorf("ExeNames = %v, InstallExes = %v", found.ExeNames, found.InstallExes)
 	}
+	if want := []string{f.at(install + "/save_b"), f.at(install + "/save")}; !slices.Equal(found.SavePaths(), want) {
+		t.Errorf("SavePaths = %v, want newest first then the other save directory", found.SavePaths())
+	}
 }
 
 // 主程序叫 Game.exe 的游戏不把通用名写进 ExeNames，主程序留在 InstallExes 里，

@@ -63,6 +63,7 @@ func renpyInstallCandidates(existing []Candidate, apps map[string]steamApp, gues
 			c.InstallExes = ExesIn(in.dir)
 			c.ExeNames = union(c.ExeNames, launchers)
 			c.Trusted = true
+			c.ExtraPaths = mergeCandidatePaths(c.Path, c.ExtraPaths, localSaves)
 			if c.SteamAppID == "" {
 				c.SteamAppID = in.appID
 			}

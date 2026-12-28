@@ -22,6 +22,7 @@ const props = defineProps<{
 
 const isRegistry = computed(() => !!props.game.registryKey)
 const savePath = computed(() => (isRegistry.value ? `HKCU\\${props.game.registryKey}` : props.game.path))
+const extraSavePaths = computed(() => (isRegistry.value ? [] : props.game.extraPaths))
 const saveLocationLabel = computed(() => (isRegistry.value ? '注册表存档位置' : '原始存档位置'))
 const rawSectionTitle = computed(() => (isRegistry.value ? '注册表存档' : '原始存档'))
 const localSummary = computed(() => {
@@ -387,6 +388,10 @@ async function copyName() {
         <span class="save-where-label">{{ saveLocationLabel }}</span>
         <span class="save-path" :title="savePath">{{ savePath }}</span>
         <span v-if="game.present">{{ localSummary }}</span>
+      </div>
+      <div v-for="extra in extraSavePaths" :key="extra" class="save-where">
+        <span class="save-where-label">额外存档位置</span>
+        <span class="save-path" :title="extra">{{ extra }}</span>
       </div>
       <div v-if="game.playMode === 'online'" class="banner">
         这是在线游戏（网游）：游戏进度主要保存在服务器，本地目录里的文件多半是设置和缓存。下面只按文件列出备份内容，不按存档位统计，也不提供按存档位的 AI 解读。

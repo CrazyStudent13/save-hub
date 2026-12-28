@@ -33,6 +33,15 @@ func (e *saveEvidence) has(path string) bool {
 	return v
 }
 
+func (e *saveEvidence) hasAny(paths []string) bool {
+	for _, p := range paths {
+		if e.has(p) {
+			return true
+		}
+	}
+	return false
+}
+
 // validInstallDir 判断一个安装目录是否真的有游戏主程序。安装器/卸载器目录
 // （比如 InstallShield 的安装缓存）不算：它们只有 setup.exe / unins*.exe。
 func validInstallDir(dir string) bool {
@@ -122,10 +131,20 @@ func filterCandidates(lib store.Library, cands []scan.Candidate, ev *saveEvidenc
 		if !protectedGame(g) {
 			continue
 		}
-		protectedPaths[scan.NormPath(g.Path)] = true
+		for _, p := range g.SavePaths() {
+			protectedPaths[scan.NormPath(p)] = true
+		}
 		if nk := scan.NormName(g.Name); nk != "" {
 			protectedNames[nk] = true
 		}
+	}
+	candidateProtected := func(c scan.Candidate) bool {
+		for _, p := range c.SavePaths() {
+			if protectedPaths[scan.NormPath(p)] {
+				return true
+			}
+		}
+		return false
 	}
 
 	var kept, pool []scan.Candidate
@@ -133,18 +152,18 @@ func filterCandidates(lib store.Library, cands []scan.Candidate, ev *saveEvidenc
 		if scan.IsNonGameName(c.Name) {
 			continue
 		}
-		if protectedPaths[scan.NormPath(c.Path)] {
+		if candidateProtected(c) {
 			kept = append(kept, c)
 			continue
 		}
 		nk := scan.NormName(c.Name)
 		if nk != "" && protectedNames[nk] {
-			if ev.has(c.Path) {
+			if ev.hasAny(c.SavePaths()) {
 				kept = append(kept, c)
 			}
 			continue
 		}
-		if !candidateStrong(c) && !ev.has(c.Path) {
+		if !candidateStrong(c) && !ev.hasAny(c.SavePaths()) {
 			continue
 		}
 		pool = append(pool, c)
@@ -166,7 +185,7 @@ func filterCandidates(lib store.Library, cands []scan.Candidate, ev *saveEvidenc
 		}
 		var saved []scan.Candidate
 		for _, c := range group {
-			if ev.has(c.Path) {
+			if ev.hasAny(c.SavePaths()) {
 				saved = append(saved, c)
 			}
 		}
@@ -192,7 +211,9 @@ func filterCandidates(lib store.Library, cands []scan.Candidate, ev *saveEvidenc
 func pruneAutoGames(games []store.Game, accepted []scan.Candidate, ev *saveEvidence) []store.Game {
 	acceptedPaths := map[string]bool{}
 	for _, c := range accepted {
-		acceptedPaths[scan.NormPath(c.Path)] = true
+		for _, p := range c.SavePaths() {
+			acceptedPaths[scan.NormPath(p)] = true
+		}
 	}
 
 	kept := make([]store.Game, 0, len(games))
@@ -208,11 +229,18 @@ func pruneAutoGames(games []store.Game, accepted []scan.Candidate, ev *saveEvide
 		if scan.IsNonGameName(g.Name) {
 			continue
 		}
-		if acceptedPaths[scan.NormPath(g.Path)] {
+		matched := false
+		for _, p := range g.SavePaths() {
+			if acceptedPaths[scan.NormPath(p)] {
+				matched = true
+				break
+			}
+		}
+		if matched {
 			kept = append(kept, g)
 			continue
 		}
-		if !gameStrong(g) && !ev.has(g.Path) {
+		if !gameStrong(g) && !ev.hasAny(g.SavePaths()) {
 			continue
 		}
 		kept = append(kept, g)
@@ -245,7 +273,7 @@ func pruneAutoGames(games []store.Game, accepted []scan.Candidate, ev *saveEvide
 		if protectedNames[nk] {
 			// 已有受保护的同名条目：没有真实存档的自动重复项丢掉；有存档的保留，避免藏存档。
 			for _, i := range idxs {
-				if !ev.has(kept[i].Path) {
+				if !ev.hasAny(kept[i].SavePaths()) {
 					remove[i] = true
 				}
 			}
@@ -256,13 +284,13 @@ func pruneAutoGames(games []store.Game, accepted []scan.Candidate, ev *saveEvide
 		}
 		var saved []int
 		for _, i := range idxs {
-			if ev.has(kept[i].Path) {
+			if ev.hasAny(kept[i].SavePaths()) {
 				saved = append(saved, i)
 			}
 		}
 		if len(saved) > 0 {
 			for _, i := range idxs {
-				if !ev.has(kept[i].Path) {
+				if !ev.hasAny(kept[i].SavePaths()) {
 					remove[i] = true
 				}
 			}

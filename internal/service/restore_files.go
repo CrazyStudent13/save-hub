@@ -90,9 +90,11 @@ func (s *Service) RestoreFiles(gameID string, snapshotID string, files []string)
 	if g.RegistryKey != "" {
 		return res, errors.New("注册表存档按整套恢复，请在备份存档上使用全部恢复")
 	}
-	target := g.Path
-	if err := s.checkSaveDir(target); err != nil {
-		return res, err
+	paths := g.SavePaths()
+	for _, p := range paths {
+		if err := s.checkSaveDir(p); err != nil {
+			return res, err
+		}
 	}
 
 	// 1. 游戏在运行就拦下。它退出时会把内存里的进度写回去，把刚放回的文件冲掉。
@@ -121,12 +123,29 @@ func (s *Service) RestoreFiles(gameID string, snapshotID string, files []string)
 			return res, fmt.Errorf("这份备份里没有 %s", name)
 		}
 	}
+	maps, err := s.snapshotRootMaps(g, snap)
+	if err != nil {
+		return res, fmt.Errorf("%w：%w", errUntouched, err)
+	}
+	plans := make([]restorePick, 0, len(picks))
+	for _, pick := range picks {
+		root, localRel, ok := resolveSnapshotFile(maps, pick.Name)
+		if !ok {
+			return res, fmt.Errorf("%w：这份备份里的文件位置对不上当前游戏：%s", errUntouched, pick.Name)
+		}
+		plans = append(plans, restorePick{pick: pick, root: root, localRel: localRel})
+	}
+	patches, err := planRPGGlobalPatches(snapDir, entries, plans)
+	if err != nil {
+		return res, fmt.Errorf("%w：%w", errUntouched, err)
+	}
 
 	// 3. 留底。留的是此刻的整套存档，所以想整套退回动手前也做得到。
-	if info, err := os.Stat(target); err == nil {
-		if !info.IsDir() {
-			return res, fmt.Errorf("存档位置现在不是一个文件夹：%s", target)
-		}
+	present, err := anyRestoreTargetPresent(paths)
+	if err != nil {
+		return res, err
+	}
+	if present {
 		keptID, err := s.keepCurrent(g)
 		if err != nil {
 			return res, fmt.Errorf("%w：%w", errUntouched, fmt.Errorf("恢复前留底失败：%w", err))
@@ -135,22 +154,73 @@ func (s *Service) RestoreFiles(gameID string, snapshotID string, files []string)
 	}
 
 	// 4. 要的文件复制到旁边的临时目录，和存档目录在同一个盘，换入时改名就是瞬间的。
-	staging := target + stagingSuffix
-	os.RemoveAll(staging)
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		return res, fmt.Errorf("%w：%w", errUntouched, err)
+	var stageRoots []string
+	addStageRoot := func(root string) {
+		if !slices.Contains(stageRoots, root) {
+			stageRoots = append(stageRoots, root)
+		}
 	}
-	for _, pick := range picks {
-		if _, err := archive.CopyFile(snapDir, pick.Name, staging); err != nil {
-			os.RemoveAll(staging)
+	for _, plan := range plans {
+		addStageRoot(plan.root.target)
+	}
+	for _, patch := range patches {
+		addStageRoot(patch.targetRoot)
+	}
+	stagings := map[string]string{}
+	cleanupStaging := func() {
+		for _, root := range stageRoots {
+			os.RemoveAll(root + stagingSuffix)
+		}
+	}
+	for _, root := range stageRoots {
+		staging := root + stagingSuffix
+		stagings[root] = staging
+		os.RemoveAll(staging)
+		if err := os.MkdirAll(filepath.Dir(root), 0o755); err != nil {
+			cleanupStaging()
+			return res, fmt.Errorf("%w：%w", errUntouched, err)
+		}
+	}
+	type restoreOp struct {
+		name   string
+		target string
+		staged string
+	}
+	ops := make([]restoreOp, 0, len(plans)+len(patches))
+	for _, plan := range plans {
+		staging := stagings[plan.root.target]
+		if _, err := archive.CopyFile(snapDir, plan.pick.Name, staging); err != nil {
+			cleanupStaging()
 			return res, fmt.Errorf("%w：%w", errUntouched, fmt.Errorf("读取备份失败：%w", err))
 		}
+		ops = append(ops, restoreOp{
+			name:   plan.pick.Name,
+			target: filepath.Join(plan.root.target, filepath.FromSlash(plan.localRel)),
+			staged: filepath.Join(staging, filepath.FromSlash(plan.pick.Name)),
+		})
+	}
+	for _, patch := range patches {
+		staging := stagings[patch.targetRoot]
+		staged := filepath.Join(staging, filepath.FromSlash(patch.snapName))
+		if err := os.MkdirAll(filepath.Dir(staged), 0o755); err != nil {
+			cleanupStaging()
+			return res, fmt.Errorf("%w：%w", errUntouched, err)
+		}
+		if err := os.WriteFile(staged, patch.data, 0o644); err != nil {
+			cleanupStaging()
+			return res, fmt.Errorf("%w：%w", errUntouched, err)
+		}
+		ops = append(ops, restoreOp{
+			name:   patch.snapName,
+			target: filepath.Join(patch.targetRoot, filepath.FromSlash(patch.localRel)),
+			staged: staged,
+		})
 	}
 
 	// 5. 换入。abort 收走临时目录，把已经换好的按相反顺序换回去，再按局面说明原因。
 	var done []swap
 	abort := func(cause error) (RestoreResult, error) {
-		os.RemoveAll(staging)
+		cleanupStaging()
 		var stuck []error
 		for i := len(done) - 1; i >= 0; i-- {
 			if err := undoSwap(s.rename, done[i]); err != nil {
@@ -166,9 +236,8 @@ func (s *Service) RestoreFiles(gameID string, snapshotID string, files []string)
 			return RestoreResult{}, fmt.Errorf("恢复失败，已回滚到原来的存档：%w", cause)
 		}
 	}
-	for _, pick := range picks {
-		rel := filepath.FromSlash(pick.Name)
-		sw := swap{rel: pick.Name, target: filepath.Join(target, rel)}
+	for _, op := range ops {
+		sw := swap{rel: op.name, target: op.target}
 		if err := os.MkdirAll(filepath.Dir(sw.target), 0o755); err != nil {
 			return abort(fmt.Errorf("%w：%w", errUntouched, err))
 		}
@@ -176,15 +245,15 @@ func (s *Service) RestoreFiles(gameID string, snapshotID string, files []string)
 			sw.aside = sw.target + oldSuffix
 			os.RemoveAll(sw.aside) // 上一次没清掉的残渣
 			if err := s.rename(sw.target, sw.aside); err != nil {
-				return abort(fmt.Errorf("%w：挪不开现有的 %s，可能有程序正在使用它：%w", errUntouched, pick.Name, err))
+				return abort(fmt.Errorf("%w：挪不开现有的 %s，可能有程序正在使用它：%w", errUntouched, op.name, err))
 			}
 		}
-		if err := s.rename(filepath.Join(staging, rel), sw.target); err != nil {
-			cause := fmt.Errorf("没能把 %s 放进去：%w", pick.Name, err)
+		if err := s.rename(op.staged, sw.target); err != nil {
+			cause := fmt.Errorf("没能把 %s 放进去：%w", op.name, err)
 			if sw.aside != "" {
 				if rbErr := s.rename(sw.aside, sw.target); rbErr != nil {
 					cause = fmt.Errorf("%w：原来的 %s 挪开后没能放回原处（%v），它暂存在 %s，另有一份在「留底」里",
-						errNotRolledBack, pick.Name, rbErr, sw.aside)
+						errNotRolledBack, op.name, rbErr, sw.aside)
 				}
 			}
 			return abort(cause)
@@ -193,7 +262,7 @@ func (s *Service) RestoreFiles(gameID string, snapshotID string, files []string)
 	}
 
 	// 旧的这会儿才删。删不干净不影响结果，只是留下一些占地方的东西。
-	os.RemoveAll(staging)
+	cleanupStaging()
 	for _, sw := range done {
 		if sw.aside != "" {
 			if err := os.RemoveAll(sw.aside); err != nil {

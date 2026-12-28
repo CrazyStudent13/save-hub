@@ -677,3 +677,27 @@ func TestShortWrappedDescendingRingBecomesAuto(t *testing.T) {
 		}
 	}
 }
+
+// 多目录里出现同名存档文件时，第二轮撞名要带上所在目录名，且不能留下尾斜杠。
+func TestDedupeLabelsAddsDirectoryForSameFilename(t *testing.T) {
+	slots := []Slot{
+		{Key: "a", Label: "存档 1", Primary: "save/slot1.dat"},
+		{Key: "b", Label: "存档 1", Primary: "save_b/slot1.dat"},
+		{Key: "c", Label: "存档 2", Primary: "other/slot2.dat"},
+	}
+	dedupeLabels(slots)
+	want := []string{"slot1（save）", "slot1（save_b）", "存档 2"}
+	if got := labels(Layout{Slots: slots}); !equal(got, want) {
+		t.Fatalf("labels = %v, want %v", got, want)
+	}
+
+	slots = []Slot{
+		{Key: "root", Label: "存档 1", Primary: "slot1.dat"},
+		{Key: "sub", Label: "存档 1", Primary: "save_b/slot1.dat"},
+	}
+	dedupeLabels(slots)
+	want = []string{"slot1", "slot1（save_b）"}
+	if got := labels(Layout{Slots: slots}); !equal(got, want) {
+		t.Fatalf("root/sub labels = %v, want %v", got, want)
+	}
+}

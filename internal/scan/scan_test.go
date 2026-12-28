@@ -482,6 +482,25 @@ func TestInstallDirsSaveFolderReplacesLogsOnlyDir(t *testing.T) {
 	}
 }
 
+// 安装目录下同时有 save 和 save_b 时，两个目录都要纳入管理，不能漏掉另一个。
+func TestInstallDirsKeepEverySaveFolder(t *testing.T) {
+	f := fake(t)
+	f.put("LocalLow/Vendor/Game/Player.log")
+	for _, name := range []string{"save", "save_b"} {
+		for _, file := range []string{"FLAG101", "SaveData101.dat", "sel101"} {
+			writeText(t, f.at("Install/"+name+"/"+file), name+file)
+		}
+	}
+	cands := []Candidate{{
+		Name: "Game", Path: f.at("LocalLow/Vendor/Game"), InstallDir: f.at("Install"),
+	}}
+	LocateInInstall(cands)
+	want := []string{f.at("Install/save"), f.at("Install/save_b")}
+	if got := cands[0].SavePaths(); !slices.Equal(got, want) {
+		t.Errorf("SavePaths = %v, want both save and save_b", got)
+	}
+}
+
 // 用户目录里本来就有存档的，不能因为安装目录里有个 Records 就换走。
 func TestInstallDirDoesNotOverrideRealSaves(t *testing.T) {
 	f := fake(t)
@@ -623,5 +642,14 @@ func TestScanRealMachine(t *testing.T) {
 	for _, c := range Scan(roots) {
 		t.Logf("%-5v kind=%-8s platform=%-9s %-28q %s  exe=%v found=%v install=%q appid=%s",
 			c.Trusted, c.Kind, c.Platform, c.Name, c.Path, c.ExeNames, c.InstallExes, c.InstallDir, c.SteamAppID)
+	}
+}
+
+// 合并多个来源的存档目录时保留原有顺序，只把新目录追加到后面。
+func TestMergeCandidatePathsKeepsExistingOrder(t *testing.T) {
+	got := mergeCandidatePaths("/saves/primary", []string{"/saves/extra-b", "/saves/primary"}, "/saves/extra-c", "/saves/extra-b")
+	want := []string{"/saves/extra-b", "/saves/extra-c"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("merged extra paths = %v, want %v", got, want)
 	}
 }

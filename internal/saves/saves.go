@@ -84,7 +84,8 @@ func (a *analyzer) sortOther() {
 	sort.Slice(a.other, func(i, j int) bool { return a.other[i].Name < a.other[j].Name })
 }
 
-// dedupeLabels 标签撞名了就用主文件名。
+// dedupeLabels 先给撞名的位置用主文件名，主文件名也撞名时（同一款游戏有多个
+// 存档目录，里面放着同名文件）再带上所在目录名。
 func dedupeLabels(slots []Slot) {
 	seen := map[string]int{}
 	for i := range slots {
@@ -94,6 +95,20 @@ func dedupeLabels(slots []Slot) {
 		if seen[strings.ToLower(slots[i].Label)] > 1 {
 			_, stem, _ := fileParts(File{Name: slots[i].Primary})
 			slots[i].Label = stem
+		}
+	}
+	seen = map[string]int{}
+	for i := range slots {
+		seen[strings.ToLower(slots[i].Label)]++
+	}
+	for i := range slots {
+		if seen[strings.ToLower(slots[i].Label)] <= 1 {
+			continue
+		}
+		dir, _, _ := fileParts(File{Name: slots[i].Primary})
+		dir = strings.TrimSuffix(dir, "/")
+		if dir != "" {
+			slots[i].Label += "（" + dir + "）"
 		}
 	}
 }

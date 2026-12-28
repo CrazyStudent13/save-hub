@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -60,17 +61,25 @@ type Slot struct {
 	Name string `json:"name"`
 }
 
+// SnapshotRoot 记着一份快照里某个前缀子目录对应游戏的第几个存档目录。
+// 没有这个列表的旧快照（或单目录游戏）是扁平布局，直接对应第 0 个目录。
+type SnapshotRoot struct {
+	Index  int    `json:"index"`
+	Prefix string `json:"prefix"`
+}
+
 // Snapshot 是一份存档快照的元数据。
 type Snapshot struct {
-	ID        string    `json:"id"`
-	GameID    string    `json:"gameId"`
-	SlotID    string    `json:"slotId"` // 留底为空
-	Origin    string    `json:"origin"`
-	CreatedAt time.Time `json:"createdAt"`
-	Size      int64     `json:"size"`      // 文件总字节数
-	FileCount int       `json:"fileCount"` // 文件数
-	Hash      string    `json:"hash"`      // 快照目录内容的 SHA-256，由 archive 包算；不含修改时间
-	Note      string    `json:"note"`
+	ID        string         `json:"id"`
+	GameID    string         `json:"gameId"`
+	SlotID    string         `json:"slotId"` // 留底为空
+	Origin    string         `json:"origin"`
+	CreatedAt time.Time      `json:"createdAt"`
+	Size      int64          `json:"size"`      // 文件总字节数
+	FileCount int            `json:"fileCount"` // 文件数
+	Hash      string         `json:"hash"`      // 快照目录内容的 SHA-256，由 archive 包算；不含修改时间
+	Note      string         `json:"note"`
+	Roots     []SnapshotRoot `json:"roots,omitempty"`
 }
 
 // Game 是库里的一个游戏条目，对应本机的一个存档目录。
@@ -80,16 +89,17 @@ type Game struct {
 	NameEdited     bool              `json:"nameEdited"`     // 用户改过名字：界面不再按语言替换显示名
 	LocalizedNames map[string]string `json:"localizedNames"` // 多语言标题：语言代码 → 标题
 	Path           string            `json:"path"`
-	Source         string            `json:"source"`      // auto：嗅探到的；manual：用户手动添加的
-	Trusted        bool              `json:"trusted"`     // 嗅探时有明确的引擎特征或预设依据，或者用户从界面成功启动过
-	Kind           string            `json:"kind"`        // 引擎线索，如 unity
-	ExeNames       []string          `json:"exeNames"`    // 预设或用户给的进程名，全小写：名字对上就算游戏在运行；通用名不算，见 gameproc.Running
-	InstallDir     string            `json:"installDir"`  // 游戏安装目录，按路径判断是否在运行
-	InstallExes    []string          `json:"installExes"` // 安装目录里翻到的全部 exe 名，全小写。只在拿不到进程路径时才按名字认，见 gameproc.Running
-	SteamAppID     string            `json:"steamAppId"`  // 外部标识，日后对服务端的游戏列表用
-	Platform       string            `json:"platform"`    // 安装来源平台：steam、epic 等；没识别出来为空
-	RegistryKey    string            `json:"registryKey"` // 非空：进度在 HKCU 的这个注册表键里（Unity PlayerPrefs），不在文件里
-	Categories     []string          `json:"categories"`  // 挂着的分类名，按总名单的顺序排
+	ExtraPaths     []string          `json:"extraPaths,omitempty"` // 同一款游戏的其他存档目录，顺序一旦定下不再重排
+	Source         string            `json:"source"`               // auto：嗅探到的；manual：用户手动添加的
+	Trusted        bool              `json:"trusted"`              // 嗅探时有明确的引擎特征或预设依据，或者用户从界面成功启动过
+	Kind           string            `json:"kind"`                 // 引擎线索，如 unity
+	ExeNames       []string          `json:"exeNames"`             // 预设或用户给的进程名，全小写：名字对上就算游戏在运行；通用名不算，见 gameproc.Running
+	InstallDir     string            `json:"installDir"`           // 游戏安装目录，按路径判断是否在运行
+	InstallExes    []string          `json:"installExes"`          // 安装目录里翻到的全部 exe 名，全小写。只在拿不到进程路径时才按名字认，见 gameproc.Running
+	SteamAppID     string            `json:"steamAppId"`           // 外部标识，日后对服务端的游戏列表用
+	Platform       string            `json:"platform"`             // 安装来源平台：steam、epic 等；没识别出来为空
+	RegistryKey    string            `json:"registryKey"`          // 非空：进度在 HKCU 的这个注册表键里（Unity PlayerPrefs），不在文件里
+	Categories     []string          `json:"categories"`           // 挂着的分类名，按总名单的顺序排
 	Slots          []Slot            `json:"slots"`
 	Snapshots      []Snapshot        `json:"snapshots"`
 }
@@ -100,6 +110,58 @@ type Library struct {
 	Games      []Game   `json:"games"`
 	Categories []string `json:"categories"` // 分类的总名单，名字就是身份，顺序是界面显示的顺序
 	Ignored    []string `json:"ignored"`    // 用户移除过的存档目录（规范路径），嗅探时跳过
+}
+
+// SavePaths 返回游戏的存档目录：主目录在前，后面是其他目录，去重且顺序稳定。
+func (g Game) SavePaths() []string {
+	out := make([]string, 0, 1+len(g.ExtraPaths))
+	seen := map[string]bool{}
+	add := func(p string) {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			return
+		}
+		key := savePathKey(p)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, p)
+	}
+	add(g.Path)
+	for _, p := range g.ExtraPaths {
+		add(p)
+	}
+	return out
+}
+
+func savePathKey(p string) string {
+	p = filepath.Clean(p)
+	if runtime.GOOS == "windows" {
+		p = strings.ToLower(p)
+	}
+	return p
+}
+
+func cleanExtraPaths(primary string, extra []string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	if strings.TrimSpace(primary) != "" {
+		seen[savePathKey(primary)] = true
+	}
+	for _, p := range extra {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		key := savePathKey(p)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, p)
+	}
+	return out
 }
 
 // Find 按游戏 ID 查找，返回副本。
@@ -413,6 +475,7 @@ func (s *Store) AddGame(g Game) (Game, error) {
 	if g.ExeNames == nil {
 		g.ExeNames = []string{}
 	}
+	g.ExtraPaths = cleanExtraPaths(g.Path, g.ExtraPaths)
 	if g.InstallExes == nil {
 		g.InstallExes = []string{}
 	}
@@ -815,17 +878,19 @@ type ref struct {
 
 // sidecar 是和快照目录配对的元数据文件。字段自足：将来上传时直接拿这一对，不用回头查索引。
 type sidecar struct {
-	Game     ref      `json:"game"`
-	Slot     *ref     `json:"slot"` // 留底没有插槽
-	SavePath string   `json:"savePath"`
-	Snapshot Snapshot `json:"snapshot"`
+	Game      ref      `json:"game"`
+	Slot      *ref     `json:"slot"` // 留底没有插槽
+	SavePath  string   `json:"savePath"`
+	SavePaths []string `json:"savePaths,omitempty"`
+	Snapshot  Snapshot `json:"snapshot"`
 }
 
 func newSidecar(g *Game, slot Slot, hasSlot bool, snap Snapshot) sidecar {
 	meta := sidecar{
-		Game:     ref{ID: g.ID, Name: g.Name},
-		SavePath: g.Path,
-		Snapshot: snap,
+		Game:      ref{ID: g.ID, Name: g.Name},
+		SavePath:  g.Path,
+		SavePaths: g.SavePaths(),
+		Snapshot:  snap,
 	}
 	if hasSlot {
 		meta.Slot = &ref{ID: slot.ID, Name: slot.Name}
@@ -842,6 +907,7 @@ func normalize(l *Library) {
 		g := &l.Games[i]
 		g.Slots = filled(g.Slots)
 		g.Snapshots = filled(g.Snapshots)
+		g.ExtraPaths = cleanExtraPaths(g.Path, g.ExtraPaths)
 		g.ExeNames = filled(g.ExeNames)
 		g.Categories = filled(g.Categories)
 		if g.LocalizedNames == nil {

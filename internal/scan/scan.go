@@ -43,6 +43,7 @@ type Roots struct {
 type Candidate struct {
 	Name        string
 	Path        string
+	ExtraPaths  []string // 同一款游戏的其他存档目录，主目录在前
 	Kind        string   // 引擎线索：unity、unreal、renpy、godot、rpgmaker、rage、steam-emu
 	Trusted     bool     // 有预设或引擎特征做依据；否则只是像存档目录
 	ExeNames    []string // 预设或引擎特征给出的进程名，全小写带 .exe：名字对上就算游戏在运行；不含通用程序名
@@ -62,6 +63,41 @@ type Candidate struct {
 // IsPreset reports whether the candidate came from a built-in save-location preset.
 func (c Candidate) IsPreset() bool {
 	return c.preset
+}
+
+// SavePaths 返回候选的存档目录：主目录在前，后面是其他目录，去重且顺序稳定。
+func (c Candidate) SavePaths() []string {
+	return candidatePaths(c.Path, c.ExtraPaths)
+}
+
+func candidatePaths(primary string, extra []string) []string {
+	out := make([]string, 0, 1+len(extra))
+	seen := map[string]bool{}
+	add := func(p string) {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			return
+		}
+		key := NormPath(p)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, p)
+	}
+	add(primary)
+	for _, p := range extra {
+		add(p)
+	}
+	return out
+}
+
+func mergeCandidatePaths(primary string, existing []string, add ...string) []string {
+	paths := candidatePaths(primary, append(slices.Clone(existing), add...))
+	if len(paths) > 0 && NormPath(paths[0]) == NormPath(primary) {
+		return paths[1:]
+	}
+	return paths
 }
 
 // maxChildren 限制一层里最多往下看多少个子目录。 QQ、微信这类按账号开目录的
@@ -139,40 +175,60 @@ var installSaveDirs = map[string]bool{
 func LocateInInstall(cands []Candidate) {
 	for i := range cands {
 		c := &cands[i]
-		if c.InstallDir == "" || c.preset || HasSaves(c.Path) {
+		if c.InstallDir == "" || c.preset || hasSavesAny(c.SavePaths()) {
 			continue
 		}
-		dir := saveDirInInstall(c.InstallDir)
-		if dir == "" {
+		dirs := saveDirsInInstall(c.InstallDir)
+		if len(dirs) == 0 {
 			continue
 		}
 		// 安装目录里找到了真正的文件存档：之前因为 LocalLow 里只有日志而当成
 		// 注册表存档的候选，要改回文件存档，不能把文件进度漏掉只备份注册表。
 		c.RegistryKey = ""
 		c.MovedFrom = append(c.MovedFrom, c.Path)
-		c.Path = dir
+		c.Path = dirs[0]
+		c.ExtraPaths = mergeCandidatePaths(c.Path, c.ExtraPaths, dirs[1:]...)
 		c.Trusted = true
 	}
 }
 
+func hasSavesAny(paths []string) bool {
+	for _, p := range paths {
+		if HasSaves(p) {
+			return true
+		}
+	}
+	return false
+}
+
 // saveDirInInstall 在安装目录的下一层里找一个真放了存档的文件夹。
 func saveDirInInstall(installDir string) string {
+	dirs := saveDirsInInstall(installDir)
+	if len(dirs) == 0 {
+		return ""
+	}
+	return dirs[0]
+}
+
+// saveDirsInInstall 在安装目录的下一层里找出所有真放了存档的文件夹，按名字排序。
+func saveDirsInInstall(installDir string) []string {
 	dirs, _, ok := sub(installDir)
 	if !ok {
-		return ""
+		return nil
 	}
 	slices.Sort(dirs)
 	// 先看名字就是存档目录的，再看名字里带 save/records 的。
+	var out []string
 	for _, d := range dirs {
 		low := strings.ToLower(d)
 		if installSaveDirs[low] || strings.Contains(low, "save") || strings.Contains(low, "record") {
 			full := filepath.Join(installDir, d)
 			if HasSaves(full) {
-				return full
+				out = append(out, full)
 			}
 		}
 	}
-	return ""
+	return out
 }
 
 // HasSaves 粗略判断一个目录里有没有像存档的文件：最多往下看三层、最多看几千个文件，
@@ -622,6 +678,7 @@ func merge(base, c Candidate) Candidate {
 		base, c = c, base
 	}
 	base.Trusted = base.Trusted || c.Trusted
+	base.ExtraPaths = mergeCandidatePaths(base.Path, base.ExtraPaths, c.SavePaths()...)
 	base.ExeNames = union(base.ExeNames, c.ExeNames)
 	base.InstallExes = union(base.InstallExes, c.InstallExes)
 	if base.Kind == "" {
