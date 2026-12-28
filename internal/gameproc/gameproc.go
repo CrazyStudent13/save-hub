@@ -6,6 +6,8 @@
 //   - 进程名对得上预设或用户给的进程名。这些名字是冲着这款游戏挑的，进程在别的目录里跑也算。
 //   - 拿不到进程路径时，进程名对得上安装目录里翻到的、不是通用程序的名字。
 //
+// 通用的进程名（game.exe、launcher.exe 这类）不管写在哪份名单里都不按名字认，
+// 只靠进程在不在安装目录里判断：很多游戏的主程序都叫 Game.exe。
 // 三条都是尽力而为——安装目录不知道、进程名也对不上时就查不出来。
 // 所以它只是第一道拦阻，写存档前的最后一道保险是恢复失败时回滚。
 package gameproc
@@ -45,6 +47,7 @@ func NewTable(procs []Proc) *Table {
 // Running 返回和这款游戏对得上的进程名，没有就是空。
 //
 // exeNames 是预设或用户给的进程名，不分大小写，名字对上就算。
+// 扫描规则也可能把安装目录顶层的 exe 收进来，所以通用名字在这里同样不按名字认。
 // installExes 是在 installDir 里翻到的全部 exe 名，只拿来补缺：里面常混着崩溃上报器、
 // 安装包这类别家软件也有的程序，按名字认会被冒充——QQ 的 crashpad_handler.exe 能让
 // 带着同名文件的荒野大镖客 2 显示在运行。所以它们只在拿不到进程路径时才按名字算，
@@ -54,10 +57,14 @@ func (t *Table) Running(exeNames, installExes []string, installDir string) []str
 		return nil
 	}
 	strong := nameSet(exeNames)
-	// 已经在前一份名单里的按前一份算，不必再挑。
+	for name := range strong {
+		if GenericExe(name) {
+			delete(strong, name)
+		}
+	}
 	weak := nameSet(installExes)
 	for name := range weak {
-		if strong[name] || genericExe(name) {
+		if GenericExe(name) {
 			delete(weak, name)
 		}
 	}

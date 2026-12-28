@@ -3,6 +3,7 @@ package scan
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -121,4 +122,53 @@ func TestRPGMakerCandidates(t *testing.T) {
 	if got := rpgMakerCandidates(existing, nil, []DirGuess{{Path: f.at("Hgame/MyGame")}}); len(got) != 0 {
 		t.Errorf("duplicate candidate added: %+v", got)
 	}
+}
+
+// 候选的进程名取安装目录里真实的 exe，不再按游戏名猜；Game.exe、RPG_RT.exe 这类通用外壳
+// 不按名字认，留在 InstallExes 里靠安装目录判断。
+func TestRPGMakerCandidatesUseInstallExeNames(t *testing.T) {
+	f := fake(t)
+	writeText(t, f.at("Games/RT/RPG_RT.ini"), "[RPG_RT]\nGameTitle=Test\n")
+	f.put("Games/RT/RPG_RT.exe")
+	f.put("Games/RT/Save01.lsd")
+
+	writeText(t, f.at("Games/MV/package.json"), `{"main":"www/index.html"}`)
+	f.put("Games/MV/www/js/rpg_core.js")
+	f.put("Games/MV/www/save/file1.rpgsave")
+	f.put("Games/MV/MyGame.exe")
+
+	writeText(t, f.at("Games/MVGeneric/package.json"), `{"main":"www/index.html"}`)
+	f.put("Games/MVGeneric/www/js/rpg_core.js")
+	f.put("Games/MVGeneric/www/save/file1.rpgsave")
+	f.put("Games/MVGeneric/Game.exe")
+
+	guesses := []DirGuess{
+		{Path: f.at("Games/RT")},
+		{Path: f.at("Games/MV")},
+		{Path: f.at("Games/MVGeneric")},
+	}
+	cands := ScanWithGuesses(f.roots(), guesses)
+
+	rt := f.find(cands, "Games/RT")
+	if len(rt.ExeNames) != 0 || !slices.Contains(rt.InstallExes, "rpg_rt.exe") {
+		t.Errorf("RT: ExeNames = %v, InstallExes = %v", rt.ExeNames, rt.InstallExes)
+	}
+	mv := f.find(cands, "Games/MV/www/save")
+	if !slices.Equal(mv.ExeNames, []string{"mygame.exe"}) {
+		t.Errorf("MV: ExeNames = %v, want [mygame.exe]", mv.ExeNames)
+	}
+	generic := f.find(cands, "Games/MVGeneric/www/save")
+	if len(generic.ExeNames) != 0 || !slices.Contains(generic.InstallExes, "game.exe") {
+		t.Errorf("MVGeneric: ExeNames = %v, InstallExes = %v", generic.ExeNames, generic.InstallExes)
+	}
+}
+
+// 文档目录里直接放着 SaveN.rvdata2 这类老存档也算信号；只有 global.rmmzsave 不算。
+func TestScanSignalsRPGMakerSaveNames(t *testing.T) {
+	f := fake(t)
+	writeText(t, f.at("Documents/LegacyGame/Save01.rvdata2"), "save")
+	writeText(t, f.at("Documents/OnlyGlobal/global.rmmzsave"), "global")
+	f.check(Scan(f.roots()), map[string]want{
+		"Documents/LegacyGame": {"LegacyGame", "", true},
+	})
 }

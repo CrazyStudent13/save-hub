@@ -43,9 +43,10 @@ func TestRefreshStopsAnotherProgramsCrashpadFromPassingAsTheGame(t *testing.T) {
 	qq := procsWithPaths{{Name: "crashpad_handler.exe", Path: `D:\Program Files\Tencent\QQNT\resources\app\win64\crashpad_handler.exe`}}
 	f.svc.loadProcs = func() (procTable, error) { return qq, nil }
 
-	// 还没刷新时是旧的存法：按名字认，QQ 的崩溃上报进程被当成了这款游戏。
-	if got := f.get(g.ID).Running; !slices.Equal(got, []string{"crashpad_handler.exe"}) {
-		t.Fatalf("before the refresh Running = %v, want the old behaviour [crashpad_handler.exe]", got)
+	// 还没刷新时是旧的存法：crashpad_handler.exe 还在 ExeNames 里，但通用名字不按名字认，
+	// 所以 QQ 的崩溃上报进程不会被当成这款游戏。
+	if got := f.get(g.ID).Running; len(got) != 0 {
+		t.Fatalf("before the refresh Running = %v, a generic name must not pass as the game", got)
 	}
 
 	if _, err := f.svc.Refresh(); err != nil {
@@ -68,6 +69,41 @@ func TestRefreshStopsAnotherProgramsCrashpadFromPassingAsTheGame(t *testing.T) {
 	}
 	if got := f.get(g.ID).Running; !slices.Equal(got, []string{"rdr2.exe"}) {
 		t.Errorf("Running = %v, want [rdr2.exe] when the game itself is running", got)
+	}
+}
+
+// 两款游戏的主程序都叫 Game.exe：一款跑起来时，另一款不能被标成正在运行。
+// 打工新妻莉安娜的旧条目 ExeNames 里带着扫描写进来的通用名 game.exe。
+func TestRunningDoesNotLetGameExePassAsAnotherGame(t *testing.T) {
+	f := newFixture(t)
+	leannaDir := filepath.Join(f.home, "games", "Leanna's Slice of Life")
+	maidDir := filepath.Join(f.home, "games", "Miss Lisette's Assassin Maid")
+	leanna := f.addLaunchGame("Leanna's Slice of Life", "", leannaDir, "1013870")
+	maid := f.addLaunchGame("Miss Lisette's Assassin Maid", "", maidDir, "1071490")
+	if err := f.svc.store.Update(func(l *store.Library) error {
+		for i := range l.Games {
+			if l.Games[i].ID == leanna.ID || l.Games[i].ID == maid.ID {
+				l.Games[i].ExeNames = []string{"game.exe"}
+				l.Games[i].InstallExes = []string{"game.exe"}
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.loadProcs = func() (procTable, error) {
+		return procsWithPaths{{Name: "Game.exe", Path: filepath.Join(maidDir, "Game.exe")}}, nil
+	}
+
+	got, err := f.svc.RunningGames()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hits, ok := got[leanna.ID]; ok {
+		t.Errorf("Leanna's Slice of Life shows running (%v) while only Miss Lisette's Assassin Maid is", hits)
+	}
+	if hits, ok := got[maid.ID]; !ok || !slices.Equal(hits, []string{"game.exe"}) {
+		t.Errorf("Miss Lisette's Assassin Maid running = %v, want [game.exe]", hits)
 	}
 }
 

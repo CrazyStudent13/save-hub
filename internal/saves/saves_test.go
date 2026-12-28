@@ -13,22 +13,41 @@ func at(name string, sec int64) File {
 	return File{Name: name, Size: 10, Modified: time.Unix(1700000000+sec, 0)}
 }
 
-// AI6WIN：同一个编号的 FLAG / SaveData / sel / thm 是一格存档；全局 000、onemes 和空位放回其他文件。
+// AI6WIN：同一个编号的 FLAG / SaveData / sel / thm 是一格存档；001..100 手动，101..110 快速，111..120 自动。
+// 全局 000、onemes、空位（含残留的大 sel）、删档残留和超出 120 的旧文件都放回其他文件。
 func TestAI6WinSlotsGroupedByNumber(t *testing.T) {
 	f := func(name string, size int64, sec int64) File {
 		return File{Name: name, Size: size, Modified: time.Unix(1700000000+sec, 0)}
 	}
 	l := Analyze([]File{
 		f("FLAG000", 16848, 0), f("SaveData000.dat", 4, 0), f("onemes.dat", 7500, 0),
-		f("FLAG101", 16863, 1), f("SaveData101.dat", 227, 1), f("sel101", 599892, 1), f("thm101", 82944, 1),
-		f("FLAG102", 16848, 2), f("SaveData102.dat", 4, 2), f("sel102", 8, 2), f("thm102", 256, 2),
-		f("FLAG105", 16848, 3), f("SaveData105.dat", 4, 3), f("sel105", 47673, 3), f("thm105", 256, 3),
+		f("FLAG010", 16863, 1), f("SaveData010.dat", 227, 1), f("sel010", 599892, 1), f("thm010", 82944, 1),
+		f("FLAG101", 16863, 2), f("SaveData101.dat", 227, 2), f("sel101", 599892, 2), f("thm101", 82944, 2),
+		f("FLAG102", 16848, 3), f("SaveData102.dat", 4, 3), f("sel102", 8, 3), f("thm102", 256, 3),
+		f("FLAG105", 16848, 4), f("SaveData105.dat", 4, 4), f("sel105", 47673, 4), f("thm105", 256, 4),
+		f("FLAG109", 16848, 5), f("SaveData109.dat", 128, 5),
+		f("FLAG111", 16848, 6), f("SaveData111.dat", 128, 6),
+		f("FLAG112", 16848, 7), f("SaveData112.dat", 4, 7), f("sel112", 47673, 7), f("thm112", 82944, 7),
+		f("FLAG120", 16848, 8), f("SaveData120.dat", 142, 8),
+		f("FLAG150", 16848, 9), f("SaveData150.dat", 128, 9),
+		f("FLAG165", 16848, 10), f("SaveData165.dat", 65, 10),
+		f("FLAG315", 16848, 11), f("SaveData315.dat", 65, 11),
 	})
-	if got, want := labels(l), []string{"存档 101", "存档 105"}; !equal(got, want) {
+	if got, want := labels(l), []string{"存档 10", "快速存档 01", "快速存档 09", "自动存档 01", "自动存档 10"}; !equal(got, want) {
 		t.Fatalf("slots = %v, want %v", got, want)
 	}
+	wantAuto := map[string]bool{
+		"存档 10":   false,
+		"快速存档 01": true,
+		"快速存档 09": true,
+		"自动存档 01": true,
+		"自动存档 10": true,
+	}
 	for _, s := range l.Slots {
-		if s.Label == "存档 101" {
+		if s.Auto != wantAuto[s.Label] {
+			t.Errorf("slot %q auto = %v, want %v", s.Label, s.Auto, wantAuto[s.Label])
+		}
+		if s.Label == "快速存档 01" {
 			want := []string{"FLAG101", "SaveData101.dat", "sel101", "thm101"}
 			if !equal(s.Files, want) {
 				t.Errorf("slot 101 files = %v, want %v", s.Files, want)
@@ -39,15 +58,46 @@ func TestAI6WinSlotsGroupedByNumber(t *testing.T) {
 	for _, f := range l.Other {
 		other[f.Name] = true
 	}
-	for _, name := range []string{"FLAG000", "SaveData000.dat", "onemes.dat", "FLAG102", "SaveData102.dat", "sel102", "thm102"} {
+	for _, name := range []string{
+		"FLAG000", "SaveData000.dat", "onemes.dat",
+		"FLAG102", "SaveData102.dat", "sel102", "thm102",
+		"FLAG105", "SaveData105.dat", "sel105", "thm105",
+		"FLAG112", "SaveData112.dat", "sel112", "thm112",
+		"FLAG150", "SaveData150.dat", "FLAG165", "SaveData165.dat", "FLAG315", "SaveData315.dat",
+	} {
 		if !other[name] {
 			t.Errorf("%s should be in other files", name)
 		}
 	}
-	for _, name := range []string{"FLAG101", "sel101", "thm105"} {
+	for _, name := range []string{"FLAG010", "sel010", "thm010", "FLAG101", "sel101", "FLAG109", "FLAG111", "FLAG120"} {
 		if other[name] {
 			t.Errorf("%s should be in a save slot", name)
 		}
+	}
+}
+
+// AI6WIN 的手动存档编号连续时，不能被按时间轮转的自动存档判定改成自动存档。
+func TestAI6WinManualSlotsNotRetaggedAsAutoRing(t *testing.T) {
+	f := func(n int, sec int64) []File {
+		num := fmt.Sprintf("%03d", n)
+		return []File{
+			{Name: "FLAG" + num, Size: 16848, Modified: time.Unix(1700000000+sec, 0)},
+			{Name: "SaveData" + num + ".dat", Size: 128, Modified: time.Unix(1700000000+sec, 0)},
+		}
+	}
+	var files []File
+	files = append(files, f(10, 5)...)
+	for i, n := range []int{11, 12, 13, 14} {
+		files = append(files, f(n, int64(i))...)
+	}
+	l := Analyze(files)
+	for _, s := range l.Slots {
+		if s.Auto {
+			t.Fatalf("manual slot %q should not be auto", s.Label)
+		}
+	}
+	if got, want := labels(l), []string{"存档 10", "存档 11", "存档 12", "存档 13", "存档 14"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
 	}
 }
 
@@ -349,6 +399,34 @@ func TestRPGMakerLegacyAndRingExemption(t *testing.T) {
 	}
 }
 
+// WOLF RPG Editor：SaveDataNN.sav 一格一个，同秒写入不能合并；SaveData999 是自动存档，System.sav 不是存档位。
+func TestWolfRPGSaveDataSlots(t *testing.T) {
+	l := Analyze([]File{
+		at("SaveData01.sav", 10),
+		at("SaveData02.sav", 10),
+		at("SaveData03.sav", 10),
+		at("SaveData08.sav", 20),
+		at("SaveData999.sav", 20),
+		at("System.sav", 20),
+		at("steam_autocloud.vdf", 20),
+	})
+	if got, want := labels(l), []string{"存档 1", "存档 2", "存档 3", "存档 8", "自动存档"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	for i, s := range l.Slots {
+		if len(s.Files) != 1 {
+			t.Errorf("slot %q files = %v, want single file", s.Label, s.Files)
+		}
+		wantAuto := i == 4
+		if s.Auto != wantAuto {
+			t.Errorf("slot %q Auto = %v, want %v", s.Label, s.Auto, wantAuto)
+		}
+	}
+	if len(l.Other) != 2 {
+		t.Errorf("other = %v, want System.sav and steam_autocloud.vdf", l.Other)
+	}
+}
+
 // 同名的不同扩展名合并成同一个存档位；不认识的普通数据文件不算存档。
 func TestSameStemAndUnknownData(t *testing.T) {
 	l := Analyze([]File{
@@ -441,6 +519,104 @@ func TestConsecutiveWithoutWrapIsNotAuto(t *testing.T) {
 	for _, s := range l.Slots {
 		if s.Auto {
 			t.Errorf("slot %q marked auto without wrap", s.Label)
+		}
+	}
+}
+
+// Bakin 那种成对存档：低编号是手动档，高编号另起一段且写入时间连续倒序的是自动存档；
+// permanent_*.dat 和 userconf.dat 是全局数据，不放存档位。
+func TestPairedNumberedIsolatedAutoBlock(t *testing.T) {
+	base := time.Unix(1700000000, 0)
+	var files []File
+	addPair := func(n int, sec int64) {
+		for _, ext := range []string{".gd", ".rst"} {
+			files = append(files, File{
+				Name:     fmt.Sprintf("gamesave_%03d%s", n, ext),
+				Size:     100,
+				Modified: base.Add(time.Duration(sec) * time.Second),
+			})
+		}
+	}
+	for i, n := range []int{2, 3, 4, 5, 6} {
+		sec := int64(100 + i*500)
+		addPair(n, sec)
+		files = append(files, File{
+			Name:     fmt.Sprintf("thumb_%03d.png", n),
+			Size:     30,
+			Modified: base.Add(time.Duration(sec) * time.Second),
+		})
+	}
+	// 自动存档 81..85，按 85,84,83,82,81 的顺序写入，还没回卷。
+	for seq, n := range []int{85, 84, 83, 82, 81} {
+		addPair(n, int64(10000+seq*3600))
+	}
+	files = append(files,
+		File{Name: "permanent_eve.dat", Size: 10, Modified: base},
+		File{Name: "permanent_mes.dat", Size: 10, Modified: base},
+		File{Name: "userconf.dat", Size: 10, Modified: base},
+	)
+	l := Analyze(files)
+	want := []string{
+		"存档 002", "存档 003", "存档 004", "存档 005", "存档 006",
+		"自动存档 81", "自动存档 82", "自动存档 83", "自动存档 84", "自动存档 85",
+	}
+	if got := labels(l); !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	for _, s := range l.Slots {
+		if len(s.Files) != 2 {
+			t.Errorf("slot %q files = %v, want paired .gd/.rst", s.Label, s.Files)
+		}
+		if strings.HasPrefix(s.Label, "自动存档") != s.Auto {
+			t.Errorf("slot %q auto = %v", s.Label, s.Auto)
+		}
+	}
+	slotFiles := map[string]bool{}
+	for _, s := range l.Slots {
+		for _, name := range s.Files {
+			slotFiles[name] = true
+		}
+	}
+	for _, name := range []string{"permanent_eve.dat", "permanent_mes.dat", "userconf.dat", "thumb_002.png"} {
+		if slotFiles[name] {
+			t.Errorf("%s should not be in a save slot", name)
+		}
+	}
+	if len(l.Other) != 8 {
+		t.Errorf("other = %d (%v), want 5 thumbnails + 3 global files", len(l.Other), l.Other)
+	}
+}
+
+// 自动存档写满一圈后即使紧挨着手动编号，也能按回卷识别；倒序编号写入同样适用。
+func TestShortWrappedDescendingRingBecomesAuto(t *testing.T) {
+	base := time.Unix(1700000000, 0)
+	var files []File
+	for seq, n := range []int{78, 79, 80} {
+		files = append(files, File{
+			Name:     fmt.Sprintf("gamesave_%03d.gd", n),
+			Size:     100,
+			Modified: base.Add(time.Duration(seq) * time.Hour),
+		})
+	}
+	// 自动环 81..85 回卷后的修改时间顺序：84,83,82,81,85。
+	for seq, n := range []int{84, 83, 82, 81, 85} {
+		files = append(files, File{
+			Name:     fmt.Sprintf("gamesave_%03d.gd", n),
+			Size:     100,
+			Modified: base.Add(100*time.Hour + time.Duration(seq)*time.Minute),
+		})
+	}
+	l := Analyze(files)
+	want := []string{
+		"存档 078", "存档 079", "存档 080",
+		"自动存档 81", "自动存档 82", "自动存档 83", "自动存档 84", "自动存档 85",
+	}
+	if got := labels(l); !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	for _, s := range l.Slots {
+		if strings.HasPrefix(s.Label, "自动存档") != s.Auto {
+			t.Errorf("slot %q auto = %v", s.Label, s.Auto)
 		}
 	}
 }

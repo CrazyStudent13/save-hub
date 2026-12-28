@@ -5,6 +5,9 @@ import (
 	"strings"
 )
 
+// KindRPGMaker 是 RPG Maker 游戏的引擎标识，scan 和 service 共用。
+const KindRPGMaker = "rpgmaker"
+
 // KindFromInstallDir 从安装目录里的文件再看一眼引擎，作为存档目录特征的补充。
 // 只认有代表性的文件或目录，认不出来返回空串，不硬猜。
 func KindFromInstallDir(dir string) string {
@@ -63,9 +66,10 @@ func KindFromInstallDir(dir string) string {
 		}
 	}
 
-	// RPG Maker：复用存档位分析里的引擎判断，避免把只有 package.json 的其他游戏认进来。
+	// RPG Maker：看 package.json / core 脚本、Game.ini 的 RGSS 或 RPG_RT 标记，
+	// 并且要有真实玩家存档，避免把只有 package.json 的其他游戏认进来。
 	if detectRPGMaker(dir) != "" {
-		return "rpgmaker"
+		return KindRPGMaker
 	}
 	return ""
 }

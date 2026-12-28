@@ -4,15 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
-)
 
-// RPG Maker 系列的存档文件名：MV/MZ 的 fileN.rpgsave / fileN.rmmzsave，
-// 老引擎的 SaveN.rvdata2 / SaveN.rvdata / SaveN.rxdata / SaveN.lsd。
-var (
-	rpgModernFile = regexp.MustCompile(`(?i)^file(\d+)\.(rpgsave|rmmzsave)$`)
-	rpgLegacyFile = regexp.MustCompile(`(?i)^save\d+\.(rxdata|rvdata|rvdata2|lsd)$`)
+	"github.com/CrazyStudent13/save-hub/internal/saves"
 )
 
 // rpgMakerCandidates 在 Steam 清单的安装目录和 GuessDirs 的目录里找 RPG Maker 游戏。
@@ -28,28 +22,8 @@ func rpgMakerCandidates(existing []Candidate, apps map[string]steamApp, guesses 
 			seenInstall[NormPath(c.InstallDir)] = true
 		}
 	}
-	type install struct {
-		name, dir, appID, platform string
-	}
-	var installs []install
-	for id, app := range apps {
-		if app.InstallDir == "" || !isDir(app.InstallDir) {
-			continue
-		}
-		installs = append(installs, install{name: app.Name, dir: app.InstallDir, appID: id, platform: PlatformSteam})
-	}
-	// 非 Steam 的游戏从 GuessDirs 里找。备份/下载目录里的副本不算安装，免得库里冒出很多重复游戏。
-	for _, g := range guesses {
-		if g.Path == "" || isBackupLike(g.Path) || !isDir(g.Path) {
-			continue
-		}
-		installs = append(installs, install{
-			name: cleanRPGName(filepath.Base(g.Path)), dir: g.Path, platform: PlatformFromInstallDir(g.Path),
-		})
-	}
-
 	var out []Candidate
-	for _, in := range installs {
+	for _, in := range steamAndGuessInstalls(apps, guesses) {
 		installKey := NormPath(in.dir)
 		if seenInstall[installKey] {
 			continue
@@ -72,14 +46,14 @@ func rpgMakerCandidates(existing []Candidate, apps map[string]steamApp, guesses 
 		}
 		name := in.name
 		if name == "" {
-			name = cleanRPGName(filepath.Base(in.dir))
+			name = cleanInstallName(filepath.Base(in.dir))
 		}
 		out = append(out, Candidate{
 			Name:        name,
 			Path:        saveDir,
-			Kind:        "rpgmaker",
+			Kind:        KindRPGMaker,
 			Trusted:     true,
-			ExeNames:    exeHint(name),
+			ExeNames:    topLevelGameExes(in.dir),
 			InstallDir:  in.dir,
 			InstallExes: installExes,
 			SteamAppID:  in.appID,
@@ -169,7 +143,7 @@ func isModernRPGMakerBase(base string) bool {
 func rpgSaveDir(base string) string {
 	for _, name := range []string{"save", "Save", "SAVE"} {
 		dir := filepath.Join(base, name)
-		if hasRPGMakerSaves(dir, rpgModernFile) {
+		if hasRPGMakerSaves(dir, saves.IsRPGMakerModernSave) {
 			return dir
 		}
 	}
@@ -183,7 +157,7 @@ func detectRGSS(installDir string) string {
 		return ""
 	}
 	for _, dir := range rpgSaveCandidates(installDir) {
-		if hasRPGMakerSaves(dir, rpgLegacyFile) {
+		if hasRPGMakerSaves(dir, saves.IsRPGMakerLegacySave) {
 			return dir
 		}
 	}
@@ -196,7 +170,7 @@ func detectRPG2000(installDir string) string {
 		return ""
 	}
 	for _, dir := range rpgSaveCandidates(installDir) {
-		if hasRPGMakerSaves(dir, rpgLegacyFile) {
+		if hasRPGMakerSaves(dir, saves.IsRPGMakerLegacySave) {
 			return dir
 		}
 	}
@@ -222,44 +196,14 @@ func rpgSaveCandidates(installDir string) []string {
 	return out
 }
 
-// hasRPGMakerSaves 判断目录里有没有符合 re 的玩家存档文件（config/global 不算）。
-func hasRPGMakerSaves(dir string, re *regexp.Regexp) bool {
+// hasRPGMakerSaves 判断目录里有没有玩家存档文件（config/global 不算）。
+func hasRPGMakerSaves(dir string, isSave func(string) bool) bool {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return false
 	}
 	for _, e := range entries {
-		if !e.IsDir() && re.MatchString(e.Name()) {
-			return true
-		}
-	}
-	return false
-}
-
-// cleanRPGName 去掉目录名前面的「[PC]」「[PC硬盘]」这类标记，留下游戏名。
-func cleanRPGName(name string) string {
-	name = strings.TrimSpace(name)
-	if strings.HasPrefix(name, "[") {
-		if i := strings.Index(name, "]"); i >= 0 && i+1 < len(name) {
-			name = strings.TrimSpace(name[i+1:])
-		}
-	}
-	if name == "" {
-		return "RPG Maker 游戏"
-	}
-	return name
-}
-
-// isBackupLike 判断目录路径像不像备份/下载副本；这类目录不当成安装的游戏。
-func isBackupLike(path string) bool {
-	for _, seg := range strings.FieldsFunc(strings.ToLower(path), func(r rune) bool { return r == '/' || r == '\\' }) {
-		for _, mark := range []string{"backup", "备份", "download", "下载", "baidunetdisk", "网盘", "recycle"} {
-			if strings.Contains(seg, mark) {
-				return true
-			}
-		}
-		switch seg {
-		case "补丁", "patch", "patches", "crack", "trainer", "cheat", "修改器":
+		if !e.IsDir() && isSave(e.Name()) {
 			return true
 		}
 	}

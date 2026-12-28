@@ -83,7 +83,7 @@ type Game struct {
 	Source         string            `json:"source"`      // auto：嗅探到的；manual：用户手动添加的
 	Trusted        bool              `json:"trusted"`     // 嗅探时有明确的引擎特征或预设依据，或者用户从界面成功启动过
 	Kind           string            `json:"kind"`        // 引擎线索，如 unity
-	ExeNames       []string          `json:"exeNames"`    // 预设或用户给的进程名，全小写：名字对上就算游戏在运行
+	ExeNames       []string          `json:"exeNames"`    // 预设或用户给的进程名，全小写：名字对上就算游戏在运行；通用名不算，见 gameproc.Running
 	InstallDir     string            `json:"installDir"`  // 游戏安装目录，按路径判断是否在运行
 	InstallExes    []string          `json:"installExes"` // 安装目录里翻到的全部 exe 名，全小写。只在拿不到进程路径时才按名字认，见 gameproc.Running
 	SteamAppID     string            `json:"steamAppId"`  // 外部标识，日后对服务端的游戏列表用

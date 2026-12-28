@@ -16,9 +16,21 @@ docs/releases/v0.1.0.md
 - 同一「主.次」系列按 `vX.Y.0`（中版本）和 `vX.Y.Z`（小版本）分组；小版本折叠在所属中版本下面。
 - 每个版本对应一个页面，版本一览的版本号和左侧时间线都直接指向该页。
 
+## 版本号怎么升
+
+按本次改动的最高级别取一档（小改 / 大改 / 全新模块），在发布记录里用一句话写清理由：
+
+| 改动性质 | 级别 | 版本变化 |
+|---|---|---|
+| 修复 bug、重构、性能、样式、文档、测试、工程杂项等小改 | patch | X.Y.Z → X.Y.(Z+1) |
+| 较大的功能或能力增强，涉及多个模块，但不构成全新模块 | minor | X.Y.Z → X.(Y+1).0 |
+| 全新模块、破坏性改动或架构级重做 | major | X.Y.Z → (X+1).0.0 |
+
+当前 0.x 阶段也按同一规则升，首个全新模块从 0.1.0 升到 1.0.0。
+
 ## 新增一个版本
 
-1. 确认改动已经完成并验证；把 `build/config.yml` 的版本号改成 `X.Y.Z`（设置里的「关于」会显示这个版本）。
+1. 确认改动已经完成并验证；把 `build/config.yml` 的 `info.version` 改成 `X.Y.Z`，再在仓库根目录运行 `wails3 task common:update:build-assets` 同步 `build/windows/info.json`、`build/darwin/Info.plist` 等构建资源的版本号（设置里的「关于」会显示这个版本）。
 2. 新建 `docs/releases/vX.Y.Z.md`，模板：
 
    ```md
@@ -60,7 +72,7 @@ docs/releases/v0.1.0.md
    npm --prefix docs run build
    ```
 
-5. 提交。打 tag、合并到主分支和推送按用户当次要求执行；用户确认发布时，`vX.Y.Z` 的标签打在这个版本的提交上。
+5. 在 `dev` 提交发版提交，首行 `release: vX.Y.Z（YYYY-MM-DD）`，详情分条放正文。需要发到主分支时，用 `--no-ff` 把 `dev` 合入 `master`，在合并提交上打 annotated tag `vX.Y.Z`，然后回到 `dev`。推送只在用户明确要求时执行；推送后的问题走下一个 patch，不改写历史。完整操作见 `.agents/skills/release/SKILL.md`。
 
 ## 本地预览
 

@@ -26,39 +26,8 @@ func installSaveCandidates(existing []Candidate, apps map[string]steamApp, guess
 		}
 	}
 
-	type install struct {
-		name, dir, appID, platform string
-	}
-	var installs []install
-	seenDir := map[string]bool{}
-	for id, app := range apps {
-		if app.InstallDir == "" || isBackupLike(app.InstallDir) || !isDir(app.InstallDir) {
-			continue
-		}
-		key := NormPath(app.InstallDir)
-		if seenDir[key] {
-			continue
-		}
-		seenDir[key] = true
-		installs = append(installs, install{name: app.Name, dir: app.InstallDir, appID: id, platform: PlatformSteam})
-	}
-	for _, g := range guesses {
-		if g.Path == "" || isBackupLike(g.Path) || !isDir(g.Path) {
-			continue
-		}
-		key := NormPath(g.Path)
-		if seenDir[key] {
-			continue
-		}
-		seenDir[key] = true
-		installs = append(installs, install{
-			name: cleanRPGName(filepath.Base(g.Path)), dir: g.Path, platform: PlatformFromInstallDir(g.Path),
-		})
-	}
-	sort.Slice(installs, func(i, j int) bool { return installs[i].dir < installs[j].dir })
-
 	var out []Candidate
-	for _, in := range installs {
+	for _, in := range steamAndGuessInstalls(apps, guesses) {
 		key := NormPath(in.dir)
 		if seenInstall[key] {
 			continue
@@ -83,7 +52,7 @@ func installSaveCandidates(existing []Candidate, apps map[string]steamApp, guess
 		}
 		name := in.name
 		if name == "" {
-			name = cleanRPGName(filepath.Base(in.dir))
+			name = cleanInstallName(filepath.Base(in.dir))
 		}
 		if IsNonGameName(name) {
 			continue

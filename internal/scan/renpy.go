@@ -4,17 +4,11 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 )
 
 // maxRenpyCompareSize 是比对两份存档时愿意读的最大文件。Ren'Py 存档一般只有几百 KB。
 const maxRenpyCompareSize = 16 << 20
-
-// renpyInstall 是磁盘上找到的一个 Ren'Py 安装。
-type renpyInstall struct {
-	name, dir, appID, platform string
-}
 
 // renpyInstallCandidates 在 Steam 清单和 GuessDirs 的安装目录里找 Ren'Py 游戏。
 //
@@ -22,36 +16,6 @@ type renpyInstall struct {
 // game\saves。AppData 那一份已经由 renpy() 扫到；这里按存档内容把安装目录接到那条候选上，
 // 不新增重复条目，也让详情页能启动它。找不到对应的 AppData 条目时才用 game\saves 当存档目录。
 func renpyInstallCandidates(existing []Candidate, apps map[string]steamApp, guesses []DirGuess) []Candidate {
-	seen := map[string]bool{}
-	var installs []renpyInstall
-	for id, app := range apps {
-		if app.InstallDir == "" || isBackupLike(app.InstallDir) || !isDir(app.InstallDir) {
-			continue
-		}
-		key := NormPath(app.InstallDir)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		installs = append(installs, renpyInstall{
-			name: app.Name, dir: app.InstallDir, appID: id, platform: PlatformSteam,
-		})
-	}
-	for _, g := range guesses {
-		if g.Path == "" || isBackupLike(g.Path) || !isDir(g.Path) {
-			continue
-		}
-		key := NormPath(g.Path)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		installs = append(installs, renpyInstall{
-			name: cleanRPGName(filepath.Base(g.Path)), dir: g.Path, platform: PlatformFromInstallDir(g.Path),
-		})
-	}
-	sort.Slice(installs, func(i, j int) bool { return installs[i].dir < installs[j].dir })
-
 	linked := map[string]bool{}
 	for _, c := range existing {
 		if c.InstallDir != "" {
@@ -60,7 +24,7 @@ func renpyInstallCandidates(existing []Candidate, apps map[string]steamApp, gues
 	}
 
 	var out []Candidate
-	for _, in := range installs {
+	for _, in := range steamAndGuessInstalls(apps, guesses) {
 		key := NormPath(in.dir)
 		if linked[key] || !isRenpyInstall(in.dir) {
 			continue
@@ -75,7 +39,7 @@ func renpyInstallCandidates(existing []Candidate, apps map[string]steamApp, gues
 		}
 		name := in.name
 		if name == "" {
-			name = cleanRPGName(filepath.Base(in.dir))
+			name = cleanInstallName(filepath.Base(in.dir))
 		}
 
 		match := -1

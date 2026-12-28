@@ -58,4 +58,4 @@ feat(app): 恢复存档前自动保留当前本地存档
 
 - **合并**：手写的合并提交首行用 `merge: <source> → <target>`，≤72 字符、禁破折号，详细说明分条放正文。git 默认生成的 `Merge branch ...` 放行。
 - git 默认的 `Revert "..."` / `Reapply "..."` 放行。
-- 发版提交的格式等发版流程定下来再补，现在不要自行发版。
+- **发版**：格式与流程见 [release skill](../release/SKILL.md)，首行 `release: vX.Y.Z（YYYY-MM-DD）`，不加 scope，说明分条放正文。
