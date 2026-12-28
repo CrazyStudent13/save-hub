@@ -96,6 +96,7 @@ type GameView struct {
 	NameEdited     bool              `json:"nameEdited"`     // 用户改过名字：界面不再按语言替换显示名
 	LocalizedNames map[string]string `json:"localizedNames"` // 多语言标题：语言代码 → 标题
 	Path           string            `json:"path"`
+	ExtraPaths     []string          `json:"extraPaths"`  // 同一款游戏的其他存档目录
 	Source         string            `json:"source"`      // auto：嗅探到的；manual：手动添加的
 	Trusted        bool              `json:"trusted"`     // false 表示嗅探时没有明确依据、也没从界面启动过，界面标「未确认」
 	Kind           string            `json:"kind"`        // 引擎线索，如 unity
@@ -262,16 +263,17 @@ func (s *Service) Refresh() (RefreshResult, error) {
 // 挪到安装目录里的存档文件夹，就认领旧条目、把路径改过来；都不是就新增一个游戏。
 // 返回是否新增了游戏。
 func absorbCandidate(l *store.Library, c scan.Candidate) bool {
-	key := scan.NormPath(c.Path)
 	for _, old := range c.MovedFrom {
 		if slices.Contains(l.Ignored, scan.NormPath(old)) {
 			return false
 		}
 	}
-	if slices.Contains(l.Ignored, key) {
-		return false
+	for _, p := range c.SavePaths() {
+		if slices.Contains(l.Ignored, scan.NormPath(p)) {
+			return false
+		}
 	}
-	if i := slices.IndexFunc(l.Games, func(g store.Game) bool { return scan.NormPath(g.Path) == key }); i >= 0 {
+	if i := slices.IndexFunc(l.Games, func(g store.Game) bool { return gameMatchesCandidate(g, c) }); i >= 0 {
 		mergeInto(&l.Games[i], c)
 		return false
 	}
@@ -293,12 +295,26 @@ func absorbCandidate(l *store.Library, c scan.Candidate) bool {
 	return true
 }
 
+// gameMatchesCandidate 判断游戏条目和候选有没有指向同一个存档目录（主目录或其他目录都算）。
+func gameMatchesCandidate(g store.Game, c scan.Candidate) bool {
+	for _, gp := range g.SavePaths() {
+		gk := scan.NormPath(gp)
+		for _, cp := range c.SavePaths() {
+			if gk == scan.NormPath(cp) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // newAutoGame 把一个嗅探结果变成库里的条目。
 func newAutoGame(c scan.Candidate) store.Game {
 	return store.Game{
 		ID:          store.NewID(),
 		Name:        c.Name,
 		Path:        c.Path,
+		ExtraPaths:  nonNil(slices.Clone(c.ExtraPaths)),
 		Source:      store.SourceAuto,
 		Trusted:     c.Trusted,
 		Kind:        c.Kind,
@@ -314,8 +330,10 @@ func newAutoGame(c scan.Candidate) store.Game {
 }
 
 // mergeInto 把嗅探到的新信息补进已有的条目。名字和路径不动，那是用户可能改过的。
+// 其他存档目录只追加、不重排，旧快照里按序号记录的目录映射才不会错位。
 func mergeInto(g *store.Game, c scan.Candidate) {
 	g.Trusted = g.Trusted || c.Trusted
+	g.ExtraPaths = mergeGameExtraPaths(g.Path, g.ExtraPaths, c.SavePaths())
 	// Ren'Py 游戏后来才认出安装目录时，自动条目的名字从存档目录名换成游戏目录名。
 	// 只改还叫旧扫描名的自动条目；用户改过的名字不动。
 	if c.RenameFrom != "" && g.Source == store.SourceAuto && !g.NameEdited &&
@@ -356,6 +374,34 @@ func mergeInto(g *store.Game, c scan.Candidate) {
 		}
 	}
 	slices.Sort(g.ExeNames)
+}
+
+// mergeGameExtraPaths 把新发现的存档目录追加到已有目录后面，保留主目录和已有顺序。
+func mergeGameExtraPaths(primary string, existing []string, add []string) []string {
+	out := make([]string, 0, len(existing)+len(add))
+	seen := map[string]bool{}
+	addPath := func(p string) {
+		if strings.TrimSpace(p) == "" {
+			return
+		}
+		key := scan.NormPath(p)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, p)
+	}
+	addPath(primary)
+	for _, p := range existing {
+		addPath(p)
+	}
+	for _, p := range add {
+		addPath(p)
+	}
+	if len(out) > 0 && scan.NormPath(out[0]) == scan.NormPath(primary) {
+		return out[1:]
+	}
+	return out
 }
 
 // splitDiscoveredExes 把旧版本的条目挪到现在的存法上，每个条目只做一次。
@@ -409,7 +455,9 @@ func (s *Service) AddGame(path string) (GameView, error) {
 		}
 	}
 	games := s.store.Library().Games
-	if i := slices.IndexFunc(games, func(g store.Game) bool { return scan.NormPath(g.Path) == key }); i >= 0 {
+	if i := slices.IndexFunc(games, func(g store.Game) bool {
+		return slices.ContainsFunc(g.SavePaths(), func(p string) bool { return scan.NormPath(p) == key })
+	}); i >= 0 {
 		procs, _ := s.loadProcs()
 		return s.view(games[i], procs), nil
 	}
@@ -441,7 +489,12 @@ func (s *Service) RemoveGame(gameID string, deleteSnapshots bool) error {
 	if err := s.store.RemoveGame(gameID, deleteSnapshots); err != nil {
 		return err
 	}
-	return s.store.Ignore(scan.NormPath(g.Path))
+	for _, p := range g.SavePaths() {
+		if err := s.store.Ignore(scan.NormPath(p)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RenameGame 改游戏名。
@@ -535,6 +588,7 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 		NameEdited:     g.NameEdited,
 		LocalizedNames: gameLocalizedNames(g),
 		Path:           g.Path,
+		ExtraPaths:     nonNil(slices.Clone(g.ExtraPaths)),
 		Source:         g.Source,
 		Trusted:        g.Trusted,
 		Kind:           g.Kind,
@@ -570,7 +624,7 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 			}
 		}
 	} else {
-		local := inspectDir(g.Path, MaxSourceBytes)
+		local := inspectDirs(g.SavePaths(), MaxSourceBytes)
 		v.Present, v.TooLarge = local.Present, local.TooLarge
 		v.LocalSize, v.LocalFiles = local.Size, local.Files
 		if !local.Latest.IsZero() {
@@ -692,6 +746,32 @@ func overlaps(a, b string) bool {
 // within 判断 child 是不是 parent 下面的路径。
 func within(parent, child string) bool {
 	return strings.HasPrefix(scan.NormPath(child), scan.NormPath(parent)+string(filepath.Separator))
+}
+
+// inspectDirs 把一款游戏的多个存档目录合并统计：任一目录存在就算在，
+// 总大小超过 limit 就停下来标成太大。
+func inspectDirs(dirs []string, limit int64) localInfo {
+	var out localInfo
+	for _, dir := range dirs {
+		remaining := limit - out.Size
+		if remaining < 0 {
+			remaining = 0
+		}
+		info := inspectDir(dir, remaining)
+		if info.Present {
+			out.Present = true
+		}
+		out.Files += info.Files
+		out.Size += info.Size
+		if info.Latest.After(out.Latest) {
+			out.Latest = info.Latest
+		}
+		if info.TooLarge {
+			out.TooLarge = true
+			break
+		}
+	}
+	return out
 }
 
 // localInfo 是存档目录此刻的样子。

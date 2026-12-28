@@ -22,10 +22,16 @@ func (s *Service) saveSourceAvailable(g store.Game) error {
 		}
 		return nil
 	}
-	if info, err := os.Stat(g.Path); err != nil || !info.IsDir() {
+	paths := g.SavePaths()
+	for _, p := range paths {
+		if info, err := os.Stat(p); err == nil && info.IsDir() {
+			return nil
+		}
+	}
+	if len(paths) <= 1 {
 		return fmt.Errorf("存档目录不存在：%s", g.Path)
 	}
-	return nil
+	return fmt.Errorf("存档目录不存在：%s", strings.Join(paths, "、"))
 }
 
 // restoreRegistry 把一份快照整套写回 Unity PlayerPrefs 的注册表键。

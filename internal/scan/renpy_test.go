@@ -37,6 +37,10 @@ func TestRenpyInstallLinksAppDataEntry(t *testing.T) {
 	if !slices.Contains(c.ExeNames, "samplegame.exe") || !slices.Contains(c.InstallExes, "samplegame.exe") {
 		t.Errorf("ExeNames = %v, InstallExes = %v, want samplegame.exe", c.ExeNames, c.InstallExes)
 	}
+	wantPaths := []string{f.at("Roaming/RenPy/samplegame-steam"), f.at(install + "/game/saves")}
+	if got := c.SavePaths(); !slices.Equal(got, wantPaths) {
+		t.Errorf("SavePaths = %v, want %v", got, wantPaths)
+	}
 }
 
 // 没有 AppData 存档目录时，game\saves 本身就是可管理的存档目录。

@@ -216,6 +216,35 @@ func TestScanPresetWinsOverHeuristic(t *testing.T) {
 	}
 }
 
+// 新增的存档预设要能展开占位符并带齐身份信息：热门新作和本地确认过路径的游戏。
+func TestNewPresetsBringIdentity(t *testing.T) {
+	f := fake(t)
+	f.put("Roaming/Balatro/1/save.jkr")
+	f.put("Roaming/EldenRing/76561198000000000/ER0000.sl2")
+	f.put("LocalLow/ZeekerssRBLX/Lethal Company/SaveFile1")
+	f.put("LocalLow/NavilaSoftware/Bunny eShop/SaveData/slot1.nvlsav")
+	f.put("LocalLow/yusuiInc/觅长生/Avatar0_0.sav")
+	f.put("Local/Wandering_Sword/Saved/76561198000000000/SaveGames/0.sav")
+
+	cands := Scan(f.roots())
+	checks := []struct {
+		key, name, kind, steam string
+	}{
+		{"Roaming/Balatro", "Balatro", "", "2379780"},
+		{"Roaming/EldenRing", "Elden Ring", "", "1245620"},
+		{"LocalLow/ZeekerssRBLX/Lethal Company", "Lethal Company", "unity", "1966720"},
+		{"LocalLow/NavilaSoftware/Bunny eShop", "Bunny eShop", "unity", "1111460"},
+		{"LocalLow/yusuiInc/觅长生", "觅长生", "unity", "1189490"},
+		{"Local/Wandering_Sword/Saved", "Wandering Sword", "unreal", "1876890"},
+	}
+	for _, c := range checks {
+		got := f.find(cands, c.key)
+		if got.Name != c.name || got.Kind != c.kind || got.SteamAppID != c.steam || !got.Trusted {
+			t.Errorf("%s = %+v, want name %q kind %q steam %q trusted", c.key, got, c.name, c.kind, c.steam)
+		}
+	}
+}
+
 func TestScanSkipsGamesWithEmptyFolders(t *testing.T) {
 	f := fake(t)
 	f.mkdir("Roaming/RenPy/EmptyGame")
@@ -453,6 +482,25 @@ func TestInstallDirsSaveFolderReplacesLogsOnlyDir(t *testing.T) {
 	}
 }
 
+// 安装目录下同时有 save 和 save_b 时，两个目录都要纳入管理，不能漏掉另一个。
+func TestInstallDirsKeepEverySaveFolder(t *testing.T) {
+	f := fake(t)
+	f.put("LocalLow/Vendor/Game/Player.log")
+	for _, name := range []string{"save", "save_b"} {
+		for _, file := range []string{"FLAG101", "SaveData101.dat", "sel101"} {
+			writeText(t, f.at("Install/"+name+"/"+file), name+file)
+		}
+	}
+	cands := []Candidate{{
+		Name: "Game", Path: f.at("LocalLow/Vendor/Game"), InstallDir: f.at("Install"),
+	}}
+	LocateInInstall(cands)
+	want := []string{f.at("Install/save"), f.at("Install/save_b")}
+	if got := cands[0].SavePaths(); !slices.Equal(got, want) {
+		t.Errorf("SavePaths = %v, want both save and save_b", got)
+	}
+}
+
 // 用户目录里本来就有存档的，不能因为安装目录里有个 Records 就换走。
 func TestInstallDirDoesNotOverrideRealSaves(t *testing.T) {
 	f := fake(t)
@@ -594,5 +642,14 @@ func TestScanRealMachine(t *testing.T) {
 	for _, c := range Scan(roots) {
 		t.Logf("%-5v kind=%-8s platform=%-9s %-28q %s  exe=%v found=%v install=%q appid=%s",
 			c.Trusted, c.Kind, c.Platform, c.Name, c.Path, c.ExeNames, c.InstallExes, c.InstallDir, c.SteamAppID)
+	}
+}
+
+// 合并多个来源的存档目录时保留原有顺序，只把新目录追加到后面。
+func TestMergeCandidatePathsKeepsExistingOrder(t *testing.T) {
+	got := mergeCandidatePaths("/saves/primary", []string{"/saves/extra-b", "/saves/primary"}, "/saves/extra-c", "/saves/extra-b")
+	want := []string{"/saves/extra-b", "/saves/extra-c"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("merged extra paths = %v, want %v", got, want)
 	}
 }

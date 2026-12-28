@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"compress/zlib"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -31,6 +32,38 @@ func parseRPGMaker(data []byte) (Result, bool) {
 		res.Brief, res.Hidden = rpgMakerBrief(&root)
 	}
 	return res, true
+}
+
+// UnpackRPGMaker 解开 RPG Maker MV/MZ 存档压缩，返回原始 JSON 字节和引擎版本（MV / MZ）。
+func UnpackRPGMaker(data []byte) ([]byte, string, bool) {
+	return rpgUnpack(data)
+}
+
+// PackRPGMaker 按引擎版本重新压缩 RPG Maker 存档：
+// MV 用 LZString.compressToBase64；MZ 用 zlib 压缩后把每个字节当成 Latin-1 字符写成 UTF-8。
+func PackRPGMaker(raw []byte, variant string) ([]byte, error) {
+	switch strings.ToUpper(variant) {
+	case "MV":
+		return []byte(lzStringCompressBase64(raw)), nil
+	case "MZ":
+		var buf bytes.Buffer
+		zw := zlib.NewWriter(&buf)
+		if _, err := zw.Write(raw); err != nil {
+			zw.Close()
+			return nil, err
+		}
+		if err := zw.Close(); err != nil {
+			return nil, err
+		}
+		var sb strings.Builder
+		sb.Grow(buf.Len() * 2)
+		for _, b := range buf.Bytes() {
+			sb.WriteRune(rune(b))
+		}
+		return []byte(sb.String()), nil
+	default:
+		return nil, fmt.Errorf("不支持的 RPG Maker 版本：%s", variant)
+	}
 }
 
 // rpgUnpack 返回解压后的 JSON 字节和引擎版本（MV / MZ）。
@@ -102,6 +135,139 @@ func inflateRPG(data []byte) ([]byte, bool) {
 		return nil, false
 	}
 	return out, true
+}
+
+// lzStringCompressBase64 是 lz-string 1.x 的 compressToBase64：把输入当 UTF-16
+// code units，按 LSB-first 的 6 位字写入，输出 Base64 文本并按长度补 '='。
+func lzStringCompressBase64(raw []byte) string {
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="
+	units := utf16.Encode([]rune(string(raw)))
+	w := newLZStringWriter(alphabet)
+	dict := map[string]int{}
+	toCreate := map[string]bool{}
+	dictSize := 3
+	numBits := 2
+	enlargeIn := 2
+
+	unitKey := func(u uint16) string {
+		return string([]byte{byte(u), byte(u >> 8)})
+	}
+	emitLiteral := func(key string, first uint16) {
+		if first < 256 {
+			w.writeBits(0, numBits)
+			w.writeBits(int(first), 8)
+		} else {
+			w.writeBits(1, numBits)
+			w.writeBits(int(first), 16)
+		}
+		enlargeIn--
+		if enlargeIn == 0 {
+			enlargeIn = 1 << numBits
+			numBits++
+		}
+		delete(toCreate, key)
+	}
+
+	contextW := ""
+	var contextWFirst uint16
+	for _, c := range units {
+		cKey := unitKey(c)
+		if _, ok := dict[cKey]; !ok {
+			dict[cKey] = dictSize
+			dictSize++
+			toCreate[cKey] = true
+		}
+		wc := contextW + cKey
+		if _, ok := dict[wc]; ok {
+			if contextW == "" {
+				contextWFirst = c
+			}
+			contextW = wc
+			continue
+		}
+		if toCreate[contextW] {
+			emitLiteral(contextW, contextWFirst)
+		} else {
+			w.writeBits(dict[contextW], numBits)
+		}
+		enlargeIn--
+		if enlargeIn == 0 {
+			enlargeIn = 1 << numBits
+			numBits++
+		}
+		dict[wc] = dictSize
+		dictSize++
+		contextW = cKey
+		contextWFirst = c
+	}
+	if contextW != "" {
+		if toCreate[contextW] {
+			emitLiteral(contextW, contextWFirst)
+		} else {
+			w.writeBits(dict[contextW], numBits)
+		}
+		enlargeIn--
+		if enlargeIn == 0 {
+			enlargeIn = 1 << numBits
+			numBits++
+		}
+	}
+	w.writeBits(2, numBits)
+	w.flush()
+
+	out := string(w.data)
+	switch len(out) % 4 {
+	case 1:
+		out += "==="
+	case 2:
+		out += "=="
+	case 3:
+		out += "="
+	}
+	return out
+}
+
+type lzStringWriter struct {
+	alphabet []byte
+	bits     int
+	data     []byte
+	val      int
+	pos      int
+}
+
+func newLZStringWriter(alphabet string) *lzStringWriter {
+	return &lzStringWriter{alphabet: []byte(alphabet), bits: 6}
+}
+
+func (w *lzStringWriter) writeBit(bit int) {
+	w.val = (w.val << 1) | bit
+	if w.pos == w.bits-1 {
+		w.data = append(w.data, w.alphabet[w.val])
+		w.val = 0
+		w.pos = 0
+		return
+	}
+	w.pos++
+}
+
+func (w *lzStringWriter) writeBits(value, count int) {
+	for i := 0; i < count; i++ {
+		w.writeBit(value & 1)
+		value >>= 1
+	}
+}
+
+func (w *lzStringWriter) flush() {
+	for {
+		w.val <<= 1
+		if w.pos == w.bits-1 {
+			w.data = append(w.data, w.alphabet[w.val])
+			w.val = 0
+			w.pos = 0
+			return
+		}
+		w.pos++
+	}
 }
 
 // lzStringDecompressBase64 解 lz-string 的 compressToBase64。算法照 lz-string 1.x 的

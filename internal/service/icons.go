@@ -59,7 +59,11 @@ func (s *Service) extractIcons(lib store.Library, guesses []scan.DirGuess) {
 			if p := icon.SteamIconPath(s.roots.Steam, g.SteamAppID); p != "" && icon.SaveImageToPNG(p, dest) == nil {
 				continue
 			}
-			// 3) 游戏目录里的 exe 图标（比如一次性交易大师的启动器图标）。
+			// 3) 游戏自己的标题 logo（PleaseSubscribe 这类没换窗口图标、默认是骑士图的）。
+			if p := icon.RPGMakerTitleLogoPath(src); p != "" && icon.SaveRPGMakerTitleLogo(p, dest, iconSize) == nil {
+				continue
+			}
+			// 4) 游戏目录里的 exe 图标（比如一次性交易大师的启动器图标）。
 			exe := icon.MainExe(src)
 			if exe == "" && src != "" {
 				exe = icon.MainExe(filepath.Dir(src))
@@ -67,7 +71,7 @@ func (s *Service) extractIcons(lib store.Library, guesses []scan.DirGuess) {
 			if exe != "" && s.extractIcon(exe, dest, iconSize) == nil {
 				continue
 			}
-			// 4) 实在没有别的来源，再退回自带的 icon.png。
+			// 5) 实在没有别的来源，再退回自带的 icon.png。
 			if localIcon != "" && icon.SaveImageToPNG(localIcon, dest) == nil {
 				continue
 			}

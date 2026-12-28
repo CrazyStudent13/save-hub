@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/CrazyStudent13/save-hub/internal/icon"
+	"github.com/CrazyStudent13/save-hub/internal/scan"
 	"github.com/CrazyStudent13/save-hub/internal/store"
 )
 
@@ -169,6 +170,46 @@ func TestBlankIconCacheRemovedWhenExtractionFails(t *testing.T) {
 		t.Errorf("iconUrl = %q, want empty when extraction failed", got.IconURL)
 	}
 }
+
+// RPG Maker 游戏没换窗口图标时，用游戏目录里的 title_logo 当自定义图标，不退回默认骑士或通用 exe 图标。
+func TestRPGMakerTitleLogoUsedAsIcon(t *testing.T) {
+	f := newFixture(t)
+	install := filepath.Join(f.home, "install", "revantia")
+	logo := filepath.Join(install, "www", "img", "pictures", "title_logo.png")
+	if err := writeTestIconPNG(logo, true); err != nil {
+		t.Fatal(err)
+	}
+	g, err := f.svc.store.AddGame(store.Game{
+		Name:       "PleaseSubscribe",
+		Path:       filepath.Join(f.home, "saves", "revantia"),
+		InstallDir: install,
+		Kind:       scan.KindRPGMaker,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(filepath.Join(g.Path, "file1.rpgsave"), "v1")
+
+	called := false
+	f.svc.extractIcon = func(exe, dest string, size int) error {
+		called = true
+		return writeTestIconPNG(dest, true)
+	}
+	if _, err := f.svc.Refresh(); err != nil {
+		t.Fatal(err)
+	}
+	if called {
+		t.Error("title logo should be preferred over exe icon extraction")
+	}
+	dest := filepath.Join(f.svc.store.IconsDir(), g.ID+".png")
+	if !icon.IsVisibleIcon(dest) {
+		t.Error("title logo icon should be written and visible")
+	}
+	if got := f.get(g.ID); got.IconURL != "/icons/"+g.ID+".png" {
+		t.Errorf("iconUrl = %q, want the icon route", got.IconURL)
+	}
+}
+
 func TestIconExtractionFailuresAreSilent(t *testing.T) {
 	f := newFixture(t)
 	install := filepath.Join(f.home, "install", "quest")

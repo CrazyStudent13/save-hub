@@ -87,11 +87,16 @@ func (s *Service) CheckDataDir(path string) (DataDirCheck, error) {
 	}
 	// 存放位置不能和任何一款游戏的存档目录有包含关系，否则备份会把备份自己也打进去。
 	for _, g := range s.store.Library().Games {
-		switch {
-		case within(path, g.Path):
-			c.Problems = append(c.Problems, fmt.Sprintf("%s 的存档目录在它里面，备份会把备份自己也打进去", g.Name))
-		case within(g.Path, path):
-			c.Problems = append(c.Problems, fmt.Sprintf("它在 %s 的存档目录里面", g.Name))
+		for _, p := range g.SavePaths() {
+			switch {
+			case within(path, p):
+				c.Problems = append(c.Problems, fmt.Sprintf("%s 的存档目录在它里面，备份会把备份自己也打进去", g.Name))
+			case within(p, path):
+				c.Problems = append(c.Problems, fmt.Sprintf("它在 %s 的存档目录里面", g.Name))
+			default:
+				continue
+			}
+			break
 		}
 	}
 

@@ -33,6 +33,19 @@ func IsRPGMakerSave(name string) bool {
 	return IsRPGMakerModernSave(name) || IsRPGMakerLegacySave(name)
 }
 
+// RPGMakerModernSlot 解析 MV/MZ 存档文件名里的槽号和扩展名（不带点，小写）。
+func RPGMakerModernSlot(name string) (int, string, bool) {
+	m := rpgModernFile.FindStringSubmatch(path.Base(name))
+	if m == nil {
+		return 0, "", false
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		return 0, "", false
+	}
+	return n, strings.ToLower(m[2]), true
+}
+
 // ruleRPGMaker 处理 RPG Maker 的玩家存档位：一个 fileN / SaveN 就是一格，不能和同秒的
 // global/config/common 合并，也不能被自动存档环规则误判（玩家填满 10 格以上后很容易出现回卷）。
 func ruleRPGMaker(a *analyzer) {

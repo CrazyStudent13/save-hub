@@ -59,9 +59,10 @@ export const MODE_MIGRATE = 'migrate'
 // 界面上到处写 `?.` 太啰嗦，取到数据时统一换成空数组，用这组不带 null 的类型。
 export type Game = Omit<
   GameView,
-  'exeNames' | 'slots' | 'snapshots' | 'running' | 'categories' | 'iconUrl' | 'localizedNames'
+  'exeNames' | 'extraPaths' | 'slots' | 'snapshots' | 'running' | 'categories' | 'iconUrl' | 'localizedNames'
 > & {
   exeNames: string[]
+  extraPaths: string[]
   slots: Slot[]
   snapshots: SnapshotView[]
   running: string[]
@@ -78,6 +79,7 @@ export function normalizeGame(g: GameView): Game {
   return {
     ...g,
     exeNames: g.exeNames ?? [],
+    extraPaths: g.extraPaths ?? [],
     slots: g.slots ?? [],
     snapshots: g.snapshots ?? [],
     running: g.running ?? [],

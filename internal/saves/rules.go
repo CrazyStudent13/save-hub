@@ -37,8 +37,10 @@ func ruleSlotDirs(a *analyzer) {
 			continue
 		}
 		segs := strings.Split(strings.TrimSuffix(dir, "/"), "/")
-		last := segs[len(segs)-1]
-		if !slotDirRe.MatchString(strings.ToLower(last)) {
+		last := strings.ToLower(segs[len(segs)-1])
+		// 一长串纯数字通常是 SteamID 之类的用户目录，不是存档位编号。
+		m := slotDirRe.FindStringSubmatch(last)
+		if m == nil || digitsOnly.MatchString(last) && len(last) > 4 {
 			continue
 		}
 		if _, ok := dirGroups[dir]; !ok {

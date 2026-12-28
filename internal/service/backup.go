@@ -1,8 +1,11 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/CrazyStudent13/save-hub/internal/archive"
 	"github.com/CrazyStudent13/save-hub/internal/store"
@@ -89,18 +92,18 @@ func (s *Service) SyncBackup(gameID string) (BackupResult, error) {
 // backupInto 把当前本地存档存进 slot；和这个存档位里原有的备份内容一样就不重复存。
 func (s *Service) backupInto(g store.Game, slot store.Slot, runningHits []string) (BackupResult, error) {
 	res := BackupResult{Running: runningHits}
-	tmp, stats, err := s.copySave(g)
+	copied, err := s.copySave(g)
 	if err != nil {
 		return BackupResult{}, err
 	}
-	if cur, ok := g.SnapshotInSlot(slot.ID); ok && cur.Hash == stats.Hash && s.snapshotPresent(cur.ID) {
-		os.RemoveAll(tmp)
+	if cur, ok := g.SnapshotInSlot(slot.ID); ok && cur.Hash == copied.stats.Hash && s.snapshotPresent(cur.ID) {
+		os.RemoveAll(copied.dir)
 		res.Status, res.SnapshotID = StatusUnchanged, cur.ID
 		return res, nil
 	}
-	snap, err := s.store.AddSnapshot(g.ID, slot.ID, newSnapshot(store.OriginBackup, stats), tmp)
+	snap, err := s.store.AddSnapshot(g.ID, slot.ID, newSnapshot(store.OriginBackup, copied.stats, copied.roots), copied.dir)
 	if err != nil {
-		os.RemoveAll(tmp)
+		os.RemoveAll(copied.dir)
 		return BackupResult{}, err
 	}
 	res.Status, res.SnapshotID = StatusSaved, snap.ID
@@ -113,37 +116,117 @@ func (s *Service) snapshotPresent(id string) bool {
 	return err == nil && info.IsDir()
 }
 
+type copiedSave struct {
+	dir   string
+	stats archive.Stats
+	roots []store.SnapshotRoot
+}
+
 // copySave 把游戏的本地存档复制到一个临时快照目录，放在存储目录里。调用方负责删掉它。
-func (s *Service) copySave(g store.Game) (string, archive.Stats, error) {
+// 单目录游戏保持扁平布局；多目录游戏把每个存在的目录放进以目录名命名的子文件夹，
+// 并记下索引映射，恢复时再放回对应的存档目录。
+func (s *Service) copySave(g store.Game) (copiedSave, error) {
 	dir, err := s.store.TempDir()
 	if err != nil {
-		return "", archive.Stats{}, err
+		return copiedSave{}, err
 	}
 	if g.RegistryKey != "" {
 		if err := unityprefs.WriteSnapshot(g.RegistryKey, dir); err != nil {
 			os.RemoveAll(dir)
-			return "", archive.Stats{}, fmt.Errorf("保存注册表存档失败：%w", err)
+			return copiedSave{}, fmt.Errorf("保存注册表存档失败：%w", err)
 		}
 		stats, err := archive.InspectDir(dir)
 		if err != nil {
 			os.RemoveAll(dir)
-			return "", archive.Stats{}, fmt.Errorf("保存注册表存档失败：%w", err)
+			return copiedSave{}, fmt.Errorf("保存注册表存档失败：%w", err)
 		}
-		return dir, stats, nil
+		return copiedSave{dir: dir, stats: stats}, nil
 	}
-	stats, err := archive.CopyDir(g.Path, dir, MaxSourceBytes)
+	paths := g.SavePaths()
+	if len(paths) <= 1 {
+		path := g.Path
+		if len(paths) == 1 {
+			path = paths[0]
+		}
+		stats, err := archive.CopyDir(path, dir, MaxSourceBytes)
+		if err != nil {
+			os.RemoveAll(dir)
+			return copiedSave{}, fmt.Errorf("保存存档失败：%w", err)
+		}
+		return copiedSave{dir: dir, stats: stats}, nil
+	}
+	var roots []store.SnapshotRoot
+	usedPrefix := map[string]bool{}
+	var total int64
+	for i, p := range paths {
+		info, err := os.Stat(p)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			os.RemoveAll(dir)
+			return copiedSave{}, fmt.Errorf("保存存档失败：%w", err)
+		}
+		if !info.IsDir() {
+			os.RemoveAll(dir)
+			return copiedSave{}, fmt.Errorf("保存存档失败：%s 不是文件夹", p)
+		}
+		prefix := uniqueRootPrefix(filepath.Base(p), usedPrefix)
+		remaining := MaxSourceBytes - total
+		limit := remaining
+		if limit <= 0 {
+			// archive.CopyDir 的 limit=0 表示不限，这里给个 1 字节的探针，
+			// 复制后再按剩余额度判断，避免突破总大小上限。
+			limit = 1
+		}
+		part, err := archive.CopyDir(p, filepath.Join(dir, prefix), limit)
+		if err != nil {
+			os.RemoveAll(dir)
+			if errors.Is(err, archive.ErrTooLarge) {
+				return copiedSave{}, fmt.Errorf("保存存档失败：%w（上限 %s）", archive.ErrTooLarge, archive.FormatSize(MaxSourceBytes))
+			}
+			return copiedSave{}, fmt.Errorf("保存存档失败：%w", err)
+		}
+		if part.Size > remaining {
+			os.RemoveAll(dir)
+			return copiedSave{}, fmt.Errorf("保存存档失败：%w（上限 %s）", archive.ErrTooLarge, archive.FormatSize(MaxSourceBytes))
+		}
+		total += part.Size
+		roots = append(roots, store.SnapshotRoot{Index: i, Prefix: prefix})
+	}
+	if len(roots) == 0 {
+		os.RemoveAll(dir)
+		return copiedSave{}, fmt.Errorf("保存存档失败：%w", os.ErrNotExist)
+	}
+	stats, err := archive.InspectDir(dir)
 	if err != nil {
 		os.RemoveAll(dir)
-		return "", archive.Stats{}, fmt.Errorf("保存存档失败：%w", err)
+		return copiedSave{}, fmt.Errorf("保存存档失败：%w", err)
 	}
-	return dir, stats, nil
+	return copiedSave{dir: dir, stats: stats, roots: roots}, nil
 }
 
-func newSnapshot(origin string, stats archive.Stats) store.Snapshot {
+// uniqueRootPrefix 给快照里的根目录子文件夹起个安全、不重复的名字。
+func uniqueRootPrefix(base string, used map[string]bool) string {
+	base = strings.TrimSpace(base)
+	if base == "" || base == "." || base == ".." ||
+		strings.ContainsAny(base, `/\:`) || strings.ContainsRune(base, 0) {
+		base = "root"
+	}
+	prefix := base
+	for n := 2; used[strings.ToLower(prefix)]; n++ {
+		prefix = fmt.Sprintf("%s-%d", base, n)
+	}
+	used[strings.ToLower(prefix)] = true
+	return prefix
+}
+
+func newSnapshot(origin string, stats archive.Stats, roots []store.SnapshotRoot) store.Snapshot {
 	return store.Snapshot{
 		Origin:    origin,
 		Size:      stats.Size,
 		FileCount: stats.FileCount,
 		Hash:      stats.Hash,
+		Roots:     roots,
 	}
 }

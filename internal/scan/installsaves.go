@@ -21,8 +21,8 @@ func installSaveCandidates(existing []Candidate, apps map[string]steamApp, guess
 		if c.InstallDir != "" {
 			seenInstall[NormPath(c.InstallDir)] = true
 		}
-		if c.Path != "" {
-			seenSave[NormPath(c.Path)] = true
+		for _, p := range c.SavePaths() {
+			seenSave[NormPath(p)] = true
 		}
 	}
 
@@ -42,13 +42,28 @@ func installSaveCandidates(existing []Candidate, apps map[string]steamApp, guess
 		if len(launchers) == 0 {
 			continue
 		}
-		saveDir := pickInstallSaveDir(in.dir)
+		saveDirs := pickInstallSaveDirs(in.dir)
+		if len(saveDirs) == 0 {
+			continue
+		}
+		saveDir := ""
+		for _, d := range saveDirs {
+			if !seenSave[NormPath(d)] {
+				saveDir = d
+				break
+			}
+		}
 		if saveDir == "" {
 			continue
 		}
-		saveKey := NormPath(saveDir)
-		if seenSave[saveKey] {
-			continue
+		var extra []string
+		for _, d := range saveDirs {
+			if NormPath(d) == NormPath(saveDir) {
+				continue
+			}
+			if !seenSave[NormPath(d)] {
+				extra = append(extra, d)
+			}
 		}
 		name := in.name
 		if name == "" {
@@ -60,6 +75,7 @@ func installSaveCandidates(existing []Candidate, apps map[string]steamApp, guess
 		out = append(out, Candidate{
 			Name:        name,
 			Path:        saveDir,
+			ExtraPaths:  extra,
 			Kind:        KindFromInstallDir(in.dir),
 			Trusted:     true,
 			ExeNames:    launchers,
@@ -68,7 +84,9 @@ func installSaveCandidates(existing []Candidate, apps map[string]steamApp, guess
 			SteamAppID:  in.appID,
 			Platform:    in.platform,
 		})
-		seenSave[saveKey] = true
+		for _, d := range append([]string{saveDir}, extra...) {
+			seenSave[NormPath(d)] = true
+		}
 		seenInstall[key] = true
 	}
 	return out
@@ -104,14 +122,27 @@ func existingClaimsInstall(existing []Candidate, installDir string) bool {
 // 能认出的存档位才算；有好几个时选存档位修改时间最新的那个（save 和 save_b 并存时，
 // 游戏最近写入的那一份才是现在用的）。
 func pickInstallSaveDir(installDir string) string {
-	dirs, _, ok := sub(installDir)
-	if !ok {
+	dirs := pickInstallSaveDirs(installDir)
+	if len(dirs) == 0 {
 		return ""
 	}
+	return dirs[0]
+}
+
+// pickInstallSaveDirs 和 pickInstallSaveDir 一样，但返回安装目录下所有真放了存档的
+// 文件夹，按修改时间从新到旧排；时间相同优先名字就在存档名单里的，再按路径排。
+func pickInstallSaveDirs(installDir string) []string {
+	dirs, _, ok := sub(installDir)
+	if !ok {
+		return nil
+	}
 	sort.Strings(dirs)
-	best := ""
-	var bestTime time.Time
-	bestExact := false
+	type found struct {
+		path   string
+		latest time.Time
+		exact  bool
+	}
+	var all []found
 	for _, d := range dirs {
 		low := strings.ToLower(d)
 		if !isSaveDirName(low) {
@@ -131,12 +162,22 @@ func pickInstallSaveDir(installDir string) string {
 				latest = s.Time
 			}
 		}
-		exact := saveDirNames[low]
-		if best == "" || latest.After(bestTime) || (latest.Equal(bestTime) && exact && !bestExact) {
-			best, bestTime, bestExact = full, latest, exact
-		}
+		all = append(all, found{path: full, latest: latest, exact: saveDirNames[low]})
 	}
-	return best
+	sort.SliceStable(all, func(i, j int) bool {
+		if !all[i].latest.Equal(all[j].latest) {
+			return all[i].latest.After(all[j].latest)
+		}
+		if all[i].exact != all[j].exact {
+			return all[i].exact
+		}
+		return all[i].path < all[j].path
+	})
+	out := make([]string, 0, len(all))
+	for _, f := range all {
+		out = append(out, f.path)
+	}
+	return out
 }
 
 // topLevelGameExes 返回安装目录顶层的游戏 exe（小写带 .exe），跳过安装器、卸载器、

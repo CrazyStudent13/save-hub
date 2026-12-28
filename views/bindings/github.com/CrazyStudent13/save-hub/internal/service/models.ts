@@ -136,6 +136,11 @@ export interface GameView {
     "path": string;
 
     /**
+     * 同一款游戏的其他存档目录
+     */
+    "extraPaths": string[] | null;
+
+    /**
      * auto：嗅探到的；manual：手动添加的
      */
     "source": string;
