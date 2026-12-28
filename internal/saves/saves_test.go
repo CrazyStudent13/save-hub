@@ -587,6 +587,63 @@ func TestPairedNumberedIsolatedAutoBlock(t *testing.T) {
 	}
 }
 
+// 葬花那种 Utage 布局：saveAuto 是自动存档，system 和语言目录里的 SaveMessage.es3 是全局/本地化数据。
+func TestUtageAutoSaveAndLocalizationNoise(t *testing.T) {
+	l := Analyze([]File{
+		at("zh/SaveMessage.es3", 0),
+		at("Utage/Savezanghua/saveAuto", 10),
+		at("Utage/Savezanghua/system", 10),
+	})
+	if got, want := labels(l), []string{"自动存档"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	if !l.Slots[0].Auto {
+		t.Errorf("saveAuto slot should be auto: %+v", l.Slots[0])
+	}
+	if len(l.Other) != 2 {
+		t.Errorf("other = %v, want SaveMessage.es3 and Utage system", l.Other)
+	}
+}
+
+// 初始化备份、系统文件和 NVL Maker 全局数据都不占存档位，真实存档要保留。
+func TestEngineBackupAndSystemNoise(t *testing.T) {
+	l := Analyze([]File{
+		at("savefile.sav", 0),
+		at("savefile.sav.initbak1", 0),
+		at("system.sav", 0),
+		at("system.sav.initbak1", 0),
+		at("SystemFile.ds", 0),
+		at("SaveData/global.nvlsav", 0),
+		at("SaveData/slot1.nvlsav", 10),
+	})
+	if got, want := labels(l), []string{"savefile", "slot1"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	if len(l.Other) != 5 {
+		t.Errorf("other = %v, want initbak/system/global files (5)", l.Other)
+	}
+}
+
+// SteamID 这类长纯数字目录不是存档位文件夹；短数字目录仍按存档文件夹处理。
+func TestSteamIDDirectoryIsNotASlotDir(t *testing.T) {
+	l := Analyze([]File{
+		at("76561198000000000/S0000.sl2", 0),
+		at("76561198000000000/savedata001.dat", 10),
+		at("76561198000000000/sysdata000.dat", 10),
+	})
+	if got, want := labels(l), []string{"S0000", "savedata001"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	if len(l.Other) != 1 {
+		t.Errorf("other = %v, want sysdata000.dat", l.Other)
+	}
+
+	l = Analyze([]File{at("1/Record.dat", 0), at("1/RecordTitle.dat", 0)})
+	if got, want := labels(l), []string{"存档 1"}; !equal(got, want) {
+		t.Fatalf("short numeric dir slots = %v, want %v", got, want)
+	}
+}
+
 // 自动存档写满一圈后即使紧挨着手动编号，也能按回卷识别；倒序编号写入同样适用。
 func TestShortWrappedDescendingRingBecomesAuto(t *testing.T) {
 	base := time.Unix(1700000000, 0)

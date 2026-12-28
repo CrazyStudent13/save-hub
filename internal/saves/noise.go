@@ -73,11 +73,13 @@ var noiseWords = []string{
 	"userconf",
 	// 动作游戏里的服装/外观解锁数据，不是可读档的存档位。
 	"costume",
+	// 引擎/游戏自带的系统数据与本地化消息文件，不是玩家存档位。
+	"savemessage", "systemfile", "sysdata",
 }
 
 func noiseName(stem string) bool {
 	s := strings.ToLower(stem)
-	// Bakin 的 permanent_*.dat 是跨存档共享的全局数据，不是可读档的单个存档位。
+	// Bakin（GxEngine）的 permanent_*.dat 是跨存档共享的全局数据，不是可读档的单个存档位。
 	if strings.HasPrefix(s, "permanent_") {
 		return true
 	}
@@ -111,6 +113,14 @@ func isNoise(f File) bool {
 	ext := path.Ext(base)
 	stem := strings.TrimSuffix(base, ext)
 	if noiseExt[ext] || noiseName(stem) || noiseName(base) {
+		return true
+	}
+	// 游戏初始化时留下的 .initbak1 备份不是玩家存档位。
+	if strings.Contains(base, ".initbak") {
+		return true
+	}
+	// NVL Maker 的 global.nvlsav 是跨存档共享的全局数据，不是可读档的单个存档位。
+	if ext == ".nvlsav" && stem == "global" {
 		return true
 	}
 	if strings.Contains(stem, "cache") || strings.Contains(stem, "download") || stem == "cfg" {
@@ -148,7 +158,7 @@ func isCandidate(f File) bool {
 	if strings.Contains(stem, "save") || strings.Contains(base, "存档") || strings.Contains(base, "slot") {
 		return true
 	}
-	// 没有扩展名的（[SAVE]xxx、SGTA50015、PRDR31… 这类）通常就是游戏的存档。
+	// 没有扩展名的（[SAVE]xxx、SGTA50015 这类）通常就是游戏的存档。
 	if ext == "" {
 		return true
 	}
