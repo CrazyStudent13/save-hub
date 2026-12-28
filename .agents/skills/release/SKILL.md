@@ -29,8 +29,8 @@ description: save-hub 发版流程——按改动级别决定版本号（修复�
 
 ## 2. 改版本号和构建资源
 
-1. 修改 `build/config.yml` 的 `info.version` 为 `X.Y.Z`。
-2. 在仓库根目录运行 `wails3 task common:update:build-assets`，让 `build/windows/info.json`、`build/darwin/Info.plist` 等构建资源同步版本号；只接受生成产生的受控文件差异，不手改这些生成文件。
+1. 修改 `build/config.yml` 的 `info.version` 和 `internal/service/settings.go` 的 `Version` 常量为 `X.Y.Z`（设置里的「关于」读取这个常量）。
+2. 在仓库根目录运行 `wails3 task common:update:build-assets`，让 `build/windows/info.json`、`build/darwin/Info.plist` 等构建资源同步版本号；只接受生成产生的受控文件差异，不手改这些生成文件，也不带入未跟踪的新平台目录。
 3. 新建 `docs/releases/vX.Y.Z.md`，模板和必填项见 `docs/development/releasing.md`：文件名与 `title` 完全一致，填写 `date`（`YYYY-MM-DD`）和一句话 `summary`；正文按实际改动写（新增 / 修复 / 改进、怎么验收、已知限制），没做的不要写成已完成。
 4. 更新 `docs/progress.md`：把已完成事项移走，留下新的未完成项；用户可见行为有变化时同步更新 `docs/guide/` 对应页面。
 

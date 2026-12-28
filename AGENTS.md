@@ -6,8 +6,8 @@
 
 游戏存档管理桌面应用（SaveHub 客户端）。和站点项目 nest-article（savehub.cn，攻略 + 存档管理 + 分享）配套，但仓库和工具链独立。
 
-- 当前是本地单机版：不登录，核心功能离线可用。内置 AI 解读是可选功能：不配置接口不联网；配置后点击解读，会把当前存档位整理出的内容发给所配接口。
-- 之后的阶段：登录与云备份（对接 nest-article 服务端）、分享与导入别人的存档。
+- 当前核心本地功能离线可用；内置 AI 解读是可选功能：不配置接口不联网；配置后点击解读，会把当前存档位整理出的内容发给所配接口。账号登录与注册已接入 nest-article 客户端接口（默认本地服务），不登录也能使用本地功能；云备份、上传和分享还没做。
+- 之后的阶段：云备份（对接 nest-article 服务端）、分享与导入别人的存档。
 - 面向用户的功能、当前进度和版本记录放在 [docs/](docs/index.md)，不用在这里重复。
 
 ## 已定方向
@@ -15,7 +15,7 @@
 - 技术栈：Wails v3 + Go + Vue 3 + TypeScript。不用 Electron、Rust、Tauri；不并入 nest-article 的 monorepo。
 - 平台：Windows 优先；Mac 要支持，放到后面做；Linux 不做。
 - 界面：网页技术画（系统 WebView 渲染），简洁实用、像传统桌面工具；安装包要小；小圆角，不喜欢胶囊形。
-- 登录（以后做）：传统应用内账号密码方式。
+- 登录：传统应用内账号密码方式，已接入 nest-article 客户端接口；模块在 `internal/auth`、`internal/service/auth.go` 和 `views/src/auth/`。开发模式可修改登录服务地址，正式包隐藏入口。
 - 存档模型：每款游戏留一份「当前备份」（整套存档目录），旧的整套备份进留底；界面按存档位展示，另有「自动存档」「其他文件」「按文件查看」。0 字节文件不算存档位。
 - 同步：只做手动备份，不做自动备份。
 - 联机方式（网游 / 含联机 / 纯单机）由 `internal/gamemode` 按静态名单判定，长期固定，每个游戏恰好一种；界面把它做成独立的「联机方式」筛选，不混进玩家自定义分类（分类下拉、分类树和分类管理都只处理自定义分类）。没命中名单的游戏按纯单机处理，所以新网游需要补名单。
@@ -54,12 +54,12 @@
 - `SAVEHUB_CONFIG_DIR=<目录>`：设置和默认存储都隔离到别处，验证时用；要写死存档库用 `SAVEHUB_DATA_DIR=<目录>`。
 - 默认便携：配置和存档库都在 exe 旁边的 `data`（写不进去才退回 `%LOCALAPPDATA%\SaveHub`）；`bin\data` 是当前存档库，**不要删**，也已 gitignore。
 - 只读实扫：`$env:SAVEHUB_REAL_SCAN='1'; go test ./internal/scan -run RealMachine -v`（结果取决于本机装了什么，不做断言）。
-- 改了 `build/config.yml` 的 `info` 后跑 `wails3 task common:update:build-assets`。应用图标源文件是 `build/appicon.svg`；`build/windows/icon.ico`、`build/darwin/icons.icns` 由构建生成，不入库。
+- 改了 `build/config.yml` 的 `info` 后跑 `wails3 task common:update:build-assets`；发版时同步改 `internal/service/settings.go` 的 `Version` 常量。应用图标源文件是 `build/appicon.svg`；`build/windows/icon.ico`、`build/darwin/icons.icns` 由构建生成，不入库。
 - 文档站（`docs/` 自己一个 npm 项目，和 views 分开）：在 `docs/` 里 `npm install`、`npm run dev`（http://localhost:5173）、`npm run build`（会检查死链）。改了 `docs/` 后至少跑一次 build。
 
 ## 代码结构
 
-- `internal/`：`archive`（复制/校验/读文件头）、`store`（索引与快照）、`scan`（嗅探、Steam 清单、RPG Maker）、`saves`（存档位与误报过滤）、`summary`（摘要与格式解析）、`gamemode`（三种联机方式判定）、`gameproc`（运行检测）、`config`（设置与存储位置）、`icon`（图标提取）、`service`（前端绑定入口，含 AI 解读）。
+- `internal/`：`archive`（复制/校验/读文件头）、`auth`（账号登录与注册客户端）、`store`（索引与快照）、`scan`（嗅探、Steam 清单、RPG Maker）、`saves`（存档位与误报过滤）、`summary`（摘要与格式解析）、`gamemode`（三种联机方式判定）、`gameproc`（运行检测）、`config`（设置与存储位置）、`icon`（图标提取）、`service`（前端绑定入口，含账号与 AI 解读）。
 - `views/`：Vue 3 + Vite 前端，经 `views/src/api.ts` 调用绑定；绑定在 `views/bindings/`。
 - `docs/`：VitePress 文档站、进度、发布记录；`docs/releases/vX.Y.Z.md` 是发布记录的唯一来源，不另设 `CHANGELOG.md`。
 - `build/`、`scripts/`、`.agents/`、`.githooks/`：构建、提交信息校验和技能。提交规则见 [.agents/skills/commit/SKILL.md](.agents/skills/commit/SKILL.md)。

@@ -30,7 +30,7 @@ docs/releases/v0.1.0.md
 
 ## 新增一个版本
 
-1. 确认改动已经完成并验证；把 `build/config.yml` 的 `info.version` 改成 `X.Y.Z`，再在仓库根目录运行 `wails3 task common:update:build-assets` 同步 `build/windows/info.json`、`build/darwin/Info.plist` 等构建资源的版本号（设置里的「关于」会显示这个版本）。
+1. 确认改动已经完成并验证；把 `build/config.yml` 的 `info.version` 和 `internal/service/settings.go` 的 `Version` 常量都改成 `X.Y.Z`（设置里的「关于」读取这个常量），再在仓库根目录运行 `wails3 task common:update:build-assets` 同步 `build/windows/info.json`、`build/darwin/Info.plist` 等构建资源的版本号。
 2. 新建 `docs/releases/vX.Y.Z.md`，模板：
 
    ```md

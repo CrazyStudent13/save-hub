@@ -10,6 +10,9 @@ import ContextMenu, { type MenuItem } from './components/ContextMenu.vue'
 import FileRestoreDialog from './components/FileRestoreDialog.vue'
 import FilterDropdown from './components/FilterDropdown.vue'
 import UiIcon from './components/UiIcon.vue'
+import AuthDialog from './auth/AuthDialog.vue'
+import { auth, authAvatarUrl, authDisplayName, initAuth } from './auth/useAuth'
+import { authDialog, closeAuthDialog, openAuthDialog } from './auth/useAuthDialog'
 import { initTheme } from './theme'
 import { Service, currentSnapshotIn, emptyFileView, errText, formatSize, normalizeGame } from './api'
 import {
@@ -35,6 +38,14 @@ import type {
 
 const games = ref<Game[]>([])
 const selectedId = ref<string | null>(null)
+const avatarFailed = ref(false)
+watch(authAvatarUrl, () => {
+  avatarFailed.value = false
+})
+const authAvatarInitial = computed(() => {
+  const first = Array.from(authDisplayName.value.trim())[0]
+  return first ? first.toUpperCase() : '?'
+})
 const query = ref('')
 const busy = ref(false)
 const loadError = ref('')
@@ -286,7 +297,17 @@ function onKeydown(e: KeyboardEvent) {
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
   const el = e.target as HTMLElement | null
   if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) return
-  if (dialog.open || settingsOpen.value || catMgrOpen.value || fileRestore.value || rowMenu.value || rowCatMenu.value) return
+  if (
+    dialog.open ||
+    settingsOpen.value ||
+    authDialog.open ||
+    catMgrOpen.value ||
+    fileRestore.value ||
+    rowMenu.value ||
+    rowCatMenu.value
+  ) {
+    return
+  }
   const list = shownGames.value
   if (!list.length) return
   e.preventDefault()
@@ -301,6 +322,7 @@ onMounted(() => {
   window.addEventListener('keydown', onKeydown)
   initTheme()
   start()
+  void initAuth()
   runningTimer = setInterval(() => {
     if (!document.hidden) pollRunning()
   }, runningPollMs)
@@ -354,6 +376,11 @@ function openSettings(page: SettingsPage) {
   settingsPage.value = page
   settingsOpen.value = true
   loadSettings().catch((err) => notify(errText(err), 'error'))
+}
+
+function openAccountSettingsFromAuth() {
+  closeAuthDialog()
+  openSettings('account')
 }
 
 // 外观之类的改动只要把设置本身刷新一遍就行，不用动游戏列表。
@@ -894,8 +921,25 @@ async function onRestoreFile(file: string) {
       <button :disabled="busy" title="重新在本机找一遍存档目录" @click="onRefresh">重新嗅探</button>
       <button :disabled="busy" @click="onAddGame">添加游戏</button>
       <span class="toolbar-divider" />
-      <button class="icon" title="账号和云端备份" @click="openSettings('account')">
-        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <button
+        class="icon"
+        :class="{ 'account-signed-in': auth.signedIn }"
+        :title="auth.signedIn ? `已登录：${authDisplayName || '账号'}（点击查看账号）` : '登录账号'"
+        @click="auth.signedIn ? openSettings('account') : openAuthDialog('login')"
+      >
+        <template v-if="auth.signedIn">
+          <img
+            v-if="authAvatarUrl && !avatarFailed"
+            class="account-avatar"
+            :src="authAvatarUrl"
+            alt=""
+            @error="avatarFailed = true"
+          />
+          <span v-else class="account-avatar account-avatar-fallback" aria-hidden="true">
+            {{ authAvatarInitial }}
+          </span>
+        </template>
+        <svg v-else viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="8" cy="5.2" r="2.7" />
           <path d="M2.8 13.6c.5-2.6 2.6-4 5.2-4s4.7 1.4 5.2 4" />
         </svg>
@@ -1024,7 +1068,16 @@ async function onRestoreFile(file: string) {
       @close="settingsOpen = false"
       @changed="onStorageChanged"
       @saved="refreshSettings"
+      @notice="(message) => notify(message)"
       @error="(message) => notify(message, 'error')"
+    />
+
+    <AuthDialog
+      v-if="authDialog.open"
+      @close="closeAuthDialog"
+      @notice="(message) => notify(message)"
+      @error="(message) => notify(message, 'error')"
+      @open-account="openAccountSettingsFromAuth"
     />
 
     <!-- 单独恢复：从一份备份里挑一个文件放回游戏。游戏被移走了（弹窗里就没有它了）也跟着关。 -->

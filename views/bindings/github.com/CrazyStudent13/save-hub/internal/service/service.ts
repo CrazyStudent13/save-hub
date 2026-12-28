@@ -33,6 +33,48 @@ export function AnalyzeSlot(gameID: string, snapshotID: string, slotKey: string)
 }
 
 /**
+ * AuthCaptcha 取登录或注册的图片验证码。register 为 true 时是注册验证码。
+ */
+export function AuthCaptcha(username: string, register: boolean): $CancellablePromise<$models.AuthCaptchaView> {
+    return $Call.ByID(2415027363, username, register);
+}
+
+/**
+ * AuthLogin 登录账号。登录成功后立即取用户信息；信息取不到就不保留这次会话。
+ */
+export function AuthLogin($in: $models.AuthLoginInput): $CancellablePromise<$models.AuthLoginResult> {
+    return $Call.ByID(1076077252, $in);
+}
+
+/**
+ * AuthLogout 退出登录。先清掉本地会话再尽力通知服务端作废 token，服务端连不上不影响本地退出。
+ */
+export function AuthLogout(): $CancellablePromise<$models.AuthActionResult> {
+    return $Call.ByID(813502225);
+}
+
+/**
+ * AuthRegister 注册账号。传入的 Email 用于绑定邮箱，验证方式由后端配置决定。
+ */
+export function AuthRegister($in: $models.AuthRegisterInput): $CancellablePromise<$models.AuthActionResult> {
+    return $Call.ByID(4023938754, $in);
+}
+
+/**
+ * AuthRegisterConfig 查询注册是否开启了邮箱验证码。
+ */
+export function AuthRegisterConfig(): $CancellablePromise<$models.AuthRegisterConfigView> {
+    return $Call.ByID(1681031564);
+}
+
+/**
+ * AuthSendEmailCode 发送注册用的 6 位邮箱验证码。
+ */
+export function AuthSendEmailCode(email: string): $CancellablePromise<$models.AuthActionResult> {
+    return $Call.ByID(1161893602, email);
+}
+
+/**
  * Backup 把游戏当前的本地存档复制进 slotID 这个存档位。界面现在只用「同步存档」，
  * 这个方法留给按存档位备份的调用方；存档位里原有的备份不删，转为留底。
  * 
@@ -92,6 +134,13 @@ export function DeleteCategory(name: string): $CancellablePromise<void> {
  */
 export function DeleteSnapshot(gameID: string, snapshotID: string): $CancellablePromise<void> {
     return $Call.ByID(530308422, gameID, snapshotID);
+}
+
+/**
+ * GetAuthState 返回当前账号状态，不访问网络。
+ */
+export function GetAuthState(): $CancellablePromise<$models.AuthState> {
+    return $Call.ByID(845521010);
 }
 
 /**
@@ -228,6 +277,14 @@ export function Restore(gameID: string, snapshotID: string): $CancellablePromise
 }
 
 /**
+ * RestoreAuth 用设置文件里保存的会话向服务端取用户信息，供启动时恢复登录。
+ * 服务端明确说会话失效（401）时清掉本地 token；网络不通时保留 token，下次还能重试。
+ */
+export function RestoreAuth(): $CancellablePromise<$models.AuthState> {
+    return $Call.ByID(1549257499);
+}
+
+/**
  * RestoreFiles 把备份里名为 files 的那几个文件放回游戏的本地存档目录，别的不动。
  * 很多游戏是一个存档位一个文件，靠它就能单独恢复游戏里的某一个存档位。
  * 
@@ -258,6 +315,13 @@ export function RunningGames(): $CancellablePromise<{ [_ in string]?: string[] |
  */
 export function SetAISettings(baseURL: string, apiKey: string, model: string): $CancellablePromise<void> {
     return $Call.ByID(1738460608, baseURL, apiKey, model);
+}
+
+/**
+ * SetAuthBaseURL 修改登录服务地址。地址变了以后旧会话不再有效，会一起清掉。
+ */
+export function SetAuthBaseURL(raw: string): $CancellablePromise<void> {
+    return $Call.ByID(2222055073, raw);
 }
 
 /**
