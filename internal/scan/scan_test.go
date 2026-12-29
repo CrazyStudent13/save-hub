@@ -535,6 +535,78 @@ func TestInstallDirsUnityGameDataReplacesLogsOnlyDir(t *testing.T) {
 	}
 }
 
+// Yakuzarogue 这种：LocalLow 里只有日志，真存档在安装目录 Yakuzarogue_Data\GameData
+// （GlobalSave.bin + PlayerSave\PlayerSaveN.bin）；引擎数据目录里的 .dat 和解锁包结构不能被误认。
+func TestInstallDirsUnityGameDataBinSaves(t *testing.T) {
+	f := fake(t)
+	f.put("LocalLow/DefaultCompany/Yakuzarogue/Player.log")
+	f.put("Install/Yakuzarogue.exe")
+	f.put("Install/Yakuzarogue_Data/GameData/GlobalSave.bin")
+	for i := 1; i <= 7; i++ {
+		f.put(fmt.Sprintf("Install/Yakuzarogue_Data/GameData/PlayerSave/PlayerSave%d.bin", i))
+	}
+	f.put("Install/Yakuzarogue_Data/il2cpp_data/Metadata/global-metadata.dat")
+	f.put("Install/Yakuzarogue_Data/全CG存档/GameData/PlayerSave/PlayerSave1.bin")
+	f.put("Install/存档/全CG存档/Yakuzarogue_Data/GameData/PlayerSave/PlayerSave1.bin")
+	f.put("Install/存档/存档位置.txt")
+
+	want := f.at("Install/Yakuzarogue_Data/GameData")
+	if got := SaveDirsInInstall(f.at("Install")); !slices.Equal(got, []string{want}) {
+		t.Fatalf("SaveDirsInInstall = %v, want [%s]", got, want)
+	}
+	cands := []Candidate{{
+		Name: "Yakuzarogue", Path: f.at("LocalLow/DefaultCompany/Yakuzarogue"), Kind: "unity", Trusted: true,
+		InstallDir: f.at("Install"),
+	}}
+	LocateInInstall(cands)
+	if got := f.key(cands[0].Path); got != "Install/Yakuzarogue_Data/GameData" {
+		t.Fatalf("path = %q, want Install/Yakuzarogue_Data/GameData", got)
+	}
+	if len(cands[0].MovedFrom) != 1 || f.key(cands[0].MovedFrom[0]) != "LocalLow/DefaultCompany/Yakuzarogue" {
+		t.Errorf("MovedFrom = %v", cands[0].MovedFrom)
+	}
+}
+
+// LocalLow 目录名只是 exe 名、安装目录是中文标题时，用安装目录名当自动条目的名字，
+// 免得列表里只显示 Yakuzarogue 这种认不出的英文名。
+func TestInstallDirsUnityRenamesFromInstallTitle(t *testing.T) {
+	f := fake(t)
+	const title = "極道無頼EX女警・鮎川光_処女が変態に変わる分かれ道"
+	f.put("LocalLow/DefaultCompany/Yakuzarogue/Player.log")
+	f.put("Install/" + title + "/Yakuzarogue.exe")
+	f.put("Install/" + title + "/Yakuzarogue_Data/GameData/GlobalSave.bin")
+	for i := 1; i <= 7; i++ {
+		f.put(fmt.Sprintf("Install/%s/Yakuzarogue_Data/GameData/PlayerSave/PlayerSave%d.bin", title, i))
+	}
+	cands := []Candidate{{
+		Name: "Yakuzarogue", Path: f.at("LocalLow/DefaultCompany/Yakuzarogue"), Kind: "unity", Trusted: true,
+		ExeNames: []string{"yakuzarogue.exe"}, InstallDir: f.at("Install/" + title),
+	}}
+	LocateInInstall(cands)
+	if cands[0].Name != title || cands[0].RenameFrom != "Yakuzarogue" {
+		t.Fatalf("name = %q, renameFrom = %q, want %q and Yakuzarogue", cands[0].Name, cands[0].RenameFrom, title)
+	}
+	if got := f.key(cands[0].Path); got != "Install/"+title+"/Yakuzarogue_Data/GameData" {
+		t.Errorf("path = %q, want the GameData folder", got)
+	}
+}
+
+// 安装目录名只是英文或通用目录名时不要改名。
+func TestInstallDirsUnityDoesNotRenameToPlainInstallDir(t *testing.T) {
+	f := fake(t)
+	f.put("LocalLow/DefaultCompany/Yakuzarogue/Player.log")
+	f.put("Install/Yakuzarogue.exe")
+	f.put("Install/Yakuzarogue_Data/GameData/PlayerSave/PlayerSave1.bin")
+	cands := []Candidate{{
+		Name: "Yakuzarogue", Path: f.at("LocalLow/DefaultCompany/Yakuzarogue"), Kind: "unity", Trusted: true,
+		ExeNames: []string{"yakuzarogue.exe"}, InstallDir: f.at("Install"),
+	}}
+	LocateInInstall(cands)
+	if cands[0].Name != "Yakuzarogue" || cands[0].RenameFrom != "" {
+		t.Errorf("name = %q, renameFrom = %q, want it unchanged", cands[0].Name, cands[0].RenameFrom)
+	}
+}
+
 // 安装目录下同时有 save 和 save_b 时，两个目录都要纳入管理，不能漏掉另一个。
 func TestInstallDirsKeepEverySaveFolder(t *testing.T) {
 	f := fake(t)

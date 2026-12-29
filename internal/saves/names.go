@@ -69,6 +69,9 @@ var slotDirRe = regexp.MustCompile(`^(?:(save|slot|record|profile|user|data|auto
 
 // 名字末尾的编号：<名字>_<编号> 或 <名字>-<编号> 或 <名字> <编号>。
 var trailingNum = regexp.MustCompile(`^(.*?)[_\-\s](\d+)$`)
+
+// 名字末尾直接跟编号、且以 save / 存档 收尾：PlayerSave1、Save01、AutoSave2；不带分隔符。
+var numberedSave = regexp.MustCompile(`(?i)^(.*?(?:save|存档))(\d+)$`)
 var digitsOnly = regexp.MustCompile(`^\d+$`)
 var trailingDigits = regexp.MustCompile(`^(.*?)(\d+)$`)
 var renpySuffix = regexp.MustCompile(`(?i)-lt\d+$`)

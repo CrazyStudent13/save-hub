@@ -171,6 +171,39 @@ func TestMultiFileSlotGroupedByNumber(t *testing.T) {
 	}
 }
 
+// Yakuzarogue 那种：PlayerSave\PlayerSaveN.bin 每格一个，GlobalSave.bin 是全局数据不占存档位。
+func TestPlayerSaveNumberedSlots(t *testing.T) {
+	files := []File{at("GlobalSave.bin", 0)}
+	for i := 1; i <= 7; i++ {
+		files = append(files, at(fmt.Sprintf("PlayerSave/PlayerSave%d.bin", i), int64(i)))
+	}
+	l := Analyze(files)
+	if got, want := labels(l), []string{"存档 1", "存档 2", "存档 3", "存档 4", "存档 5", "存档 6", "存档 7"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	if l.Slots[0].Primary != "PlayerSave/PlayerSave1.bin" || l.Slots[0].Auto {
+		t.Errorf("slot 1 = %+v", l.Slots[0])
+	}
+	if len(l.Other) != 1 || l.Other[0].Name != "GlobalSave.bin" {
+		t.Errorf("other = %v, want GlobalSave.bin", l.Other)
+	}
+}
+
+// 以 save 收尾再直接跟编号的文件按编号分格；编号前的词带 auto 的算自动存档。
+func TestSaveSuffixNumberedSlots(t *testing.T) {
+	l := Analyze([]File{
+		at("Save01.sav", 0),
+		at("GameSave2.bin", 1),
+		at("AutoSave3.bin", 2),
+	})
+	if got, want := labels(l), []string{"存档 1", "存档 2", "自动存档 3"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	if !l.Slots[2].Auto {
+		t.Errorf("AutoSave3 should be auto: %+v", l.Slots[2])
+	}
+}
+
 // Ntraholic 那种：名字末尾是存档编号、扩展名是自己定的。
 func TestTrailingNumberAndUnknownExtension(t *testing.T) {
 	var files []File

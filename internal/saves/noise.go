@@ -77,6 +77,8 @@ var noiseWords = []string{
 	"savemessage", "systemfile", "sysdata",
 	// Easy Save 3 的存储索引（storage_index.es3）记录的是目录里文件清单，不是可读档的存档位。
 	"storage_index",
+	// 跨存档共享的全局数据（GlobalSave.bin 之类），不是可读档的单个存档位。
+	"globalsave",
 }
 
 func noiseName(stem string) bool {

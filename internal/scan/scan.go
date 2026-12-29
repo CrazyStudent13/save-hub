@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/CrazyStudent13/save-hub/internal/gamemode"
 	"github.com/CrazyStudent13/save-hub/internal/gameproc"
@@ -189,7 +190,46 @@ func LocateInInstall(cands []Candidate) {
 		c.Path = dirs[0]
 		c.ExtraPaths = mergeCandidatePaths(c.Path, c.ExtraPaths, dirs[1:]...)
 		c.Trusted = true
+		renameFromInstallDir(c)
 	}
+}
+
+// renameFromInstallDir 处理 LocalLow 目录名只是 exe 名的情况（例如 DefaultCompany\Yakuzarogue）：
+// 安装目录用的是中文或日文标题时，自动条目改用安装目录名，列表里才认得出是哪款游戏。
+// 旧名字记在 RenameFrom，刷新时库里已有的自动条目会跟着改；用户手动改过的名字不受影响。
+func renameFromInstallDir(c *Candidate) {
+	if c.RenameFrom != "" || c.InstallDir == "" {
+		return
+	}
+	base := cleanInstallName(filepath.Base(c.InstallDir))
+	if base == "" || !hasCJK(base) || NormName(base) == NormName(c.Name) || !nameLooksLikeExe(c) {
+		return
+	}
+	c.RenameFrom = c.Name
+	c.Name = base
+}
+
+func nameLooksLikeExe(c *Candidate) bool {
+	want := NormName(c.Name)
+	if want == "" {
+		return false
+	}
+	for _, exe := range append(slices.Clone(c.ExeNames), topLevelGameExes(c.InstallDir)...) {
+		if NormName(strings.TrimSuffix(exe, filepath.Ext(exe))) == want {
+			return true
+		}
+	}
+	return false
+}
+
+func hasCJK(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) ||
+			unicode.Is(unicode.Katakana, r) || unicode.Is(unicode.Hangul, r) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasSavesAny(paths []string) bool {
@@ -235,11 +275,18 @@ func SaveDirsInInstall(installDir string) []string {
 	return out
 }
 
+// unityDataSkip 是 Unity 数据目录里不放玩家存档的标准子目录（小写）：引擎运行时、脚本、
+// 资源和流式资源、IL2CPP 元数据。里面的 .dat 之类文件不是存档，不能被当成存档目录。
+var unityDataSkip = map[string]bool{
+	"managed": true, "monobleedingedge": true, "plugins": true, "resources": true,
+	"streamingassets": true, "il2cpp_data": true, "burstdebuginformation_donotship": true,
+}
+
 // saveDirsInUnityData 处理 Unity 游戏把存档放在安装目录数据目录里的情况：LocalLow 里只有
-// 日志，真存档在 MassageShop_Data\game_data 这样的两层深处（Easy Save 3 的
-// storage_index.es3 + user_dataN.es3）。只认顶层 <名字>_Data 的直接子目录，且子目录里
-// 得有 Easy Save 3 的 storage_index.es3 佐证、确实认得出存档位；「全CG存档」这类套着
-// 同样结构的解锁包不在 *_Data 层，探不到就不会误认。
+// 日志，真存档在 <名字>_Data\GameData 或 <名字>_Data\game_data 这样的两层深处。
+// 认两类布局：带 Easy Save 3 的 storage_index.es3；或者存档文件名带 save / 存档 字样
+// （例如 GlobalSave.bin + PlayerSave\PlayerSave1.bin）。只认顶层 <名字>_Data 的直接
+// 子目录，跳过引擎自己的数据目录和「全CG存档」这类解锁包名字，套着同样结构的解锁包不会被误认。
 func saveDirsInUnityData(installDir string, dirs []string) []string {
 	var out []string
 	for _, d := range dirs {
@@ -252,13 +299,34 @@ func saveDirsInUnityData(installDir string, dirs []string) []string {
 		}
 		slices.Sort(subs)
 		for _, s := range subs {
+			low := strings.ToLower(s)
+			if unityDataSkip[low] || isBundledSaveName(s) {
+				continue
+			}
 			full := filepath.Join(installDir, d, s)
-			if fileExists(filepath.Join(full, "storage_index.es3")) && HasSaves(full) {
+			layout := saves.Analyze(collectSaveFiles(full, 3, 5000))
+			if len(layout.Slots) == 0 {
+				continue
+			}
+			if fileExists(filepath.Join(full, "storage_index.es3")) || saveNamedSlots(layout.Slots) {
 				out = append(out, full)
 			}
 		}
 	}
 	return out
+}
+
+// saveNamedSlots 看这些存档位的文件名或所在目录有没有 save / 存档 字样，用来确认是玩家存档
+// 而不是引擎数据目录里碰巧像存档的文件。
+func saveNamedSlots(slots []saves.Slot) bool {
+	for _, slot := range slots {
+		for _, name := range slot.Files {
+			if strings.Contains(strings.ToLower(name), "save") || strings.Contains(name, "存档") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // HasSaves 粗略判断一个目录里有没有像存档的文件：最多往下看三层、最多看几千个文件，

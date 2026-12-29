@@ -18,6 +18,7 @@ var layoutRules = []func(*analyzer){
 	ruleSidecars,
 	ruleNumberedGroups,
 	ruleSameStem,
+	ruleSaveNumbered,
 	ruleTrailingNumbers,
 	ruleTimeGroups,
 }
@@ -136,6 +137,32 @@ func ruleSameStem(a *analyzer) {
 		for _, f := range fs {
 			a.add(key, "", auto, f)
 		}
+	}
+}
+
+// ruleSaveNumbered 处理名字以 save / 存档 收尾再直接跟编号的存档（PlayerSave1.bin、
+// Save01.sav、AutoSave2.sav）：一个文件就是一格，按编号命名，避免同秒写入被并成一格。
+// 编号前的词带 auto / quick 的算自动存档。
+func ruleSaveNumbered(a *analyzer) {
+	for _, f := range a.cands {
+		if a.used[f.Name] {
+			continue
+		}
+		_, stem, _ := fileParts(f)
+		m := numberedSave.FindStringSubmatch(stem)
+		if m == nil {
+			continue
+		}
+		n, err := strconv.Atoi(m[2])
+		if err != nil {
+			continue
+		}
+		auto := autoName(m[1])
+		label := "存档 " + strconv.Itoa(n)
+		if auto {
+			label = "自动存档 " + strconv.Itoa(n)
+		}
+		a.add(fileSlotKey(f), label, auto, f)
 	}
 }
 

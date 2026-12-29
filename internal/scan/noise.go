@@ -93,16 +93,24 @@ var saveDirNames = map[string]bool{
 	"save data": true, "save": true, "存档": true,
 }
 
+// isBundledSaveName 判断目录名是不是随游戏附带的「全 CG 存档」「全回想存档」这类
+// 别人打好的存档副本，不是游戏正在用的存档目录。
+func isBundledSaveName(name string) bool {
+	low := strings.ToLower(name)
+	for _, mark := range []string{"全cg", "cg存档", "all_cg", "全回想", "回想存档", "全解锁", "解锁存档"} {
+		if strings.Contains(low, mark) {
+			return true
+		}
+	}
+	return false
+}
+
 // isSaveDirName 判断目录名像不像专门放存档的：除了固定名单，也认 save_base、
 // save-data、savefiles 这类常见变体。像不算数，调用方还要确认里面真有存档。
 func isSaveDirName(name string) bool {
 	low := strings.ToLower(name)
-	// 随游戏附带的「全 CG 存档」「全回想存档」「all_cg」是别人打好的存档副本，
-	// 不是游戏正在用的存档目录。
-	for _, mark := range []string{"全cg", "cg存档", "all_cg", "全回想", "回想存档", "全解锁", "解锁存档"} {
-		if strings.Contains(low, mark) {
-			return false
-		}
+	if isBundledSaveName(low) {
+		return false
 	}
 	if saveDirNames[low] {
 		return true
