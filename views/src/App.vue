@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import GameDetail from './components/GameDetail.vue'
 import GameList from './components/GameList.vue'
-import ModalDialog from './components/ModalDialog.vue'
+import ModalDialog, { type DialogItem } from './components/ModalDialog.vue'
 import SettingsDialog, { type SettingsPage } from './components/SettingsDialog.vue'
 import CategoryManager from './components/CategoryManager.vue'
 import CategoryMenu from './components/CategoryMenu.vue'
@@ -149,6 +149,8 @@ function notify(text: string, kind: 'info' | 'error' = 'info') {
 type AskOptions = {
   title: string
   message?: string
+  items?: DialogItem[]
+  note?: string
   confirmText?: string
   danger?: boolean
   inputLabel?: string
@@ -161,6 +163,8 @@ const dialog = reactive({
   open: false,
   title: '',
   message: '',
+  items: [] as DialogItem[],
+  note: '',
   confirmText: '确定',
   danger: false,
   inputLabel: '',
@@ -174,7 +178,17 @@ let answerDialog: ((value: string | null) => void) | null = null
 function ask(options: AskOptions): Promise<string | null> {
   Object.assign(
     dialog,
-    { message: '', confirmText: '确定', danger: false, inputLabel: '', placeholder: '', value: '', required: false },
+    {
+      message: '',
+      items: [],
+      note: '',
+      confirmText: '确定',
+      danger: false,
+      inputLabel: '',
+      placeholder: '',
+      value: '',
+      required: false,
+    },
     options,
     { open: true },
   )
@@ -446,17 +460,57 @@ async function onSetInstallDir(game: Game) {
 
 async function onRemoveGame(game: Game) {
   const count = game.snapshots.length
+  const name = gameDisplayName(game)
   const answer = await ask({
-    title: '移除游戏',
+    title: '从列表移除游戏',
     message: count
-      ? `「${gameDisplayName(game)}」还有 ${count} 份备份存档。移除游戏会把这些备份存档一并删掉，删掉就找不回来了。`
-      : `不再在列表里显示「${gameDisplayName(game)}」？之后仍可以用「添加游戏」手动加回来。`,
-    confirmText: count ? '移除并删除备份存档' : '移除',
+      ? `移除「${name}」，并删除 SaveHub 里的 ${count} 份备份存档。`
+      : `移除「${name}」？`,
+    note: '不会删除本地存档，之后可重新添加。',
+    confirmText: count ? '移除并删除备份' : '从列表移除',
     danger: true,
   })
   if (answer === null) return
   await run(async () => {
     await Service.RemoveGame(game.id, count > 0)
+  })
+}
+
+async function onPurgeGame(game: Game) {
+  const name = gameDisplayName(game)
+  const installed = game.installState === 'installed'
+  const items: DialogItem[] = []
+  if (game.registryKey) {
+    items.push(`注册表存档：HKCU\\${game.registryKey}`)
+    if (game.path) items.push({ label: '日志目录：', path: game.path })
+  } else {
+    if (game.path) items.push({ label: '存档目录：', path: game.path })
+    for (const extra of game.extraPaths) items.push({ label: '额外目录：', path: extra })
+  }
+  items.push(
+    game.snapshots.length
+      ? `SaveHub 的 ${game.snapshots.length} 份备份、记录与缓存`
+      : 'SaveHub 的记录与缓存',
+  )
+  const answer = await ask({
+    title: installed ? '删除存档与备份' : '清理残留数据',
+    message: installed ? `删除「${name}」的存档和备份：` : `清理「${name}」的残留数据：`,
+    items,
+    note: installed
+      ? '只删除存档和备份，不卸载游戏；卸载请到 Steam 等平台。删除后无法恢复。'
+      : '只清理残留数据，不删除安装目录；删除后无法恢复。',
+    confirmText: installed ? '删除存档与备份' : '清理残留',
+    danger: true,
+  })
+  if (answer === null) return
+  await run(async () => {
+    const res = await Service.PurgeGame(game.id)
+    const parts: string[] = []
+    if (res.deletedDirs?.length) parts.push(`清空 ${res.deletedDirs.length} 个本地目录`)
+    if (res.removedRegistry) parts.push('删除注册表存档')
+    if (res.removedSnapshots) parts.push(`删除 ${res.removedSnapshots} 份备份存档`)
+    if (!parts.length) parts.push('删除游戏记录')
+    return `${installed ? '已删除存档与备份' : '已清理残留'}「${name}」：${parts.join('，')}`
   })
 }
 
@@ -543,7 +597,7 @@ function rowMenuItems(game: Game): MenuItem[] {
       action: () => run(() => Service.OpenPath(game.path)),
     })
   }
-  items.push({ label: '移除…', danger: true, action: () => onRemoveGame(game) })
+  items.push({ label: '从列表移除…', danger: true, action: () => onRemoveGame(game) })
   return items
 }
 
@@ -1021,6 +1075,7 @@ async function onRestoreFile(file: string) {
           @set-exe="selected && onSetExe(selected)"
           @set-install-dir="selected && onSetInstallDir(selected)"
           @remove-game="selected && onRemoveGame(selected)"
+          @purge-game="selected && onPurgeGame(selected)"
           @clear-kept="selected && onClearKept(selected)"
           @open-path="(path) => run(() => Service.OpenPath(path))"
           @copied="(name) => notify(`已复制游戏名：${name}`)"
@@ -1051,11 +1106,14 @@ async function onRestoreFile(file: string) {
       v-model="dialog.value"
       :title="dialog.title"
       :message="dialog.message"
+      :items="dialog.items"
+      :note="dialog.note"
       :confirm-text="dialog.confirmText"
       :danger="dialog.danger"
       :input-label="dialog.inputLabel"
       :placeholder="dialog.placeholder"
       :required="dialog.required"
+      @open-path="(path) => run(() => Service.OpenPath(path))"
       @confirm="closeDialog(dialog.value)"
       @cancel="closeDialog(null)"
     />

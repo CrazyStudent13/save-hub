@@ -118,6 +118,8 @@ body {
 .install-dir,
 .save-path,
 .modal-message,
+.modal-list,
+.modal-note,
 .page-message p {
   user-select: text;
 }
@@ -333,10 +335,9 @@ input::placeholder {
 }
 
 /* 可能随内容出现/消失的纵向滚动条：始终预留右侧槽位，避免卡片和按钮左右跳动。
-   弹出菜单（.pop）是一次性出现的，不在这里预留。 */
+   弹出菜单（.pop）是一次性出现的，不在这里预留；弹窗正文通常不滚动，预留会让左右留白不对称。 */
 .content,
 .game-list,
-.modal-body,
 .file-list,
 .file-preview,
 .settings-page {
@@ -1480,6 +1481,49 @@ button.row-title {
   white-space: pre-line;
 }
 
+/* 确认框里的待处理明细和下面的补充提示，都是公用弹窗的一部分。 */
+.modal-list {
+  margin-bottom: 12px;
+  padding: 8px 12px 8px 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  list-style: disc;
+  overflow-wrap: anywhere;
+}
+
+.modal-list li + li {
+  margin-top: 4px;
+}
+
+.modal-path {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: baseline;
+}
+
+.modal-path:hover:not(:disabled) {
+  background: none;
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
+.modal-note {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+
 .modal-field {
   display: block;
   margin-bottom: 12px;
@@ -1946,48 +1990,19 @@ button.row-title {
   line-height: 1;
 }
 
-/* 登录弹窗按 Client 端登录框的比例放大一档，仍沿用全局 4px 圆角。 */
-.modal.auth-dialog .modal-head {
-  height: auto;
-  padding: 18px 14px 8px 24px;
-  border-bottom: 0;
-}
-
-.modal.auth-dialog .modal-head h3 {
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.modal.auth-dialog .modal-head .icon {
-  width: 30px;
-  height: 30px;
-  border-color: transparent;
-  background: none;
-  color: var(--muted);
-}
-
-.modal.auth-dialog .modal-head .icon:hover {
-  background: var(--panel-hover);
-  color: var(--text);
-}
-
-.modal.auth-dialog .modal-head .icon svg {
-  width: 15px;
-  height: 15px;
-}
-
+/* 登录弹窗与其它弹窗共用标题栏和遮罩，只保留表单内容自己的间距。 */
 .auth-body {
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
   gap: 10px;
   min-height: 0;
-  padding: 8px 24px;
+  padding: 14px 16px 16px;
   overflow-y: auto;
 }
 
 .auth-body:last-child {
-  padding-bottom: 22px;
+  padding-bottom: 16px;
 }
 
 .auth-field {

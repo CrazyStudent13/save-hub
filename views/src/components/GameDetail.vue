@@ -48,6 +48,7 @@ const emit = defineEmits<{
   setExe: []
   setInstallDir: []
   removeGame: []
+  purgeGame: [] // 清空本地存档和备份，连同游戏记录一起删掉（不卸载游戏）
   clearKept: []
   openPath: [path: string] // 打开一个文件夹：安装目录、原始存档目录，或者某份备份存档的位置
   copied: [name: string] // 游戏名已复制到剪贴板
@@ -67,7 +68,7 @@ const moreItems = computed<MenuItem[]>(() => [
     action: () => emit('setInstallDir'),
   },
   { label: '进程名…', action: () => emit('setExe') },
-  { label: '移除…', danger: true, action: () => emit('removeGame') },
+  { label: '从列表移除…', danger: true, action: () => emit('removeGame') },
 ])
 
 // ---- 上半部分：游戏 ----
@@ -82,6 +83,20 @@ const launchTitle = computed(() => {
   if (props.game.canLaunch) return '启动这款游戏，顺便确认它是不是真的还装着'
   if (props.game.installState === 'uninstalled') return '安装目录已经不在了，启动不了'
   return '没找到游戏装在哪里，启动不了。先在下面指定安装目录'
+})
+
+const purgeAction = computed(() =>
+  props.game.installState === 'installed' ? '删除存档与备份' : '清理残留数据',
+)
+
+const purgeTitle = computed(() => {
+  if (props.game.running.length) {
+    return `游戏正在运行（${props.game.running.join('、')}），先退出游戏再${props.game.installState === 'installed' ? '删除' : '清理'}`
+  }
+  if (props.game.installState === 'installed') {
+    return '删除存档与备份：清空本地存档、注册表存档和全部备份，不卸载游戏'
+  }
+  return '清理残留数据：清空本地存档、注册表存档和全部备份，不删游戏安装目录'
 })
 
 function openInstallDir() {
@@ -303,11 +318,20 @@ async function copyName() {
           <button
             class="icon"
             :disabled="busy"
-            title="更多操作：重命名、安装目录、进程名、移除"
+            title="更多操作：重命名、安装目录、进程名、从列表移除"
             aria-label="更多操作"
             @click="openMore"
           >
             <UiIcon name="more" />
+          </button>
+          <button
+            class="icon danger"
+            :disabled="busy || game.running.length > 0"
+            :title="purgeTitle"
+            :aria-label="purgeAction"
+            @click="emit('purgeGame')"
+          >
+            <UiIcon name="trash" />
           </button>
         </div>
       </header>
