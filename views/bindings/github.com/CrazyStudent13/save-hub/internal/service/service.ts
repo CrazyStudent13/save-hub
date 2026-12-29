@@ -218,6 +218,15 @@ export function PickInstallDir(): $CancellablePromise<string> {
 }
 
 /**
+ * PurgeGame 彻底删除一款游戏：清空它的本地存档目录、额外目录和注册表存档，
+ * 再删掉 SaveHub 里的备份存档、图标、AI 缓存和游戏记录。不删除游戏安装目录。
+ * 删本地文件前先拦住正在运行的游戏；中途失败时保留游戏记录，方便用户处理后再试。
+ */
+export function PurgeGame(gameID: string): $CancellablePromise<$models.PurgeGameResult> {
+    return $Call.ByID(2988833774, gameID);
+}
+
+/**
  * Refresh 嗅探一遍本机，把新发现的目录加进库、把已有条目的信息补全。
  * 用户移除过的目录不会加回来。
  */

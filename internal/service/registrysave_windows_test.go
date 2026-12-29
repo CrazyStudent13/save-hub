@@ -225,3 +225,37 @@ func TestRegistrySaveRestoreRebuildsMissingKeyAndRefusesWhileRunning(t *testing.
 		t.Errorf("registry was touched although the game is running:\n got %+v\nwant %+v", got, played)
 	}
 }
+
+func TestPurgeRegistryGameDeletesKeyLocalLogsAndSnapshots(t *testing.T) {
+	f := newFixture(t)
+	g, key := newRegistryGame(t, f, "URJJ")
+	backup, err := f.svc.SyncBackup(g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := f.svc.PurgeGame(g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.RemovedRegistry {
+		t.Error("RemovedRegistry should be true")
+	}
+	if res.RemovedSnapshots != 1 {
+		t.Errorf("RemovedSnapshots = %d, want 1", res.RemovedSnapshots)
+	}
+	if len(res.DeletedDirs) != 1 || res.DeletedDirs[0] != g.Path {
+		t.Errorf("DeletedDirs = %v, want [%s]", res.DeletedDirs, g.Path)
+	}
+	if _, err := registry.OpenKey(registry.CURRENT_USER, key, registry.QUERY_VALUE); !errors.Is(err, registry.ErrNotExist) {
+		t.Errorf("the registry save key should be gone, open err = %v", err)
+	}
+	for _, p := range []string{g.Path, filepath.Dir(g.Path), f.svc.store.SnapshotDir(backup.SnapshotID)} {
+		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s should be deleted, stat err = %v", p, err)
+		}
+	}
+	if games, _ := f.svc.ListGames(); len(games) != 0 {
+		t.Errorf("the game should be removed from the library: %+v", games)
+	}
+}

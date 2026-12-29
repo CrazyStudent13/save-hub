@@ -24,6 +24,7 @@ export type {
     ChangeResult,
     DataDirCheck,
     GameView,
+    PurgeGameResult,
     RefreshResult,
     RestoreResult,
     SaveSlotView,

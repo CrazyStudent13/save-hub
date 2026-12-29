@@ -343,6 +343,31 @@ export interface GameView {
 }
 
 /**
+ * PurgeGameResult 是彻底删除一款游戏后的结果。
+ */
+export interface PurgeGameResult {
+    /**
+     * 删掉的本地存档目录（存在过的）
+     */
+    "deletedDirs": string[] | null;
+
+    /**
+     * 顺带删掉的空上级目录
+     */
+    "cleanedParents": string[] | null;
+
+    /**
+     * 一并删掉的备份存档数
+     */
+    "removedSnapshots": number;
+
+    /**
+     * 是否删掉了注册表存档
+     */
+    "removedRegistry": boolean;
+}
+
+/**
  * RefreshResult 是一次嗅探合并后的结果。列表本身由前端另行调 ListGames 取。
  */
 export interface RefreshResult {

@@ -19,3 +19,7 @@ func WriteSnapshot(key, destDir string) error {
 func RestoreSnapshot(key, snapshotDir string) error {
 	return errors.New("Unity PlayerPrefs 注册表存档只支持 Windows")
 }
+
+func Delete(key string) error {
+	return errors.New("Unity PlayerPrefs 注册表存档只支持 Windows")
+}
