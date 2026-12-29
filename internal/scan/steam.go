@@ -17,6 +17,43 @@ type steamApp struct {
 	InstallDir string // 没装在本机时为空
 }
 
+// SteamInstalledApp 是本机 Steam 清单里记录的一款已安装游戏。
+type SteamInstalledApp struct {
+	AppID      string
+	Name       string
+	Folder     string
+	InstallDir string
+}
+
+// InstalledSteamApps 读出本机所有 Steam 库目录清单里记录的游戏，按 AppID 排序。
+func InstalledSteamApps(root string) []SteamInstalledApp {
+	apps := loadSteam(root)
+	out := make([]SteamInstalledApp, 0, len(apps))
+	for id, app := range apps {
+		out = append(out, SteamInstalledApp{
+			AppID:      id,
+			Name:       app.Name,
+			Folder:     app.Folder,
+			InstallDir: app.InstallDir,
+		})
+	}
+	slices.SortFunc(out, func(a, b SteamInstalledApp) int {
+		ai, aErr := strconv.Atoi(a.AppID)
+		bi, bErr := strconv.Atoi(b.AppID)
+		if aErr == nil && bErr == nil {
+			return ai - bi
+		}
+		if aErr != nil && bErr != nil {
+			return strings.Compare(a.AppID, b.AppID)
+		}
+		if aErr != nil {
+			return 1
+		}
+		return -1
+	})
+	return out
+}
+
 // loadSteam 读各个 Steam 库的安装清单，返回 appid → 游戏。root 为空或读不了就返回 nil。
 func loadSteam(root string) map[string]steamApp {
 	if root == "" {

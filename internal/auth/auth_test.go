@@ -158,6 +158,71 @@ func TestHTTP404WithoutEnvelope(t *testing.T) {
 	}
 }
 
+func TestUploadFileMultipartRequestAndResponse(t *testing.T) {
+	var gotMethod, gotPath, gotAuth, gotContentType string
+	var gotStoragePath, gotFilename, gotFileType string
+	var gotData []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotPath, gotAuth = r.Method, r.URL.Path, r.Header.Get("Authorization")
+		gotContentType = r.Header.Get("Content-Type")
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Errorf("parse multipart: %v", err)
+			return
+		}
+		gotStoragePath = r.FormValue("path")
+		file, header, err := r.FormFile("file")
+		if err != nil {
+			t.Errorf("form file: %v", err)
+			return
+		}
+		defer file.Close()
+		gotFilename = header.Filename
+		gotFileType = header.Header.Get("Content-Type")
+		gotData, _ = io.ReadAll(file)
+		_, _ = w.Write([]byte(`{"code":200,"msg":"ok","data":{"url":"/profile/game/icon/icon_1.png","fileName":"/profile/game/icon/icon_1.png"}}`))
+	}))
+	defer srv.Close()
+
+	url, err := NewClient(srv.URL).UploadFile(context.Background(), "tok-up", "game/icon", "icon.png", []byte("pngegg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if url != "/profile/game/icon/icon_1.png" {
+		t.Errorf("url = %q", url)
+	}
+	if gotMethod != http.MethodPost || gotPath != "/common/upload" || gotAuth != "Bearer tok-up" {
+		t.Errorf("method = %q path = %q auth = %q", gotMethod, gotPath, gotAuth)
+	}
+	if !strings.HasPrefix(gotContentType, "multipart/form-data; boundary=") {
+		t.Errorf("content-type = %q", gotContentType)
+	}
+	if gotStoragePath != "game/icon" || gotFilename != "icon.png" || gotFileType != "image/png" || string(gotData) != "pngegg" {
+		t.Errorf("path = %q filename = %q type = %q data = %q", gotStoragePath, gotFilename, gotFileType, gotData)
+	}
+}
+
+func TestUploadFileRejectsEmptyInputAndMissingURL(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		_, _ = w.Write([]byte(`{"code":200,"msg":"ok","data":{}}`))
+	}))
+	defer srv.Close()
+	client := NewClient(srv.URL)
+	if _, err := client.UploadFile(context.Background(), "", "game/icon", "a.png", []byte("x")); err == nil {
+		t.Fatal("empty token should be rejected")
+	}
+	if _, err := client.UploadFile(context.Background(), "tok", "game/icon", "a.png", nil); err == nil {
+		t.Fatal("empty data should be rejected")
+	}
+	if calls != 0 {
+		t.Fatalf("invalid input should not hit server, calls = %d", calls)
+	}
+	if _, err := client.UploadFile(context.Background(), "tok", "game/icon", "a.png", []byte("x")); err == nil || !strings.Contains(err.Error(), "没有返回文件地址") {
+		t.Fatalf("err = %v, want missing url error", err)
+	}
+}
+
 func TestUnreadableSuccessResponse(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`<html>not json</html>`))
@@ -399,5 +464,120 @@ func TestRegisterConfigAndEmailCode(t *testing.T) {
 	}
 	if email != "a@b.co" {
 		t.Errorf("email = %q", email)
+	}
+}
+
+func TestPushGameInfoRequestAndResponse(t *testing.T) {
+	var gotMethod, gotPath, gotAuth string
+	var gotBody struct {
+		Games []GameInfoPushItem `json:"games"`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotPath, gotAuth = r.Method, r.URL.Path, r.Header.Get("Authorization")
+		data, _ := io.ReadAll(r.Body)
+		if err := json.Unmarshal(data, &gotBody); err != nil {
+			t.Errorf("request body: %v", err)
+		}
+		_, _ = w.Write([]byte(`{"code":200,"msg":"操作成功","data":{"summary":{"total":1,"matched":0,"conflict":1,"unmatched":0,"enriched":1},"results":[{"steamAppId":1245620,"name":"艾尔登法环","status":"conflict","enriched":true,"gameId":88,"matchedBy":"steamAppId","remoteName":"Elden Ring","remoteNames":["Elden Ring","ELDEN RING"]}]}}`))
+	}))
+	defer srv.Close()
+
+	items := []GameInfoPushItem{{
+		SteamAppID:  1245620,
+		Name:        "艾尔登法环",
+		Aliases:     []string{"ELDEN RING"},
+		Source:      "steam",
+		Cover:       "https://cdn.example/cover.jpg",
+		Icon:        "/profile/game/icon/elden_1.png",
+		ReleaseDate: "2022-02-24",
+		Developer:   "FromSoftware",
+		Publisher:   "Bandai Namco",
+		Genres:      "动作,角色扮演",
+		Languages:   "简体中文,英语",
+		Description: "简介",
+	}}
+	resp, err := NewClient(srv.URL).PushGameInfo(context.Background(), "tok-1", items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotMethod != http.MethodPost || gotPath != "/post/game/info/push" || gotAuth != "Bearer tok-1" {
+		t.Errorf("method = %q path = %q auth = %q", gotMethod, gotPath, gotAuth)
+	}
+	if len(gotBody.Games) != 1 || gotBody.Games[0].SteamAppID != 1245620 ||
+		gotBody.Games[0].Name != "艾尔登法环" || gotBody.Games[0].Source != "steam" ||
+		len(gotBody.Games[0].Aliases) != 1 || gotBody.Games[0].Aliases[0] != "ELDEN RING" ||
+		gotBody.Games[0].Cover != items[0].Cover || gotBody.Games[0].Icon != "/profile/game/icon/elden_1.png" ||
+		gotBody.Games[0].ReleaseDate != "2022-02-24" ||
+		gotBody.Games[0].Developer != "FromSoftware" || gotBody.Games[0].Publisher != "Bandai Namco" ||
+		gotBody.Games[0].Genres != "动作,角色扮演" || gotBody.Games[0].Languages != "简体中文,英语" ||
+		gotBody.Games[0].Description != "简介" {
+		t.Errorf("body games = %+v", gotBody.Games)
+	}
+	if resp.Summary.Total != 1 || resp.Summary.Conflict != 1 || resp.Summary.Enriched != 1 || len(resp.Results) != 1 {
+		t.Fatalf("response = %+v", resp)
+	}
+	got := resp.Results[0]
+	if got.Status != GameInfoStatusConflict || !got.Enriched || got.GameID != 88 || got.MatchedBy != "steamAppId" ||
+		got.RemoteName != "Elden Ring" || len(got.RemoteNames) != 2 {
+		t.Errorf("result = %+v", got)
+	}
+}
+
+func TestPushGameInfoAcceptsCreatedStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":200,"msg":"操作成功","data":{"summary":{"total":1,"created":1},"results":[{"steamAppId":42,"name":"新游戏","status":"created","gameId":9,"remoteName":"新游戏"}]}}`))
+	}))
+	defer srv.Close()
+
+	resp, err := NewClient(srv.URL).PushGameInfo(context.Background(), "tok", []GameInfoPushItem{{SteamAppID: 42, Name: "新游戏"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Summary.Created != 1 || resp.Results[0].Status != GameInfoStatusCreated || resp.Results[0].GameID != 9 {
+		t.Errorf("response = %+v", resp)
+	}
+}
+
+func TestPushGameInfoValidationAndFallback(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		_, _ = w.Write([]byte(`{"code":200,"msg":"ok","data":{"summary":{"total":1,"matched":1},"results":[{"status":"matched","name":""}]}}`))
+	}))
+	defer srv.Close()
+	client := NewClient(srv.URL)
+
+	if _, err := client.PushGameInfo(context.Background(), "", []GameInfoPushItem{{Name: "A"}}); err == nil {
+		t.Fatal("empty token should be rejected")
+	}
+	if _, err := client.PushGameInfo(context.Background(), "tok", nil); err == nil {
+		t.Fatal("empty items should be rejected")
+	}
+	if calls != 0 {
+		t.Fatalf("invalid input should not hit server, calls = %d", calls)
+	}
+
+	resp, err := client.PushGameInfo(context.Background(), "tok", []GameInfoPushItem{{Name: "Fallback Name"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Results[0].Name != "Fallback Name" {
+		t.Errorf("empty result name should fall back to item name, got %q", resp.Results[0].Name)
+	}
+
+	// 返回条数对不上或状态不认识时要报错，不能当成一次成功的推送。
+	for _, body := range []string{
+		`{"code":200,"msg":"ok","data":{"summary":{},"results":[]}}`,
+		`{"code":200,"msg":"ok","data":{"summary":{},"results":[{"name":"A","status":"weird"}]}}`,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(body))
+		}))
+		_, err := NewClient(srv.URL).PushGameInfo(context.Background(), "tok", []GameInfoPushItem{{Name: "A"}})
+		srv.Close()
+		var apiErr *APIError
+		if !errors.As(err, &apiErr) {
+			t.Errorf("body %s: err = %v, want APIError", body, err)
+		}
 	}
 }

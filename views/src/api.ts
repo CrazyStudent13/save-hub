@@ -18,6 +18,8 @@ import type {
   ChangeResult,
   DataDirCheck,
   GameView,
+  InfoPushResult,
+  InfoPushView,
   RestoreResult,
   SaveSlotView,
   SettingsView,
@@ -48,6 +50,8 @@ export {
   type CategoryView,
   type ChangeResult,
   type DataDirCheck,
+  type InfoPushResult,
+  type InfoPushView,
   type RestoreResult,
   type SaveSlotView,
   type SettingsView,
@@ -79,7 +83,16 @@ export const MODE_MIGRATE = 'migrate'
 // 界面上到处写 `?.` 太啰嗦，取到数据时统一换成空数组，用这组不带 null 的类型。
 export type Game = Omit<
   GameView,
-  'exeNames' | 'extraPaths' | 'slots' | 'snapshots' | 'running' | 'categories' | 'iconUrl' | 'localizedNames' | 'infoSources'
+  | 'exeNames'
+  | 'extraPaths'
+  | 'slots'
+  | 'snapshots'
+  | 'running'
+  | 'categories'
+  | 'iconUrl'
+  | 'localizedNames'
+  | 'infoSources'
+  | 'infoPush'
 > & {
   exeNames: string[]
   extraPaths: string[]
@@ -90,6 +103,7 @@ export type Game = Omit<
   iconUrl: string // 提取到图标时的地址；空表示没有，界面显示占位符
   localizedNames: Record<string, string> // 多语言标题：语言代码 → 标题
   infoSources: Record<string, string> // 各资料字段的来源：字段名 → 来源，如 name: steam
+  infoPush: InfoPushView | null // 最近一次向远端推送资料的结果；没推送过为 null
 }
 
 export function normalizeGame(g: GameView): Game {
@@ -113,6 +127,7 @@ export function normalizeGame(g: GameView): Game {
     nameEdited: g.nameEdited ?? false,
     localizedNames,
     infoSources,
+    infoPush: g.infoPush ?? null,
   }
 }
 

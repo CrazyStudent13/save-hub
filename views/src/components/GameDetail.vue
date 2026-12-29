@@ -45,6 +45,7 @@ const emit = defineEmits<{
   deleteSnapshot: [snapshot: SnapshotView]
   launch: []
   renameGame: []
+  pushInfo: [] // 把这款游戏的资料推送到远端比对
   setExe: []
   setInstallDir: []
   setSaveDir: [] // 手动指定存档目录：嗅探按引擎猜的位置不对时，用户自己指一次
@@ -56,7 +57,7 @@ const emit = defineEmits<{
   error: [message: string]
 }>()
 
-// 「更多」收着低频的操作：重命名、安装目录、进程名和移除。
+// 「更多」收着低频的操作：重命名、推送到远端、安装目录、进程名和移除。
 const moreMenu = ref<{ x: number; y: number } | null>(null)
 function openMore(e: MouseEvent) {
   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -64,6 +65,7 @@ function openMore(e: MouseEvent) {
 }
 const moreItems = computed<MenuItem[]>(() => [
   { label: '重命名…', action: () => emit('renameGame') },
+  { label: '推送资料到远端', action: () => emit('pushInfo') },
   {
     label: props.game.installDir ? '重新指定安装目录…' : '指定安装目录…',
     action: () => emit('setInstallDir'),
@@ -239,6 +241,22 @@ const infoTags = computed<InfoTag[]>(() => {
       tone: 'source',
     })
   }
+  const push = props.game.infoPush
+  if (push) {
+    const when = push.time ? `最近一次推送：${push.time}` : '最近一次推送'
+    if (push.status === 'matched') {
+      tags.push({ label: '远端一致', title: `${when}，远端资料与本地一致`, tone: 'source' })
+    } else if (push.status === 'conflict') {
+      const remote = push.remoteName ? `，远端名称为「${push.remoteName}」` : ''
+      tags.push({ label: '远端冲突', title: `${when}${remote}；推送前的本地原版已保留`, tone: 'warn' })
+    } else if (push.status === 'created') {
+      tags.push({ label: '远端已收录', title: `${when}，已收录到远端游戏库`, tone: 'source' })
+    } else if (push.status === 'unmatched') {
+      tags.push({ label: '远端未收录', title: `${when}，远端游戏库暂未收录这款游戏`, tone: 'muted' })
+    } else {
+      tags.push({ label: push.status, title: when, tone: 'muted' })
+    }
+  }
   const engine = engineLabel[props.game.kind] ?? props.game.kind
   if (engine) tags.push({ label: engine, title: `引擎：${engine}`, tone: 'engine' })
   else tags.push({ label: '引擎未识别', title: '没有识别到明确的引擎特征', tone: 'muted' })
@@ -327,7 +345,7 @@ async function copyName() {
           <button
             class="icon"
             :disabled="busy"
-            title="更多操作：重命名、安装目录、进程名、从列表移除"
+            title="更多操作：重命名、推送资料、安装目录、进程名、从列表移除"
             aria-label="更多操作"
             @click="openMore"
           >

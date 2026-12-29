@@ -82,6 +82,14 @@ export function initAuth(): Promise<void> {
   return initPromise
 }
 
+export async function refreshAuth(): Promise<void> {
+  try {
+    applyState(await Service.GetAuthState())
+  } catch {
+    // 刷新失败时保持当前界面状态。
+  }
+}
+
 export async function login(input: AuthLoginInput): Promise<AuthFailure | null> {
   try {
     const result = await Service.AuthLogin(input)

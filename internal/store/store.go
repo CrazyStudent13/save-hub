@@ -104,6 +104,26 @@ type Game struct {
 	Categories     []string          `json:"categories"`           // 挂着的分类名，按总名单的顺序排
 	Slots          []Slot            `json:"slots"`
 	Snapshots      []Snapshot        `json:"snapshots"`
+	InfoPush       *InfoPushState    `json:"infoPush,omitempty"` // 最近一次向远端推送资料的结果与本地原版
+}
+
+// InfoOriginal 是本地标题资料的原版，推送到远端前留一份，之后有更新时还能追回。
+type InfoOriginal struct {
+	Name           string            `json:"name"`
+	NameEdited     bool              `json:"nameEdited,omitempty"`
+	LocalizedNames map[string]string `json:"localizedNames,omitempty"`
+	InfoSources    map[string]string `json:"infoSources,omitempty"`
+	SteamAppID     string            `json:"steamAppId,omitempty"`
+}
+
+// InfoPushState 是最近一次向远端推送资料的结果，连同推送前的本地原版。
+type InfoPushState struct {
+	PushedAt     time.Time    `json:"pushedAt"`
+	Status       string       `json:"status"` // matched、conflict、unmatched
+	RemoteGameID int          `json:"remoteGameId,omitempty"`
+	MatchedBy    string       `json:"matchedBy,omitempty"`
+	RemoteName   string       `json:"remoteName,omitempty"`
+	Original     InfoOriginal `json:"original"`
 }
 
 // Library 是整个索引。

@@ -24,6 +24,8 @@ export type {
     ChangeResult,
     DataDirCheck,
     GameView,
+    InfoPushResult,
+    InfoPushView,
     PurgeGameResult,
     RefreshResult,
     RestoreResult,
@@ -34,5 +36,6 @@ export type {
     SnapshotFileText,
     SnapshotSaveLayout,
     SnapshotView,
+    SteamLibraryPushResult,
     StorageInfo
 } from "./models.js";

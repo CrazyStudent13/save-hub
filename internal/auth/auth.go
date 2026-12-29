@@ -1,4 +1,5 @@
-// Package auth 封装 nest-article 服务端的账号接口：登录、注册、验证码、用户信息与退出。
+// Package auth 封装 nest-article 服务端的账号接口和游戏资料比对接口：
+// 登录、注册、验证码、用户信息、退出与资料推送。
 // 这里只管 HTTP 协议和结果解析，不保存会话；会话和设置由 service 层管理。
 package auth
 
@@ -10,9 +11,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net"
 	"net/http"
+	"net/textproto"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -28,6 +33,11 @@ const (
 	CodeAccountExists   = 602
 	CodeAccountDisabled = 603
 	CodeUserRestricted  = 604
+
+	GameInfoStatusMatched   = "matched"
+	GameInfoStatusConflict  = "conflict"
+	GameInfoStatusUnmatched = "unmatched"
+	GameInfoStatusCreated   = "created"
 )
 
 const maxResponseBytes = 4 << 20
@@ -161,6 +171,50 @@ type Info struct {
 	Permissions []string
 }
 
+// GameInfoPushItem 是推送给远端比对的一款本地游戏资料。
+type GameInfoPushItem struct {
+	SteamAppID  int      `json:"steamAppId,omitempty"`
+	Name        string   `json:"name"`
+	Aliases     []string `json:"aliases,omitempty"`
+	Source      string   `json:"source,omitempty"`
+	Cover       string   `json:"cover,omitempty"`
+	Icon        string   `json:"icon,omitempty"`
+	ReleaseDate string   `json:"releaseDate,omitempty"`
+	Developer   string   `json:"developer,omitempty"`
+	Publisher   string   `json:"publisher,omitempty"`
+	Genres      string   `json:"genres,omitempty"`
+	Languages   string   `json:"languages,omitempty"`
+	Description string   `json:"description,omitempty"`
+}
+
+// GameInfoPushResult 是远端对一款游戏资料的比对结论。
+type GameInfoPushResult struct {
+	SteamAppID  int      `json:"steamAppId,omitempty"`
+	Name        string   `json:"name"`
+	Status      string   `json:"status"` // matched：一致；conflict：有冲突；unmatched：远端未收录；created：已收录进远端
+	Enriched    bool     `json:"enriched,omitempty"`
+	GameID      int      `json:"gameId,omitempty"`
+	MatchedBy   string   `json:"matchedBy,omitempty"`
+	RemoteName  string   `json:"remoteName,omitempty"`
+	RemoteNames []string `json:"remoteNames,omitempty"`
+}
+
+// GameInfoPushSummary 是一批资料比对结果的汇总。
+type GameInfoPushSummary struct {
+	Total     int `json:"total"`
+	Matched   int `json:"matched"`
+	Conflict  int `json:"conflict"`
+	Unmatched int `json:"unmatched"`
+	Created   int `json:"created"`
+	Enriched  int `json:"enriched"`
+}
+
+// GameInfoPushResponse 是资料比对接口的返回内容。
+type GameInfoPushResponse struct {
+	Summary GameInfoPushSummary  `json:"summary"`
+	Results []GameInfoPushResult `json:"results"`
+}
+
 func (c *Client) call(ctx context.Context, method, path string, payload any, token string) (envelope, []byte, error) {
 	var body io.Reader
 	if payload != nil {
@@ -182,7 +236,10 @@ func (c *Client) call(ctx context.Context, method, path string, payload any, tok
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	return c.do(req)
+}
 
+func (c *Client) do(req *http.Request) (envelope, []byte, error) {
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return envelope{}, nil, transportError(c.baseURL, err)
@@ -220,6 +277,62 @@ func (c *Client) call(ctx context.Context, method, path string, payload any, tok
 		return env, data, &APIError{Code: env.Code, Message: msg, Data: env.Data}
 	}
 	return env, data, nil
+}
+
+// UploadFile 把图片等文件上传到远端的自定义目录，返回可直接保存的访问地址。
+func (c *Client) UploadFile(ctx context.Context, token, storagePath, filename string, data []byte) (string, error) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return "", &APIError{Code: CodeUnauthorized, Message: "请先登录账号"}
+	}
+	if len(data) == 0 {
+		return "", &APIError{Code: CodeSuccess, Message: "上传文件为空"}
+	}
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	if err := mw.WriteField("path", storagePath); err != nil {
+		return "", err
+	}
+	header := make(textproto.MIMEHeader)
+	escaped := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(filename)
+	header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, escaped))
+	if ct := mime.TypeByExtension(strings.ToLower(filepath.Ext(filename))); ct != "" {
+		header.Set("Content-Type", ct)
+	}
+	part, err := mw.CreatePart(header)
+	if err != nil {
+		return "", err
+	}
+	if _, err := part.Write(data); err != nil {
+		return "", err
+	}
+	if err := mw.Close(); err != nil {
+		return "", err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/common/upload", &buf)
+	if err != nil {
+		return "", &TransportError{Message: "登录服务地址无效，请检查服务设置", Err: err}
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "SaveHub")
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+token)
+	env, _, err := c.do(req)
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(env.Data, &out); err != nil {
+		return "", &APIError{Code: CodeSuccess, Message: "文件上传接口返回的内容无法识别"}
+	}
+	url := strings.TrimSpace(out.URL)
+	if url == "" {
+		return "", &APIError{Code: CodeSuccess, Message: "文件上传接口没有返回文件地址"}
+	}
+	return url, nil
 }
 
 func transportError(baseURL string, err error) error {
@@ -326,6 +439,39 @@ func (c *Client) Logout(ctx context.Context, token string) error {
 	}
 	_, _, err := c.call(ctx, http.MethodPost, "/logout", map[string]any{}, token)
 	return err
+}
+
+// PushGameInfo 把一组本地游戏资料发给 nest-article 比对。远端只读比对，不写库。
+func (c *Client) PushGameInfo(ctx context.Context, token string, items []GameInfoPushItem) (GameInfoPushResponse, error) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return GameInfoPushResponse{}, &APIError{Code: CodeUnauthorized, Message: "请先登录账号"}
+	}
+	if len(items) == 0 {
+		return GameInfoPushResponse{}, &APIError{Code: CodeSuccess, Message: "没有可推送的游戏资料"}
+	}
+	env, _, err := c.call(ctx, http.MethodPost, "/post/game/info/push", map[string]any{"games": items}, token)
+	if err != nil {
+		return GameInfoPushResponse{}, err
+	}
+	var out GameInfoPushResponse
+	if err := json.Unmarshal(env.Data, &out); err != nil {
+		return GameInfoPushResponse{}, &APIError{Code: CodeSuccess, Message: "资料推送接口返回的内容无法识别"}
+	}
+	if len(out.Results) != len(items) {
+		return GameInfoPushResponse{}, &APIError{Code: CodeSuccess, Message: "资料推送接口返回的结果数量不对"}
+	}
+	for i := range out.Results {
+		switch out.Results[i].Status {
+		case GameInfoStatusMatched, GameInfoStatusConflict, GameInfoStatusUnmatched, GameInfoStatusCreated:
+		default:
+			return GameInfoPushResponse{}, &APIError{Code: CodeSuccess, Message: "资料推送接口返回了未知的比对状态"}
+		}
+		if strings.TrimSpace(out.Results[i].Name) == "" {
+			out.Results[i].Name = items[i].Name
+		}
+	}
+	return out, nil
 }
 
 func (c *Client) Captcha(ctx context.Context, username string, register bool) (Captcha, error) {

@@ -227,6 +227,20 @@ export function PurgeGame(gameID: string): $CancellablePromise<$models.PurgeGame
 }
 
 /**
+ * PushGameInfo 把一款本地游戏的资料推送给远端比对，并记下结果和推送前的本地原版。
+ */
+export function PushGameInfo(gameID: string): $CancellablePromise<$models.InfoPushResult> {
+    return $Call.ByID(3563572347, gameID);
+}
+
+/**
+ * PushSteamLibraryInfo 把本机所有 Steam 库清单里已安装的游戏资料批量发给远端比对。
+ */
+export function PushSteamLibraryInfo(): $CancellablePromise<$models.SteamLibraryPushResult> {
+    return $Call.ByID(2508095422);
+}
+
+/**
  * Refresh 嗅探一遍本机，把新发现的目录加进库、把已有条目的信息补全。
  * 用户移除过的目录不会加回来。
  */

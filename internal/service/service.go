@@ -17,6 +17,7 @@ import (
 	"github.com/CrazyStudent13/save-hub/internal/gameproc"
 	"github.com/CrazyStudent13/save-hub/internal/icon"
 	"github.com/CrazyStudent13/save-hub/internal/scan"
+	"github.com/CrazyStudent13/save-hub/internal/steamstore"
 	"github.com/CrazyStudent13/save-hub/internal/store"
 	"github.com/CrazyStudent13/save-hub/internal/unityprefs"
 )
@@ -76,7 +77,8 @@ type Service struct {
 	extractIcon  func(exePath, dest string, size int) error // 从 exe 里抠图标；测试里换成写假文件的桩
 	systemDark   func() bool                                // 系统此刻是不是深色
 	themeChanged func(dark bool)
-	guessDirs    func() []scan.DirGuess // 扫固定磁盘找安装目录；测试里换成空列表，免得扫到真机
+	guessDirs    func() []scan.DirGuess                     // 扫固定磁盘找安装目录；测试里换成空列表，免得扫到真机
+	steamMeta    func(appIDs []int) map[int]steamstore.Meta // 查 Steam 商店资料；测试里换成桩，免得联网
 }
 
 // New 建一个服务。roots 是嗅探要用的系统目录，env 说明设置和存档库的位置。
@@ -89,6 +91,7 @@ func New(st *store.Store, roots scan.Roots, env Env) *Service {
 	s.startProc = startProcess
 	s.extractIcon = icon.Extract
 	s.guessDirs = scan.GuessDirs
+	s.steamMeta = steamstore.FetchMany
 	if env.SettingsWritable {
 		s.settings, s.settingsEr = config.Load(env.SettingsPath)
 	}
@@ -103,6 +106,7 @@ type GameView struct {
 	NameEdited     bool              `json:"nameEdited"`     // 用户改过名字：界面不再按语言替换显示名
 	LocalizedNames map[string]string `json:"localizedNames"` // 多语言标题：语言代码 → 标题
 	InfoSources    map[string]string `json:"infoSources"`    // 资料字段来自哪里：字段名 → 来源
+	InfoPush       *InfoPushView     `json:"infoPush"`       // 最近一次向远端推送资料的结果
 	Path           string            `json:"path"`
 	ExtraPaths     []string          `json:"extraPaths"`  // 同一款游戏的其他存档目录
 	Source         string            `json:"source"`      // auto：嗅探到的；manual：手动添加的
@@ -688,6 +692,7 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 		NameEdited:     g.NameEdited,
 		LocalizedNames: gameLocalizedNames(g),
 		InfoSources:    gameInfoSources(g),
+		InfoPush:       infoPushView(g.InfoPush),
 		Path:           g.Path,
 		ExtraPaths:     nonNil(slices.Clone(g.ExtraPaths)),
 		Source:         g.Source,

@@ -11,7 +11,7 @@ import FileRestoreDialog from './components/FileRestoreDialog.vue'
 import FilterDropdown from './components/FilterDropdown.vue'
 import UiIcon from './components/UiIcon.vue'
 import AuthDialog from './auth/AuthDialog.vue'
-import { auth, authAvatarUrl, authDisplayName, initAuth } from './auth/useAuth'
+import { auth, authAvatarUrl, authDisplayName, initAuth, refreshAuth } from './auth/useAuth'
 import { authDialog, closeAuthDialog, openAuthDialog } from './auth/useAuthDialog'
 import { initTheme } from './theme'
 import { Service, currentSnapshotIn, emptyFileView, errText, formatSize, infoSourceLabel, normalizeGame } from './api'
@@ -450,6 +450,40 @@ async function onRenameGame(game: Game) {
   const name = await ask({ title: '重命名游戏', inputLabel: '名称', value: currentName, required: true })
   if (name === null || name === currentName) return
   await run(() => Service.RenameGame(game.id, name))
+}
+
+async function onPushGameInfo(game: Game) {
+  if (!auth.signedIn) {
+    notify('请先登录账号后再推送资料', 'error')
+    return
+  }
+  const name = gameDisplayName(game)
+  const ok = await run(async () => {
+    const res = await Service.PushGameInfo(game.id)
+    const filled = res.enriched ? '，已补齐远端空字段' : ''
+    if (res.status === 'matched') return `已推送「${name}」：远端资料一致${filled}`
+    if (res.status === 'conflict') {
+      const remote = res.remoteName ? `，远端名称为「${res.remoteName}」` : ''
+      return `已推送「${name}」：与远端资料不一致${remote}${filled}，本地原版已保留`
+    }
+    if (res.status === 'created') return `已推送「${name}」：已收录到远端游戏库`
+    if (res.status === 'unmatched') return `已推送「${name}」：远端游戏库暂未收录`
+    return `已推送「${name}」`
+  })
+  if (!ok) await refreshAuth()
+}
+
+async function onPushSteamLibraryInfo() {
+  if (!auth.signedIn) {
+    notify('请先登录账号后再上传 Steam 库资料', 'error')
+    return
+  }
+  const ok = await run(async () => {
+    const res = await Service.PushSteamLibraryInfo()
+    const skipped = res.skipped ? `，跳过 ${res.skipped} 款` : ''
+    return `已上传本机 Steam 库 ${res.total} 款游戏：一致 ${res.matched}，冲突 ${res.conflict}，新收录 ${res.created}，未收录 ${res.unmatched}，补齐资料 ${res.enriched}${skipped}`
+  })
+  if (!ok) await refreshAuth()
 }
 
 async function onSetExe(game: Game) {
@@ -1003,6 +1037,15 @@ async function onRestoreFile(file: string) {
       </div>
       <button :disabled="busy" title="重新在本机找一遍存档目录" @click="onRefresh">重新嗅探</button>
       <button :disabled="busy" @click="onAddGame">添加游戏</button>
+      <button
+        class="icon"
+        :disabled="busy"
+        title="把本机已安装的 Steam 游戏资料上传到远端比对（需要登录）"
+        aria-label="上传 Steam 库资料"
+        @click="onPushSteamLibraryInfo"
+      >
+        <UiIcon name="upload" />
+      </button>
       <span class="toolbar-divider" />
       <button
         class="icon"
@@ -1103,6 +1146,7 @@ async function onRestoreFile(file: string) {
           @delete-snapshot="(snap) => selected && onDeleteSnapshot(selected, snap)"
           @launch="selected && onLaunch(selected)"
           @rename-game="selected && onRenameGame(selected)"
+          @push-info="selected && onPushGameInfo(selected)"
           @set-exe="selected && onSetExe(selected)"
           @set-install-dir="selected && onSetInstallDir(selected)"
           @set-save-dir="selected && onSetSaveDir(selected)"

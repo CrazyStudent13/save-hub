@@ -22,6 +22,30 @@ func (s *Service) hasIcon(gameID string) bool {
 	return err == nil
 }
 
+// gameIconFile 返回可上传的本地图标文件：优先用界面显示的那份缓存，没有时再看 Steam 商店缓存。
+func (s *Service) gameIconFile(g store.Game) string {
+	if g.ID != "" && s.hasIcon(g.ID) {
+		return filepath.Join(s.store.IconsDir(), g.ID+".png")
+	}
+	return s.steamAppIconFile(g.SteamAppID)
+}
+
+// steamAppIconFile 按 Steam AppID 找本机已有的小图标（jpg 或 png）。
+func (s *Service) steamAppIconFile(appID string) string {
+	appID = strings.TrimSpace(appID)
+	if appID == "" {
+		return ""
+	}
+	p := icon.SteamIconPath(s.roots.Steam, appID)
+	if p == "" {
+		return ""
+	}
+	if info, err := os.Stat(p); err != nil || info.IsDir() || info.Size() == 0 {
+		return ""
+	}
+	return p
+}
+
 // extractIcons 尽力而为地把游戏的图标提取出来缓存住。来源按顺序找：
 // 游戏自己记的安装目录（Steam 清单、注册表、按名字猜的），实在没有就跳过。
 // 单个失败不影响别的，全部静默——图标只是锦上添花，不能因为它拖慢嗅探或者报错打扰用户。
