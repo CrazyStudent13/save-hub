@@ -20,7 +20,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/CrazyStudent13/save-hub/internal/gamemode"
 	"github.com/CrazyStudent13/save-hub/internal/gameproc"
@@ -190,46 +189,7 @@ func LocateInInstall(cands []Candidate) {
 		c.Path = dirs[0]
 		c.ExtraPaths = mergeCandidatePaths(c.Path, c.ExtraPaths, dirs[1:]...)
 		c.Trusted = true
-		renameFromInstallDir(c)
 	}
-}
-
-// renameFromInstallDir 处理 LocalLow 目录名只是 exe 名的情况（例如 DefaultCompany\Yakuzarogue）：
-// 安装目录用的是中文或日文标题时，自动条目改用安装目录名，列表里才认得出是哪款游戏。
-// 旧名字记在 RenameFrom，刷新时库里已有的自动条目会跟着改；用户手动改过的名字不受影响。
-func renameFromInstallDir(c *Candidate) {
-	if c.RenameFrom != "" || c.InstallDir == "" {
-		return
-	}
-	base := cleanInstallName(filepath.Base(c.InstallDir))
-	if base == "" || !hasCJK(base) || NormName(base) == NormName(c.Name) || !nameLooksLikeExe(c) {
-		return
-	}
-	c.RenameFrom = c.Name
-	c.Name = base
-}
-
-func nameLooksLikeExe(c *Candidate) bool {
-	want := NormName(c.Name)
-	if want == "" {
-		return false
-	}
-	for _, exe := range append(slices.Clone(c.ExeNames), topLevelGameExes(c.InstallDir)...) {
-		if NormName(strings.TrimSuffix(exe, filepath.Ext(exe))) == want {
-			return true
-		}
-	}
-	return false
-}
-
-func hasCJK(s string) bool {
-	for _, r := range s {
-		if unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) ||
-			unicode.Is(unicode.Katakana, r) || unicode.Is(unicode.Hangul, r) {
-			return true
-		}
-	}
-	return false
 }
 
 func hasSavesAny(paths []string) bool {

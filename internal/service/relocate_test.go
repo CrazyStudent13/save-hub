@@ -198,44 +198,6 @@ func TestRelocateToInstallUnityGameDataBinSaves(t *testing.T) {
 	}
 }
 
-// 旧条目原来叫 exe 名、指着只有日志的 LocalLow 目录：刷新时迁到安装目录的 GameData，
-// 并改用安装目录的中文标题，列表里才认得出这款游戏。
-func TestRefreshRenamesUnityGameFromInstallTitle(t *testing.T) {
-	f := newFixture(t)
-	const title = "極道無頼EX女警・鮎川光_処女が変態に変わる分かれ道"
-	oldDir := filepath.Join(f.roots.LocalLow, "DefaultCompany", "Yakuzarogue")
-	f.write(filepath.Join(oldDir, "Player.log"), "log")
-	install := filepath.Join(f.home, "install", title)
-	f.write(filepath.Join(install, "Yakuzarogue.exe"), "exe")
-	data := filepath.Join(install, "Yakuzarogue_Data", "GameData")
-	f.write(filepath.Join(data, "GlobalSave.bin"), "global")
-	for i := 1; i <= 7; i++ {
-		f.write(filepath.Join(data, "PlayerSave", fmt.Sprintf("PlayerSave%d.bin", i)), "save")
-	}
-	f.svc.guessDirs = func() []scan.DirGuess {
-		return []scan.DirGuess{{Key: scan.NormName(title), Path: install, Exes: []string{"yakuzarogue"}}}
-	}
-	if _, err := f.svc.store.AddGame(store.Game{
-		ID: "g1", Name: "Yakuzarogue", Path: oldDir, Source: store.SourceAuto,
-		Slots: store.DefaultSlots(), Snapshots: []store.Snapshot{},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.svc.Refresh(); err != nil {
-		t.Fatal(err)
-	}
-	raw, ok := f.svc.store.Library().Find("g1")
-	if !ok {
-		t.Fatal("game g1 missing")
-	}
-	if raw.Name != title || raw.NameEdited {
-		t.Errorf("name = %q edited = %v, want %q and not edited", raw.Name, raw.NameEdited, title)
-	}
-	if raw.Path != data || !slices.Contains(raw.PrevPaths, oldDir) {
-		t.Errorf("path = %q prevPaths = %v, want %q with %q in PrevPaths", raw.Path, raw.PrevPaths, data, oldDir)
-	}
-}
-
 // 手动添加的条目不被自动认领。
 func TestRelocateDoesNotTakeManualGame(t *testing.T) {
 	oldPath := `C:\Games\Game\Records`
