@@ -239,6 +239,7 @@ func (s *Service) Refresh() (RefreshResult, error) {
 		// 手动添加、已有快照或自定义分类的条目不受影响。
 		l.Games = pruneAutoGames(l.Games, accepted, ev)
 		fillInstallDirs(l.Games, guesses)
+		relocateToInstallSaves(l.Games, ev)
 		for i := range l.Games {
 			if l.Games[i].Platform == "" {
 				l.Games[i].Platform = scan.PlatformFromInstallDir(l.Games[i].InstallDir)
@@ -294,12 +295,57 @@ func absorbCandidate(l *store.Library, c scan.Candidate) bool {
 		}
 		return g.InstallDir == "" || c.InstallDir == "" || scan.NormPath(g.InstallDir) == scan.NormPath(c.InstallDir)
 	}); i >= 0 {
-		l.Games[i].Path = c.Path
-		mergeInto(&l.Games[i], c)
+		g := &l.Games[i]
+		if g.Path != c.Path {
+			if !slices.Contains(g.PrevPaths, g.Path) {
+				g.PrevPaths = append(g.PrevPaths, g.Path)
+			}
+			g.Path = c.Path
+		}
+		mergeInto(g, c)
+		return false
+	}
+	// 存档目录被改过（用户指定或自动迁移）的条目：旧路径是放弃了的。按旧路径扫出的
+	// 候选不再建新条目，不然每次刷新都会多出一个重复的游戏。
+	if slices.IndexFunc(l.Games, func(g store.Game) bool {
+		for _, p := range g.PrevPaths {
+			k := scan.NormPath(p)
+			for _, cp := range c.SavePaths() {
+				if k == scan.NormPath(cp) {
+					return true
+				}
+			}
+		}
+		return false
+	}) >= 0 {
 		return false
 	}
 	l.Games = append(l.Games, newAutoGame(c))
 	return true
+}
+
+// relocateToInstallSaves 处理「存档目录里没有真存档、安装目录里才有」的旧条目。
+// 候选阶段的迁移（LocateInInstall）只对扫描时就知道安装目录的候选生效；安装目录是
+// 刷新时按名字猜出来的游戏（fillInstallDirs）候选阶段不知道，这里补上同样的迁移。
+// 只动自动条目：注册表存档、用户指定或迁移过的路径不碰。
+func relocateToInstallSaves(games []store.Game, ev *saveEvidence) {
+	for i := range games {
+		g := &games[i]
+		if g.Source != store.SourceAuto || g.RegistryKey != "" || g.InstallDir == "" || len(g.PrevPaths) > 0 {
+			continue
+		}
+		if ev.hasAny(g.SavePaths()) {
+			continue
+		}
+		dirs := scan.SaveDirsInInstall(g.InstallDir)
+		if len(dirs) == 0 || scan.NormPath(dirs[0]) == scan.NormPath(g.Path) {
+			continue
+		}
+		g.PrevPaths = append(g.PrevPaths, g.Path)
+		g.Path = dirs[0]
+		g.ExtraPaths = mergeGameExtraPaths(g.Path, g.ExtraPaths, dirs[1:])
+		g.Trusted = true
+	}
 }
 
 // gameMatchesCandidate 判断游戏条目和候选有没有指向同一个存档目录（主目录或其他目录都算）。
@@ -558,6 +604,31 @@ func (s *Service) PickInstallDir() (string, error) {
 		return "", errors.New("没有接上文件夹选择对话框")
 	}
 	return s.pickFolder("选择游戏安装目录", s.roots.Home)
+}
+
+// SetGameSaveDir 手动指定游戏的存档目录。嗅探按引擎猜的位置不对时（比如 Unity 游戏把
+// 存档放在安装目录的数据目录里，LocalLow 里只有日志），用户指一次，之后的备份和恢复
+// 都以它为准。传的路径必须是一个已经存在的文件夹。
+func (s *Service) SetGameSaveDir(gameID string, dir string) error {
+	if err := s.store.Err(); err != nil {
+		return err
+	}
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return errors.New("存档目录不能为空")
+	}
+	dir = filepath.Clean(dir)
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return fmt.Errorf("不是一个存在的文件夹：%s", dir)
+	}
+	// 和现在的存档目录相同就什么都不动，PrevPaths 里也不留同一个目录的两份。
+	if slices.ContainsFunc(s.store.Library().Games, func(g store.Game) bool {
+		return g.ID == gameID && scan.NormPath(g.Path) == scan.NormPath(dir)
+	}) {
+		return nil
+	}
+	return s.store.SetSavePath(gameID, dir)
 }
 
 // AddSlot 给游戏加一个空插槽。

@@ -350,6 +350,15 @@ export function SetGameCategories(gameID: string, names: string[] | null): $Canc
 }
 
 /**
+ * SetGameSaveDir 手动指定游戏的存档目录。嗅探按引擎猜的位置不对时（比如 Unity 游戏把
+ * 存档放在安装目录的数据目录里，LocalLow 里只有日志），用户指一次，之后的备份和恢复
+ * 都以它为准。传的路径必须是一个已经存在的文件夹。
+ */
+export function SetGameSaveDir(gameID: string, dir: string): $CancellablePromise<void> {
+    return $Call.ByID(2985500315, gameID, dir);
+}
+
+/**
  * SetInstallDir 手动指定游戏的安装目录，装没装的判断和「启动」都以它为准。
  * 传空串清掉。传了路径就必须是一个已经存在的文件夹——指定的意义就是「它在这儿」。
  */

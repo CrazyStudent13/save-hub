@@ -510,6 +510,31 @@ func TestInstallDirsSaveFolderReplacesLogsOnlyDir(t *testing.T) {
 	}
 }
 
+// Massage Shop 这种：LocalLow 里只有日志，Easy Save 3 的存档在安装目录
+// MassageShop_Data\game_data 两层深处。全CG存档这类套着同样结构的解锁包
+// 不是 *_Data 层的目录，不能误认成存档目录。
+func TestInstallDirsUnityGameDataReplacesLogsOnlyDir(t *testing.T) {
+	f := fake(t)
+	f.put("LocalLow/WAKUWAKU/Massage Shop/Player.log")
+	for _, name := range []string{"storage_index.es3", "user_data0.es3", "user_data1.es3", "user_data2.es3", "user_data3.es3"} {
+		f.put("Install/MassageShop_Data/game_data/" + name)
+	}
+	f.put("Install/全CG存档/MassageShop_Data/game_data/storage_index.es3")
+	f.put("Install/MassageShop_Data/StreamingAssets/data.bundle")
+
+	cands := []Candidate{{
+		Name: "Massage Shop", Path: f.at("LocalLow/WAKUWAKU/Massage Shop"), Kind: "unity", Trusted: true,
+		InstallDir: f.at("Install"),
+	}}
+	LocateInInstall(cands)
+	if got := f.key(cands[0].Path); got != "Install/MassageShop_Data/game_data" {
+		t.Fatalf("path = %q, want Install/MassageShop_Data/game_data", got)
+	}
+	if len(cands[0].MovedFrom) != 1 || f.key(cands[0].MovedFrom[0]) != "LocalLow/WAKUWAKU/Massage Shop" {
+		t.Errorf("MovedFrom = %v, want the LocalLow dir", cands[0].MovedFrom)
+	}
+}
+
 // 安装目录下同时有 save 和 save_b 时，两个目录都要纳入管理，不能漏掉另一个。
 func TestInstallDirsKeepEverySaveFolder(t *testing.T) {
 	f := fake(t)

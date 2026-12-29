@@ -284,6 +284,26 @@ func TestConfigOnlyES3(t *testing.T) {
 	}
 }
 
+// Easy Save 3 的 storage_index.es3 是存储索引，不是可读档的存档位；user_data0~3 各是一格。
+func TestStorageIndexES3IsNotASlot(t *testing.T) {
+	l := Analyze([]File{
+		at("storage_index.es3", 0),
+		at("user_data0.es3", 1),
+		at("user_data1.es3", 2),
+		at("user_data2.es3", 3),
+		at("user_data3.es3", 4),
+	})
+	if got, want := labels(l), []string{"user_data0", "user_data1", "user_data2", "user_data3"}; !equal(got, want) {
+		t.Errorf("labels = %v, want %v", got, want)
+	}
+	for _, f := range l.Other {
+		if f.Name == "storage_index.es3" {
+			return
+		}
+	}
+	t.Errorf("storage_index.es3 should be in other files, got %v", l.Other)
+}
+
 // Rockstar 的 Profiles\<SteamID>\Player 是档案配置，不是剧情存档；同目录有 cloudsavedata.dat 时才跳过。
 func TestRockstarProfilePlayerIsNotASave(t *testing.T) {
 	l := Analyze([]File{

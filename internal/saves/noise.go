@@ -75,6 +75,8 @@ var noiseWords = []string{
 	"costume",
 	// 引擎/游戏自带的系统数据与本地化消息文件，不是玩家存档位。
 	"savemessage", "systemfile", "sysdata",
+	// Easy Save 3 的存储索引（storage_index.es3）记录的是目录里文件清单，不是可读档的存档位。
+	"storage_index",
 }
 
 func noiseName(stem string) bool {

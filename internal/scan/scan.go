@@ -178,7 +178,7 @@ func LocateInInstall(cands []Candidate) {
 		if c.InstallDir == "" || c.preset || hasSavesAny(c.SavePaths()) {
 			continue
 		}
-		dirs := saveDirsInInstall(c.InstallDir)
+		dirs := SaveDirsInInstall(c.InstallDir)
 		if len(dirs) == 0 {
 			continue
 		}
@@ -203,15 +203,16 @@ func hasSavesAny(paths []string) bool {
 
 // saveDirInInstall 在安装目录的下一层里找一个真放了存档的文件夹。
 func saveDirInInstall(installDir string) string {
-	dirs := saveDirsInInstall(installDir)
+	dirs := SaveDirsInInstall(installDir)
 	if len(dirs) == 0 {
 		return ""
 	}
 	return dirs[0]
 }
 
-// saveDirsInInstall 在安装目录的下一层里找出所有真放了存档的文件夹，按名字排序。
-func saveDirsInInstall(installDir string) []string {
+// SaveDirsInInstall 找安装目录里真正放了存档的文件夹，按可信度从高到低排：先看顶层
+// 名字就是存档目录的，再看 Unity 数据目录里 Easy Save 3 的存档。
+func SaveDirsInInstall(installDir string) []string {
 	dirs, _, ok := sub(installDir)
 	if !ok {
 		return nil
@@ -224,6 +225,35 @@ func saveDirsInInstall(installDir string) []string {
 		if installSaveDirs[low] || strings.Contains(low, "save") || strings.Contains(low, "record") {
 			full := filepath.Join(installDir, d)
 			if HasSaves(full) {
+				out = append(out, full)
+			}
+		}
+	}
+	if len(out) == 0 {
+		out = saveDirsInUnityData(installDir, dirs)
+	}
+	return out
+}
+
+// saveDirsInUnityData 处理 Unity 游戏把存档放在安装目录数据目录里的情况：LocalLow 里只有
+// 日志，真存档在 MassageShop_Data\game_data 这样的两层深处（Easy Save 3 的
+// storage_index.es3 + user_dataN.es3）。只认顶层 <名字>_Data 的直接子目录，且子目录里
+// 得有 Easy Save 3 的 storage_index.es3 佐证、确实认得出存档位；「全CG存档」这类套着
+// 同样结构的解锁包不在 *_Data 层，探不到就不会误认。
+func saveDirsInUnityData(installDir string, dirs []string) []string {
+	var out []string
+	for _, d := range dirs {
+		if !strings.HasSuffix(strings.ToLower(d), "_data") {
+			continue
+		}
+		subs, _, ok := sub(filepath.Join(installDir, d))
+		if !ok {
+			continue
+		}
+		slices.Sort(subs)
+		for _, s := range subs {
+			full := filepath.Join(installDir, d, s)
+			if fileExists(filepath.Join(full, "storage_index.es3")) && HasSaves(full) {
 				out = append(out, full)
 			}
 		}

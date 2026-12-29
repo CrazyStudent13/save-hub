@@ -89,6 +89,7 @@ type Game struct {
 	NameEdited     bool              `json:"nameEdited"`     // 用户改过名字：界面不再按语言替换显示名
 	LocalizedNames map[string]string `json:"localizedNames"` // 多语言标题：语言代码 → 标题
 	Path           string            `json:"path"`
+	PrevPaths      []string          `json:"prevPaths,omitempty"`  // 改过存档目录之前的旧路径（用户指定或自动迁移），嗅探不再按它建新条目
 	ExtraPaths     []string          `json:"extraPaths,omitempty"` // 同一款游戏的其他存档目录，顺序一旦定下不再重排
 	Source         string            `json:"source"`               // auto：嗅探到的；manual：用户手动添加的
 	Trusted        bool              `json:"trusted"`              // 嗅探时有明确的引擎特征或预设依据，或者用户从界面成功启动过
@@ -537,6 +538,27 @@ func (s *Store) SetInstallDir(gameID, dir string, installExes []string) error {
 		}
 		g.InstallDir = dir
 		g.InstallExes = filled(installExes)
+		return nil
+	})
+}
+
+// SetSavePath 手动改游戏的存档目录。旧路径记进 PrevPaths：之后嗅探再扫到旧目录时，
+// 不许拿它再建一条重复的游戏。
+func (s *Store) SetSavePath(gameID, dir string) error {
+	return s.Update(func(l *Library) error {
+		g := l.game(gameID)
+		if g == nil {
+			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
+		}
+		if g.Path != dir {
+			if !slices.Contains(g.PrevPaths, g.Path) {
+				g.PrevPaths = append(g.PrevPaths, g.Path)
+			}
+			// 改回以前放弃过的路径时，把它从旧路径名单里拿掉，不留同一个目录两份。
+			key := savePathKey(dir)
+			g.PrevPaths = slices.DeleteFunc(g.PrevPaths, func(p string) bool { return savePathKey(p) == key })
+			g.Path = dir
+		}
 		return nil
 	})
 }
