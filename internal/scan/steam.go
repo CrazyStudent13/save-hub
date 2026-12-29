@@ -13,6 +13,7 @@ import (
 // steamApp 是一款装在本机的 Steam 游戏。
 type steamApp struct {
 	Name       string
+	Folder     string // 清单里的 installdir，常和商店名不同（葬花·暗黑桃花源 的安装目录是 葬花）
 	InstallDir string // 没装在本机时为空
 }
 
@@ -39,6 +40,7 @@ func loadSteam(root string) map[string]steamApp {
 				id = strings.TrimSuffix(strings.TrimPrefix(filepath.Base(manifest), "appmanifest_"), ".acf")
 			}
 			if dir := kv["AppState/installdir"]; dir != "" {
+				app.Folder = filepath.Base(dir)
 				if install := filepath.Join(lib, "steamapps", "common", dir); isDir(install) {
 					app.InstallDir = install
 				}
@@ -84,26 +86,35 @@ func steamLibraries(root string) []string {
 }
 
 // attachSteam 用 Steam 的安装清单给候选补上 AppID、安装目录和进程名。
-// 目录名和商店名规范化后完全一样才算同一款游戏——不做模糊匹配，
-// 免得「X」认下「X 续作」，把别的游戏的安装目录安过来。
+// 商店名或安装目录名规范化后完全一样才算同一款游戏——不做模糊匹配，
+// 免得「X」认下「X 续作」，把别的游戏的安装目录安过来。两种名字都对不上就不认。
 func attachSteam(cands []Candidate, apps map[string]steamApp) {
 	if len(apps) == 0 {
 		return
 	}
-	byName := map[string]string{} // 规范化的游戏名 → appid
+	byName := map[string]string{}   // 规范化的商店名 → appid
+	byFolder := map[string]string{} // 规范化的 installdir → appid
 	for id, app := range apps {
-		name := normName(app.Name)
-		if name == "" {
-			continue
+		if name := normName(app.Name); name != "" {
+			if old, seen := byName[name]; !seen || betterPick(app, apps[old], id, old) {
+				byName[name] = id
+			}
 		}
-		if old, seen := byName[name]; !seen || betterPick(app, apps[old], id, old) {
-			byName[name] = id
+		if folder := normName(app.Folder); folder != "" {
+			if old, seen := byFolder[folder]; !seen || betterPick(app, apps[old], id, old) {
+				byFolder[folder] = id
+			}
 		}
 	}
 	for i := range cands {
 		c := &cands[i]
 		if c.SteamAppID == "" {
-			c.SteamAppID = byName[normName(c.Name)]
+			key := normName(c.Name)
+			if id, ok := byName[key]; ok {
+				c.SteamAppID = id
+			} else if id, ok := byFolder[key]; ok {
+				c.SteamAppID = id
+			}
 		}
 		if c.InstallDir == "" {
 			c.InstallDir = apps[c.SteamAppID].InstallDir

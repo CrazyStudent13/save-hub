@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // SteamLocalizedNames 从本机 Steam 的 appinfo 缓存里读出指定 AppID 的多语言游戏名。
@@ -56,7 +57,7 @@ func steamShardIndex(appID uint32) byte {
 	return byte(h)
 }
 
-// steamNamesInShard 从一份 appinfo_XX.vdf 里找指定 AppID 的 name_localized。
+// steamNamesInShard 从一份 appinfo_XX.vdf 里找指定 AppID 的游戏名。
 func steamNamesInShard(data []byte, appID string) (map[string]string, error) {
 	if len(data) < 44 {
 		return nil, errors.New("appinfo 分片太短")
@@ -209,10 +210,13 @@ func (r *steamKVReader) skipValue(t byte) error {
 	}
 }
 
-// steamLocalizedFromVDF 从一个 App 的 binary VDF 里取出 common/name_localized。
+// steamLocalizedFromVDF 从一个 App 的 binary VDF 里取出 common/name 和 common/name_localized。
+// 中文游戏的 common/name 才是中文全名（比如 葬花·暗黑桃花源），name_localized 里可能只有英文；
+// 缺简体中文标题且 common/name 是中文时拿它兜底。
 func steamLocalizedFromVDF(vdf []byte, keys []string) (map[string]string, error) {
 	r := &steamKVReader{data: vdf, keys: keys}
 	names := map[string]string{}
+	var defaultName string
 	t, err := r.readByte()
 	if err != nil {
 		return nil, err
@@ -227,7 +231,7 @@ func steamLocalizedFromVDF(vdf []byte, keys []string) (map[string]string, error)
 	if t != 0 {
 		return nil, fmt.Errorf("VDF 根不是对象（类型 %d）", t)
 	}
-	if err := r.readObject([]string{key}, names); err != nil {
+	if err := r.readObject([]string{key}, names, &defaultName); err != nil {
 		return nil, err
 	}
 	// ValveKeyValue 读根对象后还要求一个结束标记。
@@ -246,10 +250,32 @@ func steamLocalizedFromVDF(vdf []byte, keys []string) (map[string]string, error)
 			names[lang] = title
 		}
 	}
+	defaultName = strings.TrimSpace(defaultName)
+	if defaultName != "" && names["schinese"] == "" && hasHan(defaultName) && !hasKana(defaultName) {
+		names["schinese"] = defaultName
+	}
 	return names, nil
 }
 
-func (r *steamKVReader) readObject(path []string, names map[string]string) error {
+func hasHan(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Han, r) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasKana(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *steamKVReader) readObject(path []string, names map[string]string, defaultName *string) error {
 	for {
 		t, err := r.readByte()
 		if err != nil {
@@ -263,7 +289,7 @@ func (r *steamKVReader) readObject(path []string, names map[string]string) error
 			return err
 		}
 		if t == 0 {
-			if err := r.readObject(append(path, key), names); err != nil {
+			if err := r.readObject(append(path, key), names, defaultName); err != nil {
 				return err
 			}
 			continue
@@ -275,6 +301,8 @@ func (r *steamKVReader) readObject(path []string, names map[string]string) error
 			}
 			if len(path) >= 2 && path[len(path)-2] == "common" && path[len(path)-1] == "name_localized" {
 				names[key] = value
+			} else if len(path) >= 1 && path[len(path)-1] == "common" && key == "name" {
+				*defaultName = value
 			}
 			continue
 		}

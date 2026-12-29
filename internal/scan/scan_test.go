@@ -355,6 +355,34 @@ func TestScanDoesNotFuzzyMatchSteamNames(t *testing.T) {
 	}
 }
 
+// 商店名是中文全名、安装目录和 LocalLow 产品目录是简称时，靠 installdir 认到 Steam。
+func TestScanMatchesSteamByInstallFolder(t *testing.T) {
+	f := fake(t)
+	f.put("LocalLow/Vendor/ShortName/Player.log")
+	f.put("Steam/steamapps/common/ShortName/ShortName.exe")
+	manifest := `"AppState"
+{
+	"appid"		"1506980"
+	"name"		"葬花·暗黑桃花源"
+	"installdir"	"ShortName"
+}
+`
+	if err := os.WriteFile(f.at("Steam/steamapps/appmanifest_1506980.acf"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	c := f.find(Scan(f.roots()), "LocalLow/Vendor/ShortName")
+	if c.SteamAppID != "1506980" {
+		t.Errorf("SteamAppID = %q, want 1506980", c.SteamAppID)
+	}
+	if c.Platform != PlatformSteam {
+		t.Errorf("Platform = %q, want %q", c.Platform, PlatformSteam)
+	}
+	if want := f.at("Steam/steamapps/common/ShortName"); NormPath(c.InstallDir) != NormPath(want) {
+		t.Errorf("InstallDir = %q, want %q", c.InstallDir, want)
+	}
+}
+
 func TestScanSkipsCrowdedFolders(t *testing.T) {
 	f := fake(t)
 	// 按账号开目录的软件：一层里塞满子目录，里面再像存档也不该被当成游戏。
