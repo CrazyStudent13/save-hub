@@ -14,7 +14,7 @@ import AuthDialog from './auth/AuthDialog.vue'
 import { auth, authAvatarUrl, authDisplayName, initAuth } from './auth/useAuth'
 import { authDialog, closeAuthDialog, openAuthDialog } from './auth/useAuthDialog'
 import { initTheme } from './theme'
-import { Service, currentSnapshotIn, emptyFileView, errText, formatSize, normalizeGame } from './api'
+import { Service, currentSnapshotIn, emptyFileView, errText, formatSize, infoSourceLabel, normalizeGame } from './api'
 import {
   compareGameNames,
   gameDisplayName,
@@ -67,6 +67,8 @@ const catFilter = ref<string | null>(null)
 const statusFilter = ref<string | null>(null)
 // null 是全部联机方式；online、hybrid、single 三种值。它是独立于自定义分类的另一条筛选。
 const modeFilter = ref<string | null>(null)
+// null 是全部信息来源；其他值是资料字段的来源键，比如 steam。
+const sourceFilter = ref<string | null>(null)
 const catMgrOpen = ref(false)
 // 列表行上右键弹出的菜单和它里面的「设置分类」面板。
 const rowMenu = ref<{ x: number; y: number; game: Game } | null>(null)
@@ -86,14 +88,30 @@ function countInstallState(state: string): number {
 const installedCount = computed(() => countInstallState('installed'))
 const uninstalledCount = computed(() => countInstallState('uninstalled'))
 const unknownCount = computed(() => countInstallState('unknown'))
+// 各信息来源的游戏数，按全库算，给左侧信息来源筛选用。来源名单本地维护在 api.ts 的 infoSourceLabel。
+const infoSourceCounts = computed<Record<string, number>>(() => {
+  const counts: Record<string, number> = {}
+  for (const key of Object.keys(infoSourceLabel)) counts[key] = 0
+  for (const g of games.value) {
+    const source = g.infoSources.name
+    if (source && Object.keys(infoSourceLabel).includes(source)) counts[source]++
+  }
+  return counts
+})
 
-// 状态、联机方式、分类和搜索框一起作用后的列表，左侧显示的就是它。
+// 选中的来源在库里已经没有游戏（被删除或清理掉）时退回全部来源，避免筛不出东西却看不出原因。
+watch(infoSourceCounts, (counts) => {
+  if (sourceFilter.value && !counts[sourceFilter.value]) sourceFilter.value = null
+})
+
+// 状态、联机方式、分类、信息来源和搜索框一起作用后的列表，左侧显示的就是它。
 const shownGames = computed(() => {
   const matched = games.value.filter((g) => {
     if (statusFilter.value !== null && g.installState !== statusFilter.value) return false
     if (modeFilter.value === 'online' && g.playMode !== 'online') return false
     if (modeFilter.value === 'hybrid' && g.playMode !== 'hybrid') return false
     if (modeFilter.value === 'single' && (g.playMode === 'online' || g.playMode === 'hybrid')) return false
+    if (sourceFilter.value !== null && g.infoSources.name !== sourceFilter.value) return false
     if (catFilter.value === null) return true
     if (catFilter.value === '') return g.categories.length === 0
     return g.categories.includes(catFilter.value)
@@ -1024,6 +1042,7 @@ async function onRestoreFile(file: string) {
         v-model:filter="catFilter"
         v-model:status="statusFilter"
         v-model:mode="modeFilter"
+        v-model:source="sourceFilter"
         :games="shownGames"
         :total="games.length"
         :categories="categories"
@@ -1031,6 +1050,7 @@ async function onRestoreFile(file: string) {
         :online-count="onlineCount"
         :single-count="singleCount"
         :hybrid-count="hybridCount"
+        :info-source-counts="infoSourceCounts"
         :installed-count="installedCount"
         :uninstalled-count="uninstalledCount"
         :unknown-count="unknownCount"

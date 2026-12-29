@@ -241,6 +241,11 @@ export interface GameView {
      * 多语言标题：语言代码 → 标题
      */
     "localizedNames": { [_ in string]?: string } | null;
+
+    /**
+     * 资料字段来自哪里：字段名 → 来源
+     */
+    "infoSources": { [_ in string]?: string } | null;
     "path": string;
 
     /**

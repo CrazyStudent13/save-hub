@@ -102,6 +102,7 @@ type GameView struct {
 	Name           string            `json:"name"`
 	NameEdited     bool              `json:"nameEdited"`     // 用户改过名字：界面不再按语言替换显示名
 	LocalizedNames map[string]string `json:"localizedNames"` // 多语言标题：语言代码 → 标题
+	InfoSources    map[string]string `json:"infoSources"`    // 资料字段来自哪里：字段名 → 来源
 	Path           string            `json:"path"`
 	ExtraPaths     []string          `json:"extraPaths"`  // 同一款游戏的其他存档目录
 	Source         string            `json:"source"`      // auto：嗅探到的；manual：手动添加的
@@ -253,6 +254,7 @@ func (s *Service) Refresh() (RefreshResult, error) {
 			if l.Games[i].SteamAppID != "" {
 				if names := localized[l.Games[i].SteamAppID]; len(names) > 0 {
 					l.Games[i].LocalizedNames = names
+					l.Games[i].SetInfoSource(store.InfoFieldName, store.InfoSourceSteam)
 				}
 			}
 		}
@@ -658,6 +660,26 @@ func (s *Service) ClearKept(gameID string) error {
 	return err
 }
 
+// gameInfoSources 返回给界面的资料来源。旧库里没有记录时按现有数据补一个：
+// 改过名是手动，有 Steam 多语言标题是 Steam。
+func gameInfoSources(g store.Game) map[string]string {
+	out := make(map[string]string, len(g.InfoSources)+1)
+	for field, source := range g.InfoSources {
+		if field != "" && source != "" {
+			out[field] = source
+		}
+	}
+	if out[store.InfoFieldName] == "" {
+		switch {
+		case g.NameEdited:
+			out[store.InfoFieldName] = store.InfoSourceManual
+		case len(g.LocalizedNames) > 0:
+			out[store.InfoFieldName] = store.InfoSourceSteam
+		}
+	}
+	return out
+}
+
 // view 把库里的条目和此刻的本地状态拼成前端要的样子。
 func (s *Service) view(g store.Game, procs procTable) GameView {
 	v := GameView{
@@ -665,6 +687,7 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 		Name:           g.Name,
 		NameEdited:     g.NameEdited,
 		LocalizedNames: gameLocalizedNames(g),
+		InfoSources:    gameInfoSources(g),
 		Path:           g.Path,
 		ExtraPaths:     nonNil(slices.Clone(g.ExtraPaths)),
 		Source:         g.Source,

@@ -32,6 +32,9 @@
   --tag-online-bg: #fbe4e1;
   --tag-online-border: #e1b1ab;
   --tag-online-text: #97372d;
+  --tag-source-bg: #e0f2f0;
+  --tag-source-border: #a6d5cf;
+  --tag-source-text: #1d5c55;
   --radius: 4px;
   font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB",
     "Noto Sans CJK SC", system-ui, sans-serif;
@@ -71,6 +74,9 @@
   --tag-online-bg: #462924;
   --tag-online-border: #81473e;
   --tag-online-text: #f5b8ae;
+  --tag-source-bg: #1f3a37;
+  --tag-source-border: #3a6e67;
+  --tag-source-text: #a8e0d7;
 }
 
 * {
@@ -389,7 +395,7 @@ input::placeholder {
   user-select: none;
 }
 
-/* 筛选保持一行：状态、联机方式、分类三个下拉；管理分类收在分类下拉底部。 */
+/* 筛选保持一行：状态、联机方式、来源、分类四个下拉；管理分类收在分类下拉底部。 */
 .sidebar-filter {
   display: flex;
   align-items: center;
@@ -405,7 +411,7 @@ input::placeholder {
   color: var(--muted);
 }
 
-/* 三个下拉等分这一行；文案用 short（状态/联机/分类），完整选项在弹出面板里。 */
+/* 四个下拉等分这一行；文案用 short（状态/联机/来源/分类），完整选项在弹出面板里。 */
 .sidebar-filter .filter-btn {
   flex: 1 1 0;
   min-width: 0;
@@ -680,6 +686,12 @@ input::placeholder {
   color: var(--danger);
 }
 
+.badge.source {
+  border-color: var(--tag-source-border);
+  background: var(--tag-source-bg);
+  color: var(--tag-source-text);
+}
+
 /* 分类小标签：只在右侧详情头部显示。 */
 .chip {
   flex: none;
@@ -757,6 +769,12 @@ input::placeholder {
   border-color: var(--tag-online-border);
   background: var(--tag-online-bg);
   color: var(--tag-online-text);
+}
+
+.tag.source {
+  border-color: var(--tag-source-border);
+  background: var(--tag-source-bg);
+  color: var(--tag-source-text);
 }
 
 .tag.muted {

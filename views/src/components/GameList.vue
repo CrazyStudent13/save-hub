@@ -2,13 +2,14 @@
 import { computed, ref } from 'vue'
 import FilterDropdown from './FilterDropdown.vue'
 import GameRow from './GameRow.vue'
-import type { CategoryView, Game } from '../api'
+import { infoSourceLabel, type CategoryView, type Game } from '../api'
 
 // games 是已经按状态、联机方式、分类和搜索条件筛过的列表，筛选在 App.vue 里做，选中哪一款也以它为准。
 // total 是库里全部游戏数，用来区分「一个游戏都没有」和「筛不出东西来」。
 // uncategorized 是没挂任何分类的游戏数（按全库算，不是按筛过的）。
 // onlineCount / hybridCount / singleCount 是三种联机方式的计数，按全库算，给联机方式下拉用。
 // installedCount / uninstalledCount / unknownCount 是按全库算的三种安装状态数，给状态下拉用。
+// infoSourceCounts 是按全库算的各信息来源游戏数，键和 api.ts 的 infoSourceLabel 对应。
 // categories 是分类总名单，筛选下拉和分类树都用它定顺序。
 const props = defineProps<{
   games: Game[]
@@ -21,6 +22,7 @@ const props = defineProps<{
   installedCount: number
   uninstalledCount: number
   unknownCount: number
+  infoSourceCounts: Record<string, number>
   selectedId: string | null
 }>()
 const query = defineModel<string>('query', { default: '' })
@@ -30,6 +32,8 @@ const filter = defineModel<string | null>('filter', { default: null })
 const status = defineModel<string | null>('status', { default: null })
 // null 是全部联机方式；online、hybrid、single 是三种值，独立于玩家自定义分类。
 const mode = defineModel<string | null>('mode', { default: null })
+// null 是全部信息来源；其他值是资料字段的来源键，选项跟 api.ts 的 infoSourceLabel 走。
+const source = defineModel<string | null>('source', { default: null })
 defineEmits<{
   select: [id: string]
   manageCategories: []
@@ -50,6 +54,18 @@ const modeOptions = computed(() => [
   { value: 'online' as string | null, label: `网游（${props.onlineCount}）`, short: '网游' },
   { value: 'hybrid' as string | null, label: `含联机（${props.hybridCount}）`, short: '含联机' },
   { value: 'single' as string | null, label: `纯单机（${props.singleCount}）`, short: '纯单机' },
+])
+
+// ---- 信息来源筛选：只列本地登记过且有游戏的来源，顺序跟 infoSourceLabel 一致 ----
+const sourceOptions = computed(() => [
+  { value: null as string | null, label: '全部信息来源', short: '来源' },
+  ...Object.entries(props.infoSourceCounts)
+    .filter(([, count]) => count > 0)
+    .map(([key, count]) => ({
+      value: key as string | null,
+      label: `${infoSourceLabel[key] ?? key}（${count}）`,
+      short: infoSourceLabel[key] ?? key,
+    })),
 ])
 
 // ---- 自定义分类筛选的选项：联机方式不在这里面，另有一条下拉 ----
@@ -133,10 +149,11 @@ const groups = computed(() => {
         </button>
       </div>
     </div>
-    <!-- 三个筛选条件保持一行；管理分类收在分类下拉底部。 -->
+    <!-- 四个筛选条件保持一行；管理分类收在分类下拉底部。 -->
     <div class="sidebar-filter">
       <FilterDropdown v-model="status" :options="statusOptions" />
       <FilterDropdown v-model="mode" :options="modeOptions" />
+      <FilterDropdown v-model="source" :options="sourceOptions" />
       <FilterDropdown
         v-model="filter"
         :options="filterOptions"

@@ -1,14 +1,17 @@
 <script setup lang="ts">
 // 列表里的一行游戏：平铺和分类树两种模式都用它。分类标签只在右侧详情里显示，行上不占位置。
-import { currentSnapshotIn, platformLabel } from '../api'
+import { computed } from 'vue'
+import { currentSnapshotIn, gameInfoSourceLabel, platformLabel } from '../api'
 import { gameDisplayName } from '../displayLanguage'
 import type { Game } from '../api'
 
-defineProps<{ game: Game; selectedId: string | null }>()
+const props = defineProps<{ game: Game; selectedId: string | null }>()
 defineEmits<{
   select: [id: string]
   menu: [game: Game, x: number, y: number]
 }>()
+
+const infoSource = computed(() => gameInfoSourceLabel(props.game))
 
 // 列表行右边的小字：当前备份里存了几个文件；还没有备份就说未备份。
 function backupLabel(game: Game): string {
@@ -36,6 +39,8 @@ function rowTitle(game: Game): string {
   const lines = [gameDisplayName(game)]
   const source = platformLabel[game.platform] ?? (game.source === 'manual' ? '手动添加' : '来源未识别')
   lines.push(`来源：${source}`)
+  const infoSource = gameInfoSourceLabel(game)
+  if (infoSource) lines.push(`信息来源：${infoSource}（游戏资料来自${infoSource}，可信度较高）`)
   if (game.categories.length) lines.push(`分类：${game.categories.join('、')}`)
   if (game.playMode === 'online') lines.push('联机方式：网游（在线游戏，进度主要保存在服务器）')
   else if (game.playMode === 'hybrid') lines.push('联机方式：单机为主，带在线模式（本地仍有单机存档）')
@@ -73,6 +78,11 @@ function rowTitle(game: Game): string {
       <span v-if="game.running.length" class="running-suffix">- 正在运行</span>
     </span>
     <span v-if="!game.trusted" class="badge" :title="unconfirmedTitle">未确认</span>
+    <span
+      v-if="infoSource"
+      class="badge source"
+      :title="`信息来源：${infoSource}（游戏资料来自${infoSource}，可信度较高，与个人库冲突时以${infoSource}为准）`"
+    >{{ infoSource }}</span>
     <span
       v-if="game.playMode === 'online'"
       class="badge"

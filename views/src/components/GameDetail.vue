@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { currentSnapshotIn, formatSize, originLabel, platformLabel } from '../api'
+import { currentSnapshotIn, formatSize, gameInfoSourceLabel, originLabel, platformLabel } from '../api'
 import { copyText } from '../clipboard'
 import { gameDisplayName } from '../displayLanguage'
 import type { CategoryView, Game, SaveFilesState, SaveLayoutState, SaveSlotView, SnapshotView } from '../api'
@@ -206,7 +206,7 @@ const engineLabel: Record<string, string> = {
   rage: 'RAGE 引擎',
 }
 
-type TagTone = 'platform' | 'engine' | 'single' | 'hybrid' | 'online' | 'warn' | 'muted'
+type TagTone = 'platform' | 'engine' | 'single' | 'hybrid' | 'online' | 'warn' | 'muted' | 'source'
 type InfoTag = { label: string; title: string; tone: TagTone }
 
 const playModeLabels: Record<string, { label: string; title: string; tone: TagTone }> = {
@@ -229,6 +229,14 @@ const infoTags = computed<InfoTag[]>(() => {
       label: '来源未识别',
       title: '没有识别到官方平台的安装记录（Steam、Epic 等），可能来自其他渠道或独立安装包；清理前请确认',
       tone: 'warn',
+    })
+  }
+  const infoSource = gameInfoSourceLabel(props.game)
+  if (infoSource) {
+    tags.push({
+      label: `信息来源：${infoSource}`,
+      title: `游戏资料来自${infoSource}，可信度较高；与个人库资料冲突时以${infoSource}为准`,
+      tone: 'source',
     })
   }
   const engine = engineLabel[props.game.kind] ?? props.game.kind

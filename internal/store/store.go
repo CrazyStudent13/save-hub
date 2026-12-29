@@ -86,8 +86,9 @@ type Snapshot struct {
 type Game struct {
 	ID             string            `json:"id"`
 	Name           string            `json:"name"`
-	NameEdited     bool              `json:"nameEdited"`     // 用户改过名字：界面不再按语言替换显示名
-	LocalizedNames map[string]string `json:"localizedNames"` // 多语言标题：语言代码 → 标题
+	NameEdited     bool              `json:"nameEdited"`            // 用户改过名字：界面不再按语言替换显示名
+	LocalizedNames map[string]string `json:"localizedNames"`        // 多语言标题：语言代码 → 标题
+	InfoSources    map[string]string `json:"infoSources,omitempty"` // 资料字段来自哪里：字段名 → 来源，见 InfoSource* 常量
 	Path           string            `json:"path"`
 	PrevPaths      []string          `json:"prevPaths,omitempty"`  // 改过存档目录之前的旧路径（用户指定或自动迁移），嗅探不再按它建新条目
 	ExtraPaths     []string          `json:"extraPaths,omitempty"` // 同一款游戏的其他存档目录，顺序一旦定下不再重排
@@ -111,6 +112,45 @@ type Library struct {
 	Games      []Game   `json:"games"`
 	Categories []string `json:"categories"` // 分类的总名单，名字就是身份，顺序是界面显示的顺序
 	Ignored    []string `json:"ignored"`    // 用户移除过的存档目录（规范路径），嗅探时跳过
+}
+
+// 资料字段的来源。按可信度排优先级：Steam 和官方渠道最可信，个人库（catalog）只在字段
+// 缺失时补，用户手动修改（manual）永远可以覆盖。
+const (
+	InfoSourceInstall  = "install"
+	InfoSourceReadme   = "readme"
+	InfoSourceCatalog  = "catalog"
+	InfoSourceSteam    = "steam"
+	InfoSourceOfficial = "official"
+	InfoSourceManual   = "manual"
+)
+
+// InfoFieldName 是 infoSources 里游戏标题字段的键。
+const InfoFieldName = "name"
+
+var infoSourceRank = map[string]int{
+	"":                 0,
+	InfoSourceInstall:  1,
+	InfoSourceReadme:   2,
+	InfoSourceCatalog:  3,
+	InfoSourceSteam:    4,
+	InfoSourceOfficial: 4,
+	InfoSourceManual:   5,
+}
+
+// SetInfoSource 记下字段的资料来源。只有空字段或新来源优先级不低于现有来源才写入；
+// Steam 和官方渠道填过的字段不会被个人库等低优先级来源覆盖（冲突时以 Steam 为准）。
+func (g *Game) SetInfoSource(field, source string) {
+	if field == "" || source == "" {
+		return
+	}
+	if infoSourceRank[source] < infoSourceRank[g.InfoSources[field]] {
+		return
+	}
+	if g.InfoSources == nil {
+		g.InfoSources = map[string]string{}
+	}
+	g.InfoSources[field] = source
 }
 
 // SavePaths 返回游戏的存档目录：主目录在前，后面是其他目录，去重且顺序稳定。
@@ -512,6 +552,7 @@ func (s *Store) RenameGame(gameID, name string) error {
 		}
 		g.Name = name
 		g.NameEdited = true
+		g.SetInfoSource(InfoFieldName, InfoSourceManual)
 		return nil
 	})
 }
