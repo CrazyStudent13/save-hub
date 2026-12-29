@@ -458,6 +458,17 @@ async function onSetInstallDir(game: Game) {
   })
 }
 
+// 手动指定存档目录：嗅探按引擎猜的位置不对时（比如存档其实在游戏安装目录里），
+// 用户自己指一次，之后的备份和恢复都以它为准。
+async function onSetSaveDir(game: Game) {
+  await run(async () => {
+    const path = await Service.PickFolder()
+    if (!path) return
+    await Service.SetGameSaveDir(game.id, path)
+    return `已把「${gameDisplayName(game)}」的存档目录设为 ${path}`
+  })
+}
+
 async function onRemoveGame(game: Game) {
   const count = game.snapshots.length
   const name = gameDisplayName(game)
@@ -1074,6 +1085,7 @@ async function onRestoreFile(file: string) {
           @rename-game="selected && onRenameGame(selected)"
           @set-exe="selected && onSetExe(selected)"
           @set-install-dir="selected && onSetInstallDir(selected)"
+          @set-save-dir="selected && onSetSaveDir(selected)"
           @remove-game="selected && onRemoveGame(selected)"
           @purge-game="selected && onPurgeGame(selected)"
           @clear-kept="selected && onClearKept(selected)"

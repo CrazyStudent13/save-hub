@@ -47,6 +47,7 @@ const emit = defineEmits<{
   renameGame: []
   setExe: []
   setInstallDir: []
+  setSaveDir: [] // 手动指定存档目录：嗅探按引擎猜的位置不对时，用户自己指一次
   removeGame: []
   purgeGame: [] // 清空本地存档和备份，连同游戏记录一起删掉（不卸载游戏）
   clearKept: []
@@ -411,6 +412,14 @@ async function copyName() {
       <div class="save-where">
         <span class="save-where-label">{{ saveLocationLabel }}</span>
         <span class="save-path" :title="savePath">{{ savePath }}</span>
+        <button
+          v-if="!game.registryKey"
+          :disabled="busy"
+          title="存档位置认得不对时（比如存档其实在游戏安装目录里），自己指一下真正的文件夹"
+          @click="emit('setSaveDir')"
+        >
+          改位置…
+        </button>
         <span v-if="game.present">{{ localSummary }}</span>
       </div>
       <div v-for="extra in extraSavePaths" :key="extra" class="save-where">
