@@ -178,7 +178,7 @@ func LocateInInstall(cands []Candidate) {
 		if c.InstallDir == "" || c.preset || hasSavesAny(c.SavePaths()) {
 			continue
 		}
-		dirs := saveDirsInInstall(c.InstallDir)
+		dirs := SaveDirsInInstall(c.InstallDir)
 		if len(dirs) == 0 {
 			continue
 		}
@@ -203,15 +203,16 @@ func hasSavesAny(paths []string) bool {
 
 // saveDirInInstall 在安装目录的下一层里找一个真放了存档的文件夹。
 func saveDirInInstall(installDir string) string {
-	dirs := saveDirsInInstall(installDir)
+	dirs := SaveDirsInInstall(installDir)
 	if len(dirs) == 0 {
 		return ""
 	}
 	return dirs[0]
 }
 
-// saveDirsInInstall 在安装目录的下一层里找出所有真放了存档的文件夹，按名字排序。
-func saveDirsInInstall(installDir string) []string {
+// SaveDirsInInstall 找安装目录里真正放了存档的文件夹，按可信度从高到低排：先看顶层
+// 名字就是存档目录的，再看 Unity 数据目录里 Easy Save 3 的存档。
+func SaveDirsInInstall(installDir string) []string {
 	dirs, _, ok := sub(installDir)
 	if !ok {
 		return nil
@@ -228,7 +229,64 @@ func saveDirsInInstall(installDir string) []string {
 			}
 		}
 	}
+	if len(out) == 0 {
+		out = saveDirsInUnityData(installDir, dirs)
+	}
 	return out
+}
+
+// unityDataSkip 是 Unity 数据目录里不放玩家存档的标准子目录（小写）：引擎运行时、脚本、
+// 资源和流式资源、IL2CPP 元数据。里面的 .dat 之类文件不是存档，不能被当成存档目录。
+var unityDataSkip = map[string]bool{
+	"managed": true, "monobleedingedge": true, "plugins": true, "resources": true,
+	"streamingassets": true, "il2cpp_data": true, "burstdebuginformation_donotship": true,
+}
+
+// saveDirsInUnityData 处理 Unity 游戏把存档放在安装目录数据目录里的情况：LocalLow 里只有
+// 日志，真存档在 <名字>_Data\GameData 或 <名字>_Data\game_data 这样的两层深处。
+// 认两类布局：带 Easy Save 3 的 storage_index.es3；或者存档文件名带 save / 存档 字样
+// （例如 GlobalSave.bin + PlayerSave\PlayerSave1.bin）。只认顶层 <名字>_Data 的直接
+// 子目录，跳过引擎自己的数据目录和「全CG存档」这类解锁包名字，套着同样结构的解锁包不会被误认。
+func saveDirsInUnityData(installDir string, dirs []string) []string {
+	var out []string
+	for _, d := range dirs {
+		if !strings.HasSuffix(strings.ToLower(d), "_data") {
+			continue
+		}
+		subs, _, ok := sub(filepath.Join(installDir, d))
+		if !ok {
+			continue
+		}
+		slices.Sort(subs)
+		for _, s := range subs {
+			low := strings.ToLower(s)
+			if unityDataSkip[low] || isBundledSaveName(s) {
+				continue
+			}
+			full := filepath.Join(installDir, d, s)
+			layout := saves.Analyze(collectSaveFiles(full, 3, 5000))
+			if len(layout.Slots) == 0 {
+				continue
+			}
+			if fileExists(filepath.Join(full, "storage_index.es3")) || saveNamedSlots(layout.Slots) {
+				out = append(out, full)
+			}
+		}
+	}
+	return out
+}
+
+// saveNamedSlots 看这些存档位的文件名或所在目录有没有 save / 存档 字样，用来确认是玩家存档
+// 而不是引擎数据目录里碰巧像存档的文件。
+func saveNamedSlots(slots []saves.Slot) bool {
+	for _, slot := range slots {
+		for _, name := range slot.Files {
+			if strings.Contains(strings.ToLower(name), "save") || strings.Contains(name, "存档") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // HasSaves 粗略判断一个目录里有没有像存档的文件：最多往下看三层、最多看几千个文件，

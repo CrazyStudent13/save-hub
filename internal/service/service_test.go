@@ -11,6 +11,7 @@ import (
 
 	"github.com/CrazyStudent13/save-hub/internal/archive"
 	"github.com/CrazyStudent13/save-hub/internal/scan"
+	"github.com/CrazyStudent13/save-hub/internal/steamstore"
 	"github.com/CrazyStudent13/save-hub/internal/store"
 	"github.com/CrazyStudent13/save-hub/internal/summary"
 )
@@ -68,6 +69,7 @@ func newFixture(t *testing.T) fixture {
 	svc.loadProcs = func() (procTable, error) { return fakeProcs{}, nil }
 	svc.locked = func([]string) []string { return nil }
 	svc.guessDirs = func() []scan.DirGuess { return nil }
+	svc.steamMeta = func([]int) map[int]steamstore.Meta { return nil }
 	return fixture{t: t, svc: svc, home: home, roots: roots, env: env}
 }
 

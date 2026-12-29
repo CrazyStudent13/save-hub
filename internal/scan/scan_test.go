@@ -510,6 +510,63 @@ func TestInstallDirsSaveFolderReplacesLogsOnlyDir(t *testing.T) {
 	}
 }
 
+// Massage Shop 这种：LocalLow 里只有日志，Easy Save 3 的存档在安装目录
+// MassageShop_Data\game_data 两层深处。全CG存档这类套着同样结构的解锁包
+// 不是 *_Data 层的目录，不能误认成存档目录。
+func TestInstallDirsUnityGameDataReplacesLogsOnlyDir(t *testing.T) {
+	f := fake(t)
+	f.put("LocalLow/WAKUWAKU/Massage Shop/Player.log")
+	for _, name := range []string{"storage_index.es3", "user_data0.es3", "user_data1.es3", "user_data2.es3", "user_data3.es3"} {
+		f.put("Install/MassageShop_Data/game_data/" + name)
+	}
+	f.put("Install/全CG存档/MassageShop_Data/game_data/storage_index.es3")
+	f.put("Install/MassageShop_Data/StreamingAssets/data.bundle")
+
+	cands := []Candidate{{
+		Name: "Massage Shop", Path: f.at("LocalLow/WAKUWAKU/Massage Shop"), Kind: "unity", Trusted: true,
+		InstallDir: f.at("Install"),
+	}}
+	LocateInInstall(cands)
+	if got := f.key(cands[0].Path); got != "Install/MassageShop_Data/game_data" {
+		t.Fatalf("path = %q, want Install/MassageShop_Data/game_data", got)
+	}
+	if len(cands[0].MovedFrom) != 1 || f.key(cands[0].MovedFrom[0]) != "LocalLow/WAKUWAKU/Massage Shop" {
+		t.Errorf("MovedFrom = %v, want the LocalLow dir", cands[0].MovedFrom)
+	}
+}
+
+// Yakuzarogue 这种：LocalLow 里只有日志，真存档在安装目录 Yakuzarogue_Data\GameData
+// （GlobalSave.bin + PlayerSave\PlayerSaveN.bin）；引擎数据目录里的 .dat 和解锁包结构不能被误认。
+func TestInstallDirsUnityGameDataBinSaves(t *testing.T) {
+	f := fake(t)
+	f.put("LocalLow/DefaultCompany/Yakuzarogue/Player.log")
+	f.put("Install/Yakuzarogue.exe")
+	f.put("Install/Yakuzarogue_Data/GameData/GlobalSave.bin")
+	for i := 1; i <= 7; i++ {
+		f.put(fmt.Sprintf("Install/Yakuzarogue_Data/GameData/PlayerSave/PlayerSave%d.bin", i))
+	}
+	f.put("Install/Yakuzarogue_Data/il2cpp_data/Metadata/global-metadata.dat")
+	f.put("Install/Yakuzarogue_Data/全CG存档/GameData/PlayerSave/PlayerSave1.bin")
+	f.put("Install/存档/全CG存档/Yakuzarogue_Data/GameData/PlayerSave/PlayerSave1.bin")
+	f.put("Install/存档/存档位置.txt")
+
+	want := f.at("Install/Yakuzarogue_Data/GameData")
+	if got := SaveDirsInInstall(f.at("Install")); !slices.Equal(got, []string{want}) {
+		t.Fatalf("SaveDirsInInstall = %v, want [%s]", got, want)
+	}
+	cands := []Candidate{{
+		Name: "Yakuzarogue", Path: f.at("LocalLow/DefaultCompany/Yakuzarogue"), Kind: "unity", Trusted: true,
+		InstallDir: f.at("Install"),
+	}}
+	LocateInInstall(cands)
+	if got := f.key(cands[0].Path); got != "Install/Yakuzarogue_Data/GameData" {
+		t.Fatalf("path = %q, want Install/Yakuzarogue_Data/GameData", got)
+	}
+	if len(cands[0].MovedFrom) != 1 || f.key(cands[0].MovedFrom[0]) != "LocalLow/DefaultCompany/Yakuzarogue" {
+		t.Errorf("MovedFrom = %v", cands[0].MovedFrom)
+	}
+}
+
 // 安装目录下同时有 save 和 save_b 时，两个目录都要纳入管理，不能漏掉另一个。
 func TestInstallDirsKeepEverySaveFolder(t *testing.T) {
 	f := fake(t)

@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import GameDetail from './components/GameDetail.vue'
 import GameList from './components/GameList.vue'
-import ModalDialog from './components/ModalDialog.vue'
+import ModalDialog, { type DialogItem } from './components/ModalDialog.vue'
 import SettingsDialog, { type SettingsPage } from './components/SettingsDialog.vue'
 import CategoryManager from './components/CategoryManager.vue'
 import CategoryMenu from './components/CategoryMenu.vue'
@@ -11,10 +11,10 @@ import FileRestoreDialog from './components/FileRestoreDialog.vue'
 import FilterDropdown from './components/FilterDropdown.vue'
 import UiIcon from './components/UiIcon.vue'
 import AuthDialog from './auth/AuthDialog.vue'
-import { auth, authAvatarUrl, authDisplayName, initAuth } from './auth/useAuth'
+import { auth, authAvatarUrl, authDisplayName, initAuth, refreshAuth } from './auth/useAuth'
 import { authDialog, closeAuthDialog, openAuthDialog } from './auth/useAuthDialog'
 import { initTheme } from './theme'
-import { Service, currentSnapshotIn, emptyFileView, errText, formatSize, normalizeGame } from './api'
+import { Service, currentSnapshotIn, emptyFileView, errText, formatSize, infoSourceLabel, normalizeGame } from './api'
 import {
   compareGameNames,
   gameDisplayName,
@@ -67,6 +67,8 @@ const catFilter = ref<string | null>(null)
 const statusFilter = ref<string | null>(null)
 // null 是全部联机方式；online、hybrid、single 三种值。它是独立于自定义分类的另一条筛选。
 const modeFilter = ref<string | null>(null)
+// null 是全部信息来源；其他值是资料字段的来源键，比如 steam。
+const sourceFilter = ref<string | null>(null)
 const catMgrOpen = ref(false)
 // 列表行上右键弹出的菜单和它里面的「设置分类」面板。
 const rowMenu = ref<{ x: number; y: number; game: Game } | null>(null)
@@ -86,14 +88,30 @@ function countInstallState(state: string): number {
 const installedCount = computed(() => countInstallState('installed'))
 const uninstalledCount = computed(() => countInstallState('uninstalled'))
 const unknownCount = computed(() => countInstallState('unknown'))
+// 各信息来源的游戏数，按全库算，给左侧信息来源筛选用。来源名单本地维护在 api.ts 的 infoSourceLabel。
+const infoSourceCounts = computed<Record<string, number>>(() => {
+  const counts: Record<string, number> = {}
+  for (const key of Object.keys(infoSourceLabel)) counts[key] = 0
+  for (const g of games.value) {
+    const source = g.infoSources.name
+    if (source && Object.keys(infoSourceLabel).includes(source)) counts[source]++
+  }
+  return counts
+})
 
-// 状态、联机方式、分类和搜索框一起作用后的列表，左侧显示的就是它。
+// 选中的来源在库里已经没有游戏（被删除或清理掉）时退回全部来源，避免筛不出东西却看不出原因。
+watch(infoSourceCounts, (counts) => {
+  if (sourceFilter.value && !counts[sourceFilter.value]) sourceFilter.value = null
+})
+
+// 状态、联机方式、分类、信息来源和搜索框一起作用后的列表，左侧显示的就是它。
 const shownGames = computed(() => {
   const matched = games.value.filter((g) => {
     if (statusFilter.value !== null && g.installState !== statusFilter.value) return false
     if (modeFilter.value === 'online' && g.playMode !== 'online') return false
     if (modeFilter.value === 'hybrid' && g.playMode !== 'hybrid') return false
     if (modeFilter.value === 'single' && (g.playMode === 'online' || g.playMode === 'hybrid')) return false
+    if (sourceFilter.value !== null && g.infoSources.name !== sourceFilter.value) return false
     if (catFilter.value === null) return true
     if (catFilter.value === '') return g.categories.length === 0
     return g.categories.includes(catFilter.value)
@@ -149,6 +167,8 @@ function notify(text: string, kind: 'info' | 'error' = 'info') {
 type AskOptions = {
   title: string
   message?: string
+  items?: DialogItem[]
+  note?: string
   confirmText?: string
   danger?: boolean
   inputLabel?: string
@@ -161,6 +181,8 @@ const dialog = reactive({
   open: false,
   title: '',
   message: '',
+  items: [] as DialogItem[],
+  note: '',
   confirmText: '确定',
   danger: false,
   inputLabel: '',
@@ -174,7 +196,17 @@ let answerDialog: ((value: string | null) => void) | null = null
 function ask(options: AskOptions): Promise<string | null> {
   Object.assign(
     dialog,
-    { message: '', confirmText: '确定', danger: false, inputLabel: '', placeholder: '', value: '', required: false },
+    {
+      message: '',
+      items: [],
+      note: '',
+      confirmText: '确定',
+      danger: false,
+      inputLabel: '',
+      placeholder: '',
+      value: '',
+      required: false,
+    },
     options,
     { open: true },
   )
@@ -420,6 +452,40 @@ async function onRenameGame(game: Game) {
   await run(() => Service.RenameGame(game.id, name))
 }
 
+async function onPushGameInfo(game: Game) {
+  if (!auth.signedIn) {
+    notify('请先登录账号后再推送资料', 'error')
+    return
+  }
+  const name = gameDisplayName(game)
+  const ok = await run(async () => {
+    const res = await Service.PushGameInfo(game.id)
+    const filled = res.enriched ? '，已补齐远端空字段' : ''
+    if (res.status === 'matched') return `已推送「${name}」：远端资料一致${filled}`
+    if (res.status === 'conflict') {
+      const remote = res.remoteName ? `，远端名称为「${res.remoteName}」` : ''
+      return `已推送「${name}」：与远端资料不一致${remote}${filled}，本地原版已保留`
+    }
+    if (res.status === 'created') return `已推送「${name}」：已收录到远端游戏库`
+    if (res.status === 'unmatched') return `已推送「${name}」：远端游戏库暂未收录`
+    return `已推送「${name}」`
+  })
+  if (!ok) await refreshAuth()
+}
+
+async function onPushSteamLibraryInfo() {
+  if (!auth.signedIn) {
+    notify('请先登录账号后再上传 Steam 库资料', 'error')
+    return
+  }
+  const ok = await run(async () => {
+    const res = await Service.PushSteamLibraryInfo()
+    const skipped = res.skipped ? `，跳过 ${res.skipped} 款` : ''
+    return `已上传本机 Steam 库 ${res.total} 款游戏：一致 ${res.matched}，冲突 ${res.conflict}，新收录 ${res.created}，未收录 ${res.unmatched}，补齐资料 ${res.enriched}${skipped}`
+  })
+  if (!ok) await refreshAuth()
+}
+
 async function onSetExe(game: Game) {
   const value = await ask({
     title: '设置游戏进程名',
@@ -444,19 +510,70 @@ async function onSetInstallDir(game: Game) {
   })
 }
 
+// 手动指定存档目录：嗅探按引擎猜的位置不对时（比如存档其实在游戏安装目录里），
+// 用户自己指一次，之后的备份和恢复都以它为准。
+async function onSetSaveDir(game: Game) {
+  await run(async () => {
+    const path = await Service.PickFolder()
+    if (!path) return
+    await Service.SetGameSaveDir(game.id, path)
+    return `已把「${gameDisplayName(game)}」的存档目录设为 ${path}`
+  })
+}
+
 async function onRemoveGame(game: Game) {
   const count = game.snapshots.length
+  const name = gameDisplayName(game)
   const answer = await ask({
-    title: '移除游戏',
+    title: '从列表移除游戏',
     message: count
-      ? `「${gameDisplayName(game)}」还有 ${count} 份备份存档。移除游戏会把这些备份存档一并删掉，删掉就找不回来了。`
-      : `不再在列表里显示「${gameDisplayName(game)}」？之后仍可以用「添加游戏」手动加回来。`,
-    confirmText: count ? '移除并删除备份存档' : '移除',
+      ? `移除「${name}」，并删除 SaveHub 里的 ${count} 份备份存档。`
+      : `移除「${name}」？`,
+    note: '不会删除本地存档，之后可重新添加。',
+    confirmText: count ? '移除并删除备份' : '从列表移除',
     danger: true,
   })
   if (answer === null) return
   await run(async () => {
     await Service.RemoveGame(game.id, count > 0)
+  })
+}
+
+async function onPurgeGame(game: Game) {
+  const name = gameDisplayName(game)
+  const installed = game.installState === 'installed'
+  const items: DialogItem[] = []
+  if (game.registryKey) {
+    items.push(`注册表存档：HKCU\\${game.registryKey}`)
+    if (game.path) items.push({ label: '日志目录：', path: game.path })
+  } else {
+    if (game.path) items.push({ label: '存档目录：', path: game.path })
+    for (const extra of game.extraPaths) items.push({ label: '额外目录：', path: extra })
+  }
+  items.push(
+    game.snapshots.length
+      ? `SaveHub 的 ${game.snapshots.length} 份备份、记录与缓存`
+      : 'SaveHub 的记录与缓存',
+  )
+  const answer = await ask({
+    title: installed ? '删除存档与备份' : '清理残留数据',
+    message: installed ? `删除「${name}」的存档和备份：` : `清理「${name}」的残留数据：`,
+    items,
+    note: installed
+      ? '只删除存档和备份，不卸载游戏；卸载请到 Steam 等平台。删除后无法恢复。'
+      : '只清理残留数据，不删除安装目录；删除后无法恢复。',
+    confirmText: installed ? '删除存档与备份' : '清理残留',
+    danger: true,
+  })
+  if (answer === null) return
+  await run(async () => {
+    const res = await Service.PurgeGame(game.id)
+    const parts: string[] = []
+    if (res.deletedDirs?.length) parts.push(`清空 ${res.deletedDirs.length} 个本地目录`)
+    if (res.removedRegistry) parts.push('删除注册表存档')
+    if (res.removedSnapshots) parts.push(`删除 ${res.removedSnapshots} 份备份存档`)
+    if (!parts.length) parts.push('删除游戏记录')
+    return `${installed ? '已删除存档与备份' : '已清理残留'}「${name}」：${parts.join('，')}`
   })
 }
 
@@ -543,7 +660,7 @@ function rowMenuItems(game: Game): MenuItem[] {
       action: () => run(() => Service.OpenPath(game.path)),
     })
   }
-  items.push({ label: '移除…', danger: true, action: () => onRemoveGame(game) })
+  items.push({ label: '从列表移除…', danger: true, action: () => onRemoveGame(game) })
   return items
 }
 
@@ -920,6 +1037,15 @@ async function onRestoreFile(file: string) {
       </div>
       <button :disabled="busy" title="重新在本机找一遍存档目录" @click="onRefresh">重新嗅探</button>
       <button :disabled="busy" @click="onAddGame">添加游戏</button>
+      <button
+        class="icon"
+        :disabled="busy"
+        title="把本机已安装的 Steam 游戏资料上传到远端比对（需要登录）"
+        aria-label="上传 Steam 库资料"
+        @click="onPushSteamLibraryInfo"
+      >
+        <UiIcon name="upload" />
+      </button>
       <span class="toolbar-divider" />
       <button
         class="icon"
@@ -959,6 +1085,7 @@ async function onRestoreFile(file: string) {
         v-model:filter="catFilter"
         v-model:status="statusFilter"
         v-model:mode="modeFilter"
+        v-model:source="sourceFilter"
         :games="shownGames"
         :total="games.length"
         :categories="categories"
@@ -966,6 +1093,7 @@ async function onRestoreFile(file: string) {
         :online-count="onlineCount"
         :single-count="singleCount"
         :hybrid-count="hybridCount"
+        :info-source-counts="infoSourceCounts"
         :installed-count="installedCount"
         :uninstalled-count="uninstalledCount"
         :unknown-count="unknownCount"
@@ -1018,9 +1146,12 @@ async function onRestoreFile(file: string) {
           @delete-snapshot="(snap) => selected && onDeleteSnapshot(selected, snap)"
           @launch="selected && onLaunch(selected)"
           @rename-game="selected && onRenameGame(selected)"
+          @push-info="selected && onPushGameInfo(selected)"
           @set-exe="selected && onSetExe(selected)"
           @set-install-dir="selected && onSetInstallDir(selected)"
+          @set-save-dir="selected && onSetSaveDir(selected)"
           @remove-game="selected && onRemoveGame(selected)"
+          @purge-game="selected && onPurgeGame(selected)"
           @clear-kept="selected && onClearKept(selected)"
           @open-path="(path) => run(() => Service.OpenPath(path))"
           @copied="(name) => notify(`已复制游戏名：${name}`)"
@@ -1051,11 +1182,14 @@ async function onRestoreFile(file: string) {
       v-model="dialog.value"
       :title="dialog.title"
       :message="dialog.message"
+      :items="dialog.items"
+      :note="dialog.note"
       :confirm-text="dialog.confirmText"
       :danger="dialog.danger"
       :input-label="dialog.inputLabel"
       :placeholder="dialog.placeholder"
       :required="dialog.required"
+      @open-path="(path) => run(() => Service.OpenPath(path))"
       @confirm="closeDialog(dialog.value)"
       @cancel="closeDialog(null)"
     />

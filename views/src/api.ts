@@ -18,6 +18,8 @@ import type {
   ChangeResult,
   DataDirCheck,
   GameView,
+  InfoPushResult,
+  InfoPushView,
   RestoreResult,
   SaveSlotView,
   SettingsView,
@@ -48,6 +50,8 @@ export {
   type CategoryView,
   type ChangeResult,
   type DataDirCheck,
+  type InfoPushResult,
+  type InfoPushView,
   type RestoreResult,
   type SaveSlotView,
   type SettingsView,
@@ -79,7 +83,16 @@ export const MODE_MIGRATE = 'migrate'
 // 界面上到处写 `?.` 太啰嗦，取到数据时统一换成空数组，用这组不带 null 的类型。
 export type Game = Omit<
   GameView,
-  'exeNames' | 'extraPaths' | 'slots' | 'snapshots' | 'running' | 'categories' | 'iconUrl' | 'localizedNames'
+  | 'exeNames'
+  | 'extraPaths'
+  | 'slots'
+  | 'snapshots'
+  | 'running'
+  | 'categories'
+  | 'iconUrl'
+  | 'localizedNames'
+  | 'infoSources'
+  | 'infoPush'
 > & {
   exeNames: string[]
   extraPaths: string[]
@@ -89,12 +102,18 @@ export type Game = Omit<
   categories: string[]
   iconUrl: string // 提取到图标时的地址；空表示没有，界面显示占位符
   localizedNames: Record<string, string> // 多语言标题：语言代码 → 标题
+  infoSources: Record<string, string> // 各资料字段的来源：字段名 → 来源，如 name: steam
+  infoPush: InfoPushView | null // 最近一次向远端推送资料的结果；没推送过为 null
 }
 
 export function normalizeGame(g: GameView): Game {
   const localizedNames: Record<string, string> = {}
   for (const [code, title] of Object.entries(g.localizedNames ?? {})) {
     if (title) localizedNames[code] = title
+  }
+  const infoSources: Record<string, string> = {}
+  for (const [field, source] of Object.entries(g.infoSources ?? {})) {
+    if (source) infoSources[field] = source
   }
   return {
     ...g,
@@ -107,6 +126,8 @@ export function normalizeGame(g: GameView): Game {
     iconUrl: g.iconUrl ?? '',
     nameEdited: g.nameEdited ?? false,
     localizedNames,
+    infoSources,
+    infoPush: g.infoPush ?? null,
   }
 }
 
@@ -138,6 +159,19 @@ export const platformLabel: Record<string, string> = {
   ubisoft: 'Ubisoft',
   xbox: 'Xbox',
   battlenet: '战网',
+}
+
+// 资料可信来源的显示名，本地维护这份表。值和 Go 侧 store.InfoSource* 常量一致；
+// 以后新增可信来源只在这里加一项，徽标和左侧来源筛选都会跟着出现。
+// Steam 和官方渠道的信息更可信，和个人库资料冲突时以它们为准。
+export const infoSourceLabel: Record<string, string> = {
+  steam: 'Steam',
+  official: '官方',
+}
+
+// 游戏名称资料的来源显示名：只有 Steam 和官方渠道这类可信来源才标出来，其他来源返回空串。
+export function gameInfoSourceLabel(game: Game): string {
+  return infoSourceLabel[game.infoSources?.name ?? ''] ?? ''
 }
 
 // 游戏当前的整套备份：放在存档位里的那一份。留底不算。

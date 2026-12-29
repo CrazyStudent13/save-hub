@@ -86,9 +86,11 @@ type Snapshot struct {
 type Game struct {
 	ID             string            `json:"id"`
 	Name           string            `json:"name"`
-	NameEdited     bool              `json:"nameEdited"`     // 用户改过名字：界面不再按语言替换显示名
-	LocalizedNames map[string]string `json:"localizedNames"` // 多语言标题：语言代码 → 标题
+	NameEdited     bool              `json:"nameEdited"`            // 用户改过名字：界面不再按语言替换显示名
+	LocalizedNames map[string]string `json:"localizedNames"`        // 多语言标题：语言代码 → 标题
+	InfoSources    map[string]string `json:"infoSources,omitempty"` // 资料字段来自哪里：字段名 → 来源，见 InfoSource* 常量
 	Path           string            `json:"path"`
+	PrevPaths      []string          `json:"prevPaths,omitempty"`  // 改过存档目录之前的旧路径（用户指定或自动迁移），嗅探不再按它建新条目
 	ExtraPaths     []string          `json:"extraPaths,omitempty"` // 同一款游戏的其他存档目录，顺序一旦定下不再重排
 	Source         string            `json:"source"`               // auto：嗅探到的；manual：用户手动添加的
 	Trusted        bool              `json:"trusted"`              // 嗅探时有明确的引擎特征或预设依据，或者用户从界面成功启动过
@@ -102,6 +104,26 @@ type Game struct {
 	Categories     []string          `json:"categories"`           // 挂着的分类名，按总名单的顺序排
 	Slots          []Slot            `json:"slots"`
 	Snapshots      []Snapshot        `json:"snapshots"`
+	InfoPush       *InfoPushState    `json:"infoPush,omitempty"` // 最近一次向远端推送资料的结果与本地原版
+}
+
+// InfoOriginal 是本地标题资料的原版，推送到远端前留一份，之后有更新时还能追回。
+type InfoOriginal struct {
+	Name           string            `json:"name"`
+	NameEdited     bool              `json:"nameEdited,omitempty"`
+	LocalizedNames map[string]string `json:"localizedNames,omitempty"`
+	InfoSources    map[string]string `json:"infoSources,omitempty"`
+	SteamAppID     string            `json:"steamAppId,omitempty"`
+}
+
+// InfoPushState 是最近一次向远端推送资料的结果，连同推送前的本地原版。
+type InfoPushState struct {
+	PushedAt     time.Time    `json:"pushedAt"`
+	Status       string       `json:"status"` // matched、conflict、unmatched
+	RemoteGameID int          `json:"remoteGameId,omitempty"`
+	MatchedBy    string       `json:"matchedBy,omitempty"`
+	RemoteName   string       `json:"remoteName,omitempty"`
+	Original     InfoOriginal `json:"original"`
 }
 
 // Library 是整个索引。
@@ -110,6 +132,45 @@ type Library struct {
 	Games      []Game   `json:"games"`
 	Categories []string `json:"categories"` // 分类的总名单，名字就是身份，顺序是界面显示的顺序
 	Ignored    []string `json:"ignored"`    // 用户移除过的存档目录（规范路径），嗅探时跳过
+}
+
+// 资料字段的来源。按可信度排优先级：Steam 和官方渠道最可信，个人库（catalog）只在字段
+// 缺失时补，用户手动修改（manual）永远可以覆盖。
+const (
+	InfoSourceInstall  = "install"
+	InfoSourceReadme   = "readme"
+	InfoSourceCatalog  = "catalog"
+	InfoSourceSteam    = "steam"
+	InfoSourceOfficial = "official"
+	InfoSourceManual   = "manual"
+)
+
+// InfoFieldName 是 infoSources 里游戏标题字段的键。
+const InfoFieldName = "name"
+
+var infoSourceRank = map[string]int{
+	"":                 0,
+	InfoSourceInstall:  1,
+	InfoSourceReadme:   2,
+	InfoSourceCatalog:  3,
+	InfoSourceSteam:    4,
+	InfoSourceOfficial: 4,
+	InfoSourceManual:   5,
+}
+
+// SetInfoSource 记下字段的资料来源。只有空字段或新来源优先级不低于现有来源才写入；
+// Steam 和官方渠道填过的字段不会被个人库等低优先级来源覆盖（冲突时以 Steam 为准）。
+func (g *Game) SetInfoSource(field, source string) {
+	if field == "" || source == "" {
+		return
+	}
+	if infoSourceRank[source] < infoSourceRank[g.InfoSources[field]] {
+		return
+	}
+	if g.InfoSources == nil {
+		g.InfoSources = map[string]string{}
+	}
+	g.InfoSources[field] = source
 }
 
 // SavePaths 返回游戏的存档目录：主目录在前，后面是其他目录，去重且顺序稳定。
@@ -511,6 +572,7 @@ func (s *Store) RenameGame(gameID, name string) error {
 		}
 		g.Name = name
 		g.NameEdited = true
+		g.SetInfoSource(InfoFieldName, InfoSourceManual)
 		return nil
 	})
 }
@@ -537,6 +599,27 @@ func (s *Store) SetInstallDir(gameID, dir string, installExes []string) error {
 		}
 		g.InstallDir = dir
 		g.InstallExes = filled(installExes)
+		return nil
+	})
+}
+
+// SetSavePath 手动改游戏的存档目录。旧路径记进 PrevPaths：之后嗅探再扫到旧目录时，
+// 不许拿它再建一条重复的游戏。
+func (s *Store) SetSavePath(gameID, dir string) error {
+	return s.Update(func(l *Library) error {
+		g := l.game(gameID)
+		if g == nil {
+			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
+		}
+		if g.Path != dir {
+			if !slices.Contains(g.PrevPaths, g.Path) {
+				g.PrevPaths = append(g.PrevPaths, g.Path)
+			}
+			// 改回以前放弃过的路径时，把它从旧路径名单里拿掉，不留同一个目录两份。
+			key := savePathKey(dir)
+			g.PrevPaths = slices.DeleteFunc(g.PrevPaths, func(p string) bool { return savePathKey(p) == key })
+			g.Path = dir
+		}
 		return nil
 	})
 }

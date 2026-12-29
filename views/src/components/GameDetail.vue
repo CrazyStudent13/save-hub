@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { currentSnapshotIn, formatSize, originLabel, platformLabel } from '../api'
+import { currentSnapshotIn, formatSize, gameInfoSourceLabel, originLabel, platformLabel } from '../api'
 import { copyText } from '../clipboard'
 import { gameDisplayName } from '../displayLanguage'
 import type { CategoryView, Game, SaveFilesState, SaveLayoutState, SaveSlotView, SnapshotView } from '../api'
@@ -45,16 +45,19 @@ const emit = defineEmits<{
   deleteSnapshot: [snapshot: SnapshotView]
   launch: []
   renameGame: []
+  pushInfo: [] // 把这款游戏的资料推送到远端比对
   setExe: []
   setInstallDir: []
+  setSaveDir: [] // 手动指定存档目录：嗅探按引擎猜的位置不对时，用户自己指一次
   removeGame: []
+  purgeGame: [] // 清空本地存档和备份，连同游戏记录一起删掉（不卸载游戏）
   clearKept: []
   openPath: [path: string] // 打开一个文件夹：安装目录、原始存档目录，或者某份备份存档的位置
   copied: [name: string] // 游戏名已复制到剪贴板
   error: [message: string]
 }>()
 
-// 「更多」收着低频的操作：重命名、安装目录、进程名和移除。
+// 「更多」收着低频的操作：重命名、推送到远端、安装目录、进程名和移除。
 const moreMenu = ref<{ x: number; y: number } | null>(null)
 function openMore(e: MouseEvent) {
   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -62,12 +65,13 @@ function openMore(e: MouseEvent) {
 }
 const moreItems = computed<MenuItem[]>(() => [
   { label: '重命名…', action: () => emit('renameGame') },
+  { label: '推送资料到远端', action: () => emit('pushInfo') },
   {
     label: props.game.installDir ? '重新指定安装目录…' : '指定安装目录…',
     action: () => emit('setInstallDir'),
   },
   { label: '进程名…', action: () => emit('setExe') },
-  { label: '移除…', danger: true, action: () => emit('removeGame') },
+  { label: '从列表移除…', danger: true, action: () => emit('removeGame') },
 ])
 
 // ---- 上半部分：游戏 ----
@@ -82,6 +86,20 @@ const launchTitle = computed(() => {
   if (props.game.canLaunch) return '启动这款游戏，顺便确认它是不是真的还装着'
   if (props.game.installState === 'uninstalled') return '安装目录已经不在了，启动不了'
   return '没找到游戏装在哪里，启动不了。先在下面指定安装目录'
+})
+
+const purgeAction = computed(() =>
+  props.game.installState === 'installed' ? '删除存档与备份' : '清理残留数据',
+)
+
+const purgeTitle = computed(() => {
+  if (props.game.running.length) {
+    return `游戏正在运行（${props.game.running.join('、')}），先退出游戏再${props.game.installState === 'installed' ? '删除' : '清理'}`
+  }
+  if (props.game.installState === 'installed') {
+    return '删除存档与备份：清空本地存档、注册表存档和全部备份，不卸载游戏'
+  }
+  return '清理残留数据：清空本地存档、注册表存档和全部备份，不删游戏安装目录'
 })
 
 function openInstallDir() {
@@ -190,7 +208,7 @@ const engineLabel: Record<string, string> = {
   rage: 'RAGE 引擎',
 }
 
-type TagTone = 'platform' | 'engine' | 'single' | 'hybrid' | 'online' | 'warn' | 'muted'
+type TagTone = 'platform' | 'engine' | 'single' | 'hybrid' | 'online' | 'warn' | 'muted' | 'source'
 type InfoTag = { label: string; title: string; tone: TagTone }
 
 const playModeLabels: Record<string, { label: string; title: string; tone: TagTone }> = {
@@ -214,6 +232,30 @@ const infoTags = computed<InfoTag[]>(() => {
       title: '没有识别到官方平台的安装记录（Steam、Epic 等），可能来自其他渠道或独立安装包；清理前请确认',
       tone: 'warn',
     })
+  }
+  const infoSource = gameInfoSourceLabel(props.game)
+  if (infoSource) {
+    tags.push({
+      label: `信息来源：${infoSource}`,
+      title: `游戏资料来自${infoSource}，可信度较高；与个人库资料冲突时以${infoSource}为准`,
+      tone: 'source',
+    })
+  }
+  const push = props.game.infoPush
+  if (push) {
+    const when = push.time ? `最近一次推送：${push.time}` : '最近一次推送'
+    if (push.status === 'matched') {
+      tags.push({ label: '远端一致', title: `${when}，远端资料与本地一致`, tone: 'source' })
+    } else if (push.status === 'conflict') {
+      const remote = push.remoteName ? `，远端名称为「${push.remoteName}」` : ''
+      tags.push({ label: '远端冲突', title: `${when}${remote}；推送前的本地原版已保留`, tone: 'warn' })
+    } else if (push.status === 'created') {
+      tags.push({ label: '远端已收录', title: `${when}，已收录到远端游戏库`, tone: 'source' })
+    } else if (push.status === 'unmatched') {
+      tags.push({ label: '远端未收录', title: `${when}，远端游戏库暂未收录这款游戏`, tone: 'muted' })
+    } else {
+      tags.push({ label: push.status, title: when, tone: 'muted' })
+    }
   }
   const engine = engineLabel[props.game.kind] ?? props.game.kind
   if (engine) tags.push({ label: engine, title: `引擎：${engine}`, tone: 'engine' })
@@ -303,11 +345,20 @@ async function copyName() {
           <button
             class="icon"
             :disabled="busy"
-            title="更多操作：重命名、安装目录、进程名、移除"
+            title="更多操作：重命名、推送资料、安装目录、进程名、从列表移除"
             aria-label="更多操作"
             @click="openMore"
           >
             <UiIcon name="more" />
+          </button>
+          <button
+            class="icon danger"
+            :disabled="busy || game.running.length > 0"
+            :title="purgeTitle"
+            :aria-label="purgeAction"
+            @click="emit('purgeGame')"
+          >
+            <UiIcon name="trash" />
           </button>
         </div>
       </header>
@@ -387,6 +438,14 @@ async function copyName() {
       <div class="save-where">
         <span class="save-where-label">{{ saveLocationLabel }}</span>
         <span class="save-path" :title="savePath">{{ savePath }}</span>
+        <button
+          v-if="!game.registryKey"
+          :disabled="busy"
+          title="存档位置认得不对时（比如存档其实在游戏安装目录里），自己指一下真正的文件夹"
+          @click="emit('setSaveDir')"
+        >
+          改位置…
+        </button>
         <span v-if="game.present">{{ localSummary }}</span>
       </div>
       <div v-for="extra in extraSavePaths" :key="extra" class="save-where">

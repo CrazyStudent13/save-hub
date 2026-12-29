@@ -511,3 +511,32 @@ func TestBrokenStoreRefusesEverything(t *testing.T) {
 		t.Errorf("a broken store should hold no games, got %+v", got)
 	}
 }
+
+func TestSetInfoSourcePriority(t *testing.T) {
+	g := &Game{}
+	g.SetInfoSource(InfoFieldName, InfoSourceSteam)
+	g.SetInfoSource(InfoFieldName, InfoSourceCatalog)
+	if got := g.InfoSources[InfoFieldName]; got != InfoSourceSteam {
+		t.Errorf("InfoSources = %v, want steam to win over catalog", g.InfoSources)
+	}
+	g.SetInfoSource(InfoFieldName, InfoSourceManual)
+	if got := g.InfoSources[InfoFieldName]; got != InfoSourceManual {
+		t.Errorf("InfoSources = %v, want manual to override steam", g.InfoSources)
+	}
+	g.SetInfoSource(InfoFieldName, InfoSourceSteam)
+	if got := g.InfoSources[InfoFieldName]; got != InfoSourceManual {
+		t.Errorf("InfoSources = %v, want manual kept over steam", g.InfoSources)
+	}
+}
+
+func TestRenameGameMarksNameSourceManual(t *testing.T) {
+	f := open(t)
+	g := f.game("Old")
+	if err := f.s.RenameGame(g.ID, "New"); err != nil {
+		t.Fatal(err)
+	}
+	got := f.get(g.ID)
+	if got.InfoSources[InfoFieldName] != InfoSourceManual {
+		t.Errorf("InfoSources = %v, want name from manual", got.InfoSources)
+	}
+}

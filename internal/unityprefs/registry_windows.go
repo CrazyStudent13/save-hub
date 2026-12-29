@@ -114,6 +114,17 @@ func RestoreSnapshot(key, snapshotDir string) error {
 	return applySnapshot(key, snap.Values)
 }
 
+// Delete 删除一个 PlayerPrefs 注册表键，键本来就不存在时返回 nil。
+func Delete(key string) error {
+	if err := ValidateKey(key); err != nil {
+		return err
+	}
+	if err := registry.DeleteKey(registry.CURRENT_USER, key); err != nil && !errors.Is(err, registry.ErrNotExist) {
+		return fmt.Errorf("删除注册表存档失败：%w", err)
+	}
+	return nil
+}
+
 func applySnapshot(key string, target []Value) error {
 	k, existed, err := registry.CreateKey(registry.CURRENT_USER, key, registry.QUERY_VALUE|registry.SET_VALUE)
 	if err != nil {

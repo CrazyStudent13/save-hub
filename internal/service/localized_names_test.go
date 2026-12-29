@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sort"
 	"testing"
+
+	"github.com/CrazyStudent13/save-hub/internal/store"
 )
 
 func TestRefreshLoadsLocalizedNamesAndKeepsRename(t *testing.T) {
@@ -48,6 +50,9 @@ func TestRefreshLoadsLocalizedNamesAndKeepsRename(t *testing.T) {
 	if g.NameEdited {
 		t.Error("a name straight from the scan should not be marked as user-edited")
 	}
+	if g.InfoSources[store.InfoFieldName] != store.InfoSourceSteam {
+		t.Errorf("InfoSources = %v, want name from steam", g.InfoSources)
+	}
 
 	if err := f.svc.RenameGame(g.ID, "我的名字"); err != nil {
 		t.Fatal(err)
@@ -58,6 +63,9 @@ func TestRefreshLoadsLocalizedNamesAndKeepsRename(t *testing.T) {
 	g = f.get(g.ID)
 	if g.Name != "我的名字" || !g.NameEdited {
 		t.Errorf("renamed game = name %q edited %v, want 我的名字 and edited", g.Name, g.NameEdited)
+	}
+	if g.InfoSources[store.InfoFieldName] != store.InfoSourceManual {
+		t.Errorf("InfoSources after rename = %v, want name from manual", g.InfoSources)
 	}
 }
 

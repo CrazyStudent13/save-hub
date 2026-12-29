@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { errText } from '../api'
 import { auth, authDisplayName, authServiceConfigVisible, logout, setBaseUrl } from './useAuth'
-import { openAuthDialog } from './useAuthDialog'
 
 const emit = defineEmits<{
   notice: [message: string]
@@ -20,23 +19,6 @@ watch(
   },
   { immediate: true },
 )
-
-const accountDetails = computed(() => {
-  const user = auth.user
-  if (!user) return []
-  const seen = new Set([authDisplayName.value])
-  const lines: string[] = []
-  for (const [label, value] of [
-    ['账号', user.userName],
-    ['邮箱', user.email],
-  ] as const) {
-    const text = value.trim()
-    if (!text || seen.has(text)) continue
-    seen.add(text)
-    lines.push(`${label}：${text}`)
-  }
-  return lines
-})
 
 async function saveBase() {
   if (saving.value) return
@@ -84,27 +66,15 @@ async function onLogout() {
         <p class="setting-hint">正在确认登录状态…</p>
       </template>
       <template v-else-if="auth.signedIn">
-        <div class="account-summary">
+        <div class="account-row">
           <div class="account-name selectable">{{ authDisplayName || '已登录' }}</div>
-          <div v-for="line in accountDetails" :key="line" class="setting-hint selectable">
-            {{ line }}
-          </div>
-        </div>
-        <p class="setting-hint">
-          已登录当前账号。云端备份和分享在后续版本接入，本地备份仍保存在这台电脑上。
-        </p>
-        <div class="setting-actions">
           <button :disabled="loggingOut" @click="onLogout">
-            {{ loggingOut ? '退出中…' : '退出登录' }}
+            {{ loggingOut ? '登出中…' : '登出' }}
           </button>
         </div>
       </template>
       <template v-else>
-        <p>登录账号后，后续版本可以把存档备份到云端、分享给其他玩家。本地备份功能不需要登录。</p>
-        <div class="setting-actions">
-          <button class="primary" @click="openAuthDialog('login')">登录</button>
-          <button @click="openAuthDialog('register')">注册</button>
-        </div>
+        <p class="setting-hint">未登录。请从右上角账号入口登录或注册。</p>
       </template>
     </div>
   </div>

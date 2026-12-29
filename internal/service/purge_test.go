@@ -1,0 +1,138 @@
+package service
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestPurgeGameClearsLocalDirsSnapshotsAndArtifacts(t *testing.T) {
+	f := newFixture(t)
+	g := f.newUnityGame("Pikmin", "v1")
+	backup := f.backup(g)
+	saveDir := g.Path
+	vendorDir := filepath.Dir(saveDir)
+	iconPath := filepath.Join(f.svc.store.IconsDir(), g.ID+".png")
+	aiDir := filepath.Join(f.svc.store.Root(), "ai", g.ID)
+	f.write(iconPath, "icon")
+	f.write(filepath.Join(aiDir, backup.SnapshotID+".json"), "{}")
+
+	res, err := f.svc.PurgeGame(g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(res.DeletedDirs, []string{saveDir}) {
+		t.Errorf("DeletedDirs = %v, want [%s]", res.DeletedDirs, saveDir)
+	}
+	if res.RemovedSnapshots != 1 {
+		t.Errorf("RemovedSnapshots = %d, want 1", res.RemovedSnapshots)
+	}
+	if !slices.Contains(res.CleanedParents, vendorDir) {
+		t.Errorf("CleanedParents = %v, want it to contain %s", res.CleanedParents, vendorDir)
+	}
+	for _, p := range []string{saveDir, vendorDir, f.svc.store.SnapshotDir(backup.SnapshotID), iconPath, aiDir} {
+		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s should be deleted, stat err = %v", p, err)
+		}
+	}
+	if _, err := os.Stat(f.roots.LocalLow); err != nil {
+		t.Errorf("the LocalLow root should stay: %v", err)
+	}
+	if games, _ := f.svc.ListGames(); len(games) != 0 {
+		t.Errorf("the game should be removed from the library: %+v", games)
+	}
+	again, err := f.svc.Refresh()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Added != 0 {
+		t.Errorf("the purged game came back on refresh: added %d", again.Added)
+	}
+}
+
+func TestPurgeGameRefusesWhileRunning(t *testing.T) {
+	f := newFixture(t)
+	g := f.newUnityGame("Pikmin", "v1")
+	backup := f.backup(g)
+	if err := f.svc.SetExeNames(g.ID, "pikmin.exe"); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.loadProcs = func() (procTable, error) { return fakeProcs{"pikmin.exe": true}, nil }
+
+	if _, err := f.svc.PurgeGame(g.ID); !errors.Is(err, ErrGameRunning) {
+		t.Fatalf("PurgeGame while running = %v, want ErrGameRunning", err)
+	}
+	if _, err := os.Stat(filepath.Join(g.Path, "slot1.dat")); err != nil {
+		t.Errorf("local save should survive a refused purge: %v", err)
+	}
+	if _, err := os.Stat(f.svc.store.SnapshotDir(backup.SnapshotID)); err != nil {
+		t.Errorf("snapshot should survive a refused purge: %v", err)
+	}
+	if got := f.get(g.ID); len(got.Snapshots) != 1 {
+		t.Errorf("game record should survive a refused purge: %+v", got)
+	}
+}
+
+func TestPurgeGameRefusesOverlappingOtherGameSaveDir(t *testing.T) {
+	f := newFixture(t)
+	parent := filepath.Join(f.home, "saves", "Shared")
+	f.write(filepath.Join(parent, "GameA", "slot1.dat"), "a")
+	f.add(parent)
+	a := f.add(filepath.Join(parent, "GameA"))
+
+	if _, err := f.svc.PurgeGame(a.ID); err == nil || !strings.Contains(err.Error(), "重叠") {
+		t.Fatalf("PurgeGame with overlapping save dirs = %v, want an overlap error", err)
+	}
+	if _, err := os.Stat(filepath.Join(parent, "GameA", "slot1.dat")); err != nil {
+		t.Errorf("the nested save dir should survive: %v", err)
+	}
+	if got := f.get(a.ID); got.Name != "GameA" {
+		t.Errorf("game record should survive a refused purge: %+v", got)
+	}
+}
+
+func TestPurgeGameRefusesInstallDir(t *testing.T) {
+	f := newFixture(t)
+	save := f.newSaveDir("Game", "v1")
+	g := f.add(save)
+	if err := f.svc.SetInstallDir(g.ID, save); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.PurgeGame(g.ID); err == nil || !strings.Contains(err.Error(), "安装目录") {
+		t.Fatalf("PurgeGame on the install dir = %v, want an install dir refusal", err)
+	}
+	if _, err := os.Stat(filepath.Join(save, "slot1.dat")); err != nil {
+		t.Errorf("save should survive when the target is the install dir: %v", err)
+	}
+}
+
+func TestPurgeGameKeepsInstallDirHoldingSaveDir(t *testing.T) {
+	f := newFixture(t)
+	install := filepath.Join(f.home, "Games", "Foo")
+	save := filepath.Join(install, "Saves")
+	f.write(filepath.Join(save, "slot1.dat"), "a")
+	g := f.add(save)
+	if err := f.svc.SetInstallDir(g.ID, install); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := f.svc.PurgeGame(g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(res.DeletedDirs, []string{save}) {
+		t.Errorf("DeletedDirs = %v, want [%s]", res.DeletedDirs, save)
+	}
+	if slices.Contains(res.CleanedParents, install) {
+		t.Errorf("the install dir was cleaned as an empty parent: %v", res.CleanedParents)
+	}
+	if _, err := os.Stat(install); err != nil {
+		t.Errorf("the install dir should stay: %v", err)
+	}
+	if _, err := os.Stat(save); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the save dir should be deleted, stat err = %v", err)
+	}
+}

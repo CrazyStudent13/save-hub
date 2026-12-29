@@ -17,6 +17,7 @@ import (
 	"github.com/CrazyStudent13/save-hub/internal/gameproc"
 	"github.com/CrazyStudent13/save-hub/internal/icon"
 	"github.com/CrazyStudent13/save-hub/internal/scan"
+	"github.com/CrazyStudent13/save-hub/internal/steamstore"
 	"github.com/CrazyStudent13/save-hub/internal/store"
 	"github.com/CrazyStudent13/save-hub/internal/unityprefs"
 )
@@ -76,7 +77,8 @@ type Service struct {
 	extractIcon  func(exePath, dest string, size int) error // 从 exe 里抠图标；测试里换成写假文件的桩
 	systemDark   func() bool                                // 系统此刻是不是深色
 	themeChanged func(dark bool)
-	guessDirs    func() []scan.DirGuess // 扫固定磁盘找安装目录；测试里换成空列表，免得扫到真机
+	guessDirs    func() []scan.DirGuess                     // 扫固定磁盘找安装目录；测试里换成空列表，免得扫到真机
+	steamMeta    func(appIDs []int) map[int]steamstore.Meta // 查 Steam 商店资料；测试里换成桩，免得联网
 }
 
 // New 建一个服务。roots 是嗅探要用的系统目录，env 说明设置和存档库的位置。
@@ -89,6 +91,7 @@ func New(st *store.Store, roots scan.Roots, env Env) *Service {
 	s.startProc = startProcess
 	s.extractIcon = icon.Extract
 	s.guessDirs = scan.GuessDirs
+	s.steamMeta = steamstore.FetchMany
 	if env.SettingsWritable {
 		s.settings, s.settingsEr = config.Load(env.SettingsPath)
 	}
@@ -102,6 +105,8 @@ type GameView struct {
 	Name           string            `json:"name"`
 	NameEdited     bool              `json:"nameEdited"`     // 用户改过名字：界面不再按语言替换显示名
 	LocalizedNames map[string]string `json:"localizedNames"` // 多语言标题：语言代码 → 标题
+	InfoSources    map[string]string `json:"infoSources"`    // 资料字段来自哪里：字段名 → 来源
+	InfoPush       *InfoPushView     `json:"infoPush"`       // 最近一次向远端推送资料的结果
 	Path           string            `json:"path"`
 	ExtraPaths     []string          `json:"extraPaths"`  // 同一款游戏的其他存档目录
 	Source         string            `json:"source"`      // auto：嗅探到的；manual：手动添加的
@@ -239,6 +244,7 @@ func (s *Service) Refresh() (RefreshResult, error) {
 		// 手动添加、已有快照或自定义分类的条目不受影响。
 		l.Games = pruneAutoGames(l.Games, accepted, ev)
 		fillInstallDirs(l.Games, guesses)
+		relocateToInstallSaves(l.Games, ev)
 		for i := range l.Games {
 			if l.Games[i].Platform == "" {
 				l.Games[i].Platform = scan.PlatformFromInstallDir(l.Games[i].InstallDir)
@@ -252,6 +258,7 @@ func (s *Service) Refresh() (RefreshResult, error) {
 			if l.Games[i].SteamAppID != "" {
 				if names := localized[l.Games[i].SteamAppID]; len(names) > 0 {
 					l.Games[i].LocalizedNames = names
+					l.Games[i].SetInfoSource(store.InfoFieldName, store.InfoSourceSteam)
 				}
 			}
 		}
@@ -294,12 +301,57 @@ func absorbCandidate(l *store.Library, c scan.Candidate) bool {
 		}
 		return g.InstallDir == "" || c.InstallDir == "" || scan.NormPath(g.InstallDir) == scan.NormPath(c.InstallDir)
 	}); i >= 0 {
-		l.Games[i].Path = c.Path
-		mergeInto(&l.Games[i], c)
+		g := &l.Games[i]
+		if g.Path != c.Path {
+			if !slices.Contains(g.PrevPaths, g.Path) {
+				g.PrevPaths = append(g.PrevPaths, g.Path)
+			}
+			g.Path = c.Path
+		}
+		mergeInto(g, c)
+		return false
+	}
+	// 存档目录被改过（用户指定或自动迁移）的条目：旧路径是放弃了的。按旧路径扫出的
+	// 候选不再建新条目，不然每次刷新都会多出一个重复的游戏。
+	if slices.IndexFunc(l.Games, func(g store.Game) bool {
+		for _, p := range g.PrevPaths {
+			k := scan.NormPath(p)
+			for _, cp := range c.SavePaths() {
+				if k == scan.NormPath(cp) {
+					return true
+				}
+			}
+		}
+		return false
+	}) >= 0 {
 		return false
 	}
 	l.Games = append(l.Games, newAutoGame(c))
 	return true
+}
+
+// relocateToInstallSaves 处理「存档目录里没有真存档、安装目录里才有」的旧条目。
+// 候选阶段的迁移（LocateInInstall）只对扫描时就知道安装目录的候选生效；安装目录是
+// 刷新时按名字猜出来的游戏（fillInstallDirs）候选阶段不知道，这里补上同样的迁移。
+// 只动自动条目：注册表存档、用户指定或迁移过的路径不碰。
+func relocateToInstallSaves(games []store.Game, ev *saveEvidence) {
+	for i := range games {
+		g := &games[i]
+		if g.Source != store.SourceAuto || g.RegistryKey != "" || g.InstallDir == "" || len(g.PrevPaths) > 0 {
+			continue
+		}
+		if ev.hasAny(g.SavePaths()) {
+			continue
+		}
+		dirs := scan.SaveDirsInInstall(g.InstallDir)
+		if len(dirs) == 0 || scan.NormPath(dirs[0]) == scan.NormPath(g.Path) {
+			continue
+		}
+		g.PrevPaths = append(g.PrevPaths, g.Path)
+		g.Path = dirs[0]
+		g.ExtraPaths = mergeGameExtraPaths(g.Path, g.ExtraPaths, dirs[1:])
+		g.Trusted = true
+	}
 }
 
 // gameMatchesCandidate 判断游戏条目和候选有没有指向同一个存档目录（主目录或其他目录都算）。
@@ -560,6 +612,31 @@ func (s *Service) PickInstallDir() (string, error) {
 	return s.pickFolder("选择游戏安装目录", s.roots.Home)
 }
 
+// SetGameSaveDir 手动指定游戏的存档目录。嗅探按引擎猜的位置不对时（比如 Unity 游戏把
+// 存档放在安装目录的数据目录里，LocalLow 里只有日志），用户指一次，之后的备份和恢复
+// 都以它为准。传的路径必须是一个已经存在的文件夹。
+func (s *Service) SetGameSaveDir(gameID string, dir string) error {
+	if err := s.store.Err(); err != nil {
+		return err
+	}
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return errors.New("存档目录不能为空")
+	}
+	dir = filepath.Clean(dir)
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return fmt.Errorf("不是一个存在的文件夹：%s", dir)
+	}
+	// 和现在的存档目录相同就什么都不动，PrevPaths 里也不留同一个目录的两份。
+	if slices.ContainsFunc(s.store.Library().Games, func(g store.Game) bool {
+		return g.ID == gameID && scan.NormPath(g.Path) == scan.NormPath(dir)
+	}) {
+		return nil
+	}
+	return s.store.SetSavePath(gameID, dir)
+}
+
 // AddSlot 给游戏加一个空插槽。
 func (s *Service) AddSlot(gameID string) error {
 	_, err := s.store.AddSlot(gameID)
@@ -587,6 +664,26 @@ func (s *Service) ClearKept(gameID string) error {
 	return err
 }
 
+// gameInfoSources 返回给界面的资料来源。旧库里没有记录时按现有数据补一个：
+// 改过名是手动，有 Steam 多语言标题是 Steam。
+func gameInfoSources(g store.Game) map[string]string {
+	out := make(map[string]string, len(g.InfoSources)+1)
+	for field, source := range g.InfoSources {
+		if field != "" && source != "" {
+			out[field] = source
+		}
+	}
+	if out[store.InfoFieldName] == "" {
+		switch {
+		case g.NameEdited:
+			out[store.InfoFieldName] = store.InfoSourceManual
+		case len(g.LocalizedNames) > 0:
+			out[store.InfoFieldName] = store.InfoSourceSteam
+		}
+	}
+	return out
+}
+
 // view 把库里的条目和此刻的本地状态拼成前端要的样子。
 func (s *Service) view(g store.Game, procs procTable) GameView {
 	v := GameView{
@@ -594,6 +691,8 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 		Name:           g.Name,
 		NameEdited:     g.NameEdited,
 		LocalizedNames: gameLocalizedNames(g),
+		InfoSources:    gameInfoSources(g),
+		InfoPush:       infoPushView(g.InfoPush),
 		Path:           g.Path,
 		ExtraPaths:     nonNil(slices.Clone(g.ExtraPaths)),
 		Source:         g.Source,

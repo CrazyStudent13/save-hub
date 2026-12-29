@@ -14,6 +14,7 @@ defineProps<{
     | 'restore-file'
     | 'sparkle'
     | 'trash'
+    | 'upload'
 }>()
 </script>
 
@@ -71,6 +72,11 @@ defineProps<{
       <path d="M6.1 4.4V2.9h3.8v1.5" />
       <path d="M4.2 4.4l.6 8.6h6.4l.6-8.6" />
       <path d="M6.7 6.9v3.7M9.3 6.9v3.7" />
+    </template>
+    <template v-else-if="name === 'upload'">
+      <path d="M8 2.6v7.2" />
+      <path d="M5.4 5.2 8 2.6l2.6 2.6" />
+      <path d="M2.6 10.4v1.4c0 .9.7 1.6 1.6 1.6h7.6c.9 0 1.6-.7 1.6-1.6v-1.4" />
     </template>
   </svg>
 </template>

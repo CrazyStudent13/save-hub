@@ -171,6 +171,39 @@ func TestMultiFileSlotGroupedByNumber(t *testing.T) {
 	}
 }
 
+// Yakuzarogue 那种：PlayerSave\PlayerSaveN.bin 每格一个，GlobalSave.bin 是全局数据不占存档位。
+func TestPlayerSaveNumberedSlots(t *testing.T) {
+	files := []File{at("GlobalSave.bin", 0)}
+	for i := 1; i <= 7; i++ {
+		files = append(files, at(fmt.Sprintf("PlayerSave/PlayerSave%d.bin", i), int64(i)))
+	}
+	l := Analyze(files)
+	if got, want := labels(l), []string{"存档 1", "存档 2", "存档 3", "存档 4", "存档 5", "存档 6", "存档 7"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	if l.Slots[0].Primary != "PlayerSave/PlayerSave1.bin" || l.Slots[0].Auto {
+		t.Errorf("slot 1 = %+v", l.Slots[0])
+	}
+	if len(l.Other) != 1 || l.Other[0].Name != "GlobalSave.bin" {
+		t.Errorf("other = %v, want GlobalSave.bin", l.Other)
+	}
+}
+
+// 以 save 收尾再直接跟编号的文件按编号分格；编号前的词带 auto 的算自动存档。
+func TestSaveSuffixNumberedSlots(t *testing.T) {
+	l := Analyze([]File{
+		at("Save01.sav", 0),
+		at("GameSave2.bin", 1),
+		at("AutoSave3.bin", 2),
+	})
+	if got, want := labels(l), []string{"存档 1", "存档 2", "自动存档 3"}; !equal(got, want) {
+		t.Fatalf("slots = %v, want %v", got, want)
+	}
+	if !l.Slots[2].Auto {
+		t.Errorf("AutoSave3 should be auto: %+v", l.Slots[2])
+	}
+}
+
 // Ntraholic 那种：名字末尾是存档编号、扩展名是自己定的。
 func TestTrailingNumberAndUnknownExtension(t *testing.T) {
 	var files []File
@@ -282,6 +315,26 @@ func TestConfigOnlyES3(t *testing.T) {
 	if IsConfigOnly(sav) {
 		t.Error("non-.es3 files are not probed")
 	}
+}
+
+// Easy Save 3 的 storage_index.es3 是存储索引，不是可读档的存档位；user_data0~3 各是一格。
+func TestStorageIndexES3IsNotASlot(t *testing.T) {
+	l := Analyze([]File{
+		at("storage_index.es3", 0),
+		at("user_data0.es3", 1),
+		at("user_data1.es3", 2),
+		at("user_data2.es3", 3),
+		at("user_data3.es3", 4),
+	})
+	if got, want := labels(l), []string{"user_data0", "user_data1", "user_data2", "user_data3"}; !equal(got, want) {
+		t.Errorf("labels = %v, want %v", got, want)
+	}
+	for _, f := range l.Other {
+		if f.Name == "storage_index.es3" {
+			return
+		}
+	}
+	t.Errorf("storage_index.es3 should be in other files, got %v", l.Other)
 }
 
 // Rockstar 的 Profiles\<SteamID>\Player 是档案配置，不是剧情存档；同目录有 cloudsavedata.dat 时才跳过。

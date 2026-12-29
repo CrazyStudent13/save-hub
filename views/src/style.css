@@ -32,6 +32,9 @@
   --tag-online-bg: #fbe4e1;
   --tag-online-border: #e1b1ab;
   --tag-online-text: #97372d;
+  --tag-source-bg: #e0f2f0;
+  --tag-source-border: #a6d5cf;
+  --tag-source-text: #1d5c55;
   --radius: 4px;
   font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB",
     "Noto Sans CJK SC", system-ui, sans-serif;
@@ -71,6 +74,9 @@
   --tag-online-bg: #462924;
   --tag-online-border: #81473e;
   --tag-online-text: #f5b8ae;
+  --tag-source-bg: #1f3a37;
+  --tag-source-border: #3a6e67;
+  --tag-source-text: #a8e0d7;
 }
 
 * {
@@ -118,6 +124,8 @@ body {
 .install-dir,
 .save-path,
 .modal-message,
+.modal-list,
+.modal-note,
 .page-message p {
   user-select: text;
 }
@@ -333,10 +341,9 @@ input::placeholder {
 }
 
 /* 可能随内容出现/消失的纵向滚动条：始终预留右侧槽位，避免卡片和按钮左右跳动。
-   弹出菜单（.pop）是一次性出现的，不在这里预留。 */
+   弹出菜单（.pop）是一次性出现的，不在这里预留；弹窗正文通常不滚动，预留会让左右留白不对称。 */
 .content,
 .game-list,
-.modal-body,
 .file-list,
 .file-preview,
 .settings-page {
@@ -388,7 +395,7 @@ input::placeholder {
   user-select: none;
 }
 
-/* 筛选保持一行：状态、联机方式、分类三个下拉；管理分类收在分类下拉底部。 */
+/* 筛选保持一行：状态、联机方式、来源、分类四个下拉；管理分类收在分类下拉底部。 */
 .sidebar-filter {
   display: flex;
   align-items: center;
@@ -404,7 +411,7 @@ input::placeholder {
   color: var(--muted);
 }
 
-/* 三个下拉等分这一行；文案用 short（状态/联机/分类），完整选项在弹出面板里。 */
+/* 四个下拉等分这一行；文案用 short（状态/联机/来源/分类），完整选项在弹出面板里。 */
 .sidebar-filter .filter-btn {
   flex: 1 1 0;
   min-width: 0;
@@ -679,6 +686,12 @@ input::placeholder {
   color: var(--danger);
 }
 
+.badge.source {
+  border-color: var(--tag-source-border);
+  background: var(--tag-source-bg);
+  color: var(--tag-source-text);
+}
+
 /* 分类小标签：只在右侧详情头部显示。 */
 .chip {
   flex: none;
@@ -756,6 +769,12 @@ input::placeholder {
   border-color: var(--tag-online-border);
   background: var(--tag-online-bg);
   color: var(--tag-online-text);
+}
+
+.tag.source {
+  border-color: var(--tag-source-border);
+  background: var(--tag-source-bg);
+  color: var(--tag-source-text);
 }
 
 .tag.muted {
@@ -1480,6 +1499,49 @@ button.row-title {
   white-space: pre-line;
 }
 
+/* 确认框里的待处理明细和下面的补充提示，都是公用弹窗的一部分。 */
+.modal-list {
+  margin-bottom: 12px;
+  padding: 8px 12px 8px 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  list-style: disc;
+  overflow-wrap: anywhere;
+}
+
+.modal-list li + li {
+  margin-top: 4px;
+}
+
+.modal-path {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: baseline;
+}
+
+.modal-path:hover:not(:disabled) {
+  background: none;
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
+.modal-note {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+
 .modal-field {
   display: block;
   margin-bottom: 12px;
@@ -1684,9 +1746,10 @@ button.row-title {
   overflow: auto;
 }
 
-/* 一项设置：左边名字，右边内容。 */
+/* 一项设置：左边名字，右边内容。按首行基线对齐，文字和控件都能对得上。 */
 .setting-group {
   display: flex;
+  align-items: baseline;
   gap: 14px;
 }
 
@@ -1697,7 +1760,6 @@ button.row-title {
 .setting-label {
   flex: none;
   width: 60px;
-  padding-top: 5px;
   color: var(--muted);
 }
 
@@ -1946,48 +2008,19 @@ button.row-title {
   line-height: 1;
 }
 
-/* 登录弹窗按 Client 端登录框的比例放大一档，仍沿用全局 4px 圆角。 */
-.modal.auth-dialog .modal-head {
-  height: auto;
-  padding: 18px 14px 8px 24px;
-  border-bottom: 0;
-}
-
-.modal.auth-dialog .modal-head h3 {
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.modal.auth-dialog .modal-head .icon {
-  width: 30px;
-  height: 30px;
-  border-color: transparent;
-  background: none;
-  color: var(--muted);
-}
-
-.modal.auth-dialog .modal-head .icon:hover {
-  background: var(--panel-hover);
-  color: var(--text);
-}
-
-.modal.auth-dialog .modal-head .icon svg {
-  width: 15px;
-  height: 15px;
-}
-
+/* 登录弹窗与其它弹窗共用标题栏和遮罩，只保留表单内容自己的间距。 */
 .auth-body {
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
   gap: 10px;
   min-height: 0;
-  padding: 8px 24px;
+  padding: 14px 16px 16px;
   overflow-y: auto;
 }
 
 .auth-body:last-child {
-  padding-bottom: 22px;
+  padding-bottom: 16px;
 }
 
 .auth-field {
@@ -2285,14 +2318,22 @@ img.auth-captcha-img {
 }
 
 /* ---- 设置里的账号页 ---- */
-.account-summary {
+.account-row {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 10px;
+}
+
+.account-row button {
+  flex: none;
+  height: 24px;
+  padding: 0 9px;
+  font-size: 12px;
 }
 
 .account-name {
-  font-size: 15px;
+  min-width: 0;
+  font-size: 13px;
   font-weight: 600;
   overflow-wrap: anywhere;
 }

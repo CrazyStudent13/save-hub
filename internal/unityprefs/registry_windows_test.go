@@ -43,6 +43,14 @@ func readTestValues(t *testing.T, key string) []Value {
 	return values
 }
 
+func TestRegistryDeleteRefusesUnsafeKey(t *testing.T) {
+	for _, key := range []string{"", "Software", `Software\Microsoft\SaveHub`, `Software\Vendor`} {
+		if err := Delete(key); err == nil {
+			t.Errorf("Delete(%q) should be refused", key)
+		}
+	}
+}
+
 func TestRegistryFindAndInspect(t *testing.T) {
 	product := "UnityGame"
 	key, vendor := newPrefsTestKey(t, product)

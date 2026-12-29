@@ -241,6 +241,16 @@ export interface GameView {
      * 多语言标题：语言代码 → 标题
      */
     "localizedNames": { [_ in string]?: string } | null;
+
+    /**
+     * 资料字段来自哪里：字段名 → 来源
+     */
+    "infoSources": { [_ in string]?: string } | null;
+
+    /**
+     * 最近一次向远端推送资料的结果
+     */
+    "infoPush": InfoPushView | null;
     "path": string;
 
     /**
@@ -340,6 +350,59 @@ export interface GameView {
      * gamemode 的判断：online=纯网游，hybrid=单机为主带在线模式，空=普通单机/未列入
      */
     "playMode": string;
+}
+
+/**
+ * InfoPushResult 是一次资料推送的结果。
+ */
+export interface InfoPushResult {
+    "gameId": string;
+    "name": string;
+    "status": string;
+    "enriched": boolean;
+    "remoteGameId": number;
+    "matchedBy": string;
+    "remoteName": string;
+}
+
+/**
+ * InfoPushView 是给界面看的最近一次资料推送结果。
+ */
+export interface InfoPushView {
+    "time": string;
+
+    /**
+     * matched：一致；conflict：有冲突；unmatched：远端未收录；created：已收录进远端
+     */
+    "status": string;
+    "remoteGameId": number;
+    "matchedBy": string;
+    "remoteName": string;
+}
+
+/**
+ * PurgeGameResult 是彻底删除一款游戏后的结果。
+ */
+export interface PurgeGameResult {
+    /**
+     * 删掉的本地存档目录（存在过的）
+     */
+    "deletedDirs": string[] | null;
+
+    /**
+     * 顺带删掉的空上级目录
+     */
+    "cleanedParents": string[] | null;
+
+    /**
+     * 一并删掉的备份存档数
+     */
+    "removedSnapshots": number;
+
+    /**
+     * 是否删掉了注册表存档
+     */
+    "removedRegistry": boolean;
 }
 
 /**
@@ -543,6 +606,19 @@ export interface SnapshotView {
      * 备份文件不在了
      */
     "missing": boolean;
+}
+
+/**
+ * SteamLibraryPushResult 是批量上传本机 Steam 库资料后的汇总。
+ */
+export interface SteamLibraryPushResult {
+    "total": number;
+    "matched": number;
+    "conflict": number;
+    "unmatched": number;
+    "created": number;
+    "enriched": number;
+    "skipped": number;
 }
 
 /**
