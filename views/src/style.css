@@ -1728,9 +1728,10 @@ button.row-title {
   overflow: auto;
 }
 
-/* 一项设置：左边名字，右边内容。 */
+/* 一项设置：左边名字，右边内容。按首行基线对齐，文字和控件都能对得上。 */
 .setting-group {
   display: flex;
+  align-items: baseline;
   gap: 14px;
 }
 
@@ -1741,7 +1742,6 @@ button.row-title {
 .setting-label {
   flex: none;
   width: 60px;
-  padding-top: 5px;
   color: var(--muted);
 }
 
@@ -2300,14 +2300,22 @@ img.auth-captcha-img {
 }
 
 /* ---- 设置里的账号页 ---- */
-.account-summary {
+.account-row {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 10px;
+}
+
+.account-row button {
+  flex: none;
+  height: 24px;
+  padding: 0 9px;
+  font-size: 12px;
 }
 
 .account-name {
-  font-size: 15px;
+  min-width: 0;
+  font-size: 13px;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
