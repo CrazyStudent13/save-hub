@@ -52,14 +52,66 @@ func TestSteamLocalizedNamesFromShard(t *testing.T) {
 	}
 }
 
+func TestSteamLocalizedNamesUsesChineseCommonName(t *testing.T) {
+	dir := t.TempDir()
+	appID := uint32(1506980)
+	shard := filepath.Join(dir, "appcache", "appinfo", fmt.Sprintf("appinfo_%02x.vdf", steamShardIndex(appID)))
+	if err := os.MkdirAll(filepath.Dir(shard), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	data := makeSteamShardWithDefaultName(appID, "葬花·暗黑桃花源", map[string]string{
+		"english": "Lay a Beauty to Rest",
+	})
+	if err := os.WriteFile(shard, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got := SteamLocalizedNames(dir, []string{strconv.FormatUint(uint64(appID), 10)})
+	names := got[strconv.FormatUint(uint64(appID), 10)]
+	if names["schinese"] != "葬花·暗黑桃花源" {
+		t.Errorf("schinese = %q, want the Chinese common/name", names["schinese"])
+	}
+	if names["english"] != "Lay a Beauty to Rest" {
+		t.Errorf("english = %q, want the name_localized title", names["english"])
+	}
+}
+
+func TestSteamLocalizedNamesIgnoresNonChineseCommonName(t *testing.T) {
+	dir := t.TempDir()
+	appID := uint32(1876890)
+	shard := filepath.Join(dir, "appcache", "appinfo", fmt.Sprintf("appinfo_%02x.vdf", steamShardIndex(appID)))
+	if err := os.MkdirAll(filepath.Dir(shard), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	data := makeSteamShardWithDefaultName(appID, "Sample Game", map[string]string{
+		"english": "Sample Game",
+	})
+	if err := os.WriteFile(shard, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got := SteamLocalizedNames(dir, []string{strconv.FormatUint(uint64(appID), 10)})
+	names := got[strconv.FormatUint(uint64(appID), 10)]
+	if _, ok := names["schinese"]; ok {
+		t.Errorf("schinese should stay empty for an English common/name, got %q", names["schinese"])
+	}
+}
+
 // makeSteamShard 造一份最小的 appinfo_XX.vdf：一个 App、一个 common/name_localized 对象。
 func makeSteamShard(appID uint32, names map[string]string) []byte {
+	return makeSteamShardWithDefaultName(appID, "", names)
+}
+
+func makeSteamShardWithDefaultName(appID uint32, defaultName string, names map[string]string) []byte {
 	langs := make([]string, 0, len(names))
 	for lang := range names {
 		langs = append(langs, lang)
 	}
 	sort.Strings(langs)
 	keys := append([]string{"appinfo", "common", "name_localized"}, langs...)
+	if defaultName != "" {
+		keys = append(keys, "name")
+	}
 	keyIndex := make(map[string]uint32, len(keys))
 	for i, key := range keys {
 		keyIndex[key] = uint32(i)
@@ -75,6 +127,12 @@ func makeSteamShard(appID uint32, names map[string]string) []byte {
 	key("appinfo")
 	vdf.WriteByte(0) // ChildObject common
 	key("common")
+	if defaultName != "" {
+		vdf.WriteByte(1) // String
+		key("name")
+		vdf.WriteString(defaultName)
+		vdf.WriteByte(0)
+	}
 	vdf.WriteByte(0) // ChildObject name_localized
 	key("name_localized")
 	for _, lang := range langs {

@@ -61,6 +61,52 @@ func TestRefreshLoadsLocalizedNamesAndKeepsRename(t *testing.T) {
 	}
 }
 
+func TestRefreshLinksSteamByInstallFolderAndUsesLocalizedNames(t *testing.T) {
+	f := newFixture(t)
+	const appID = "1876890"
+	install := filepath.Join(f.roots.Steam, "steamapps", "common", "ShortName")
+	f.write(filepath.Join(install, "ShortName.exe"), "x")
+	f.write(filepath.Join(f.roots.Steam, "steamapps", "appmanifest_"+appID+".acf"), `"AppState"
+{
+	"appid"		"1876890"
+	"name"		"商店全名"
+	"installdir"	"ShortName"
+}
+`)
+	saveDir := filepath.Join(f.roots.LocalLow, "Vendor", "ShortName")
+	f.write(filepath.Join(saveDir, "Player.log"), "log")
+	f.write(filepath.Join(saveDir, "slot1.sav"), "v1")
+
+	shard := []byte(makeLocalizedShard(1876890, map[string]string{
+		"schinese": "示例游戏",
+		"english":  "Sample Game",
+	}))
+	shardDir := filepath.Join(f.roots.Steam, "appcache", "appinfo")
+	if err := os.MkdirAll(shardDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(shardDir, "appinfo_6d.vdf"), shard, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := f.svc.Refresh(); err != nil {
+		t.Fatal(err)
+	}
+	g := f.byName("ShortName")
+	if g.SteamAppID != appID {
+		t.Errorf("SteamAppID = %q, want %q", g.SteamAppID, appID)
+	}
+	if g.Platform != "steam" {
+		t.Errorf("Platform = %q, want steam", g.Platform)
+	}
+	if filepath.Clean(g.InstallDir) != filepath.Clean(install) {
+		t.Errorf("InstallDir = %q, want %q", g.InstallDir, install)
+	}
+	if g.LocalizedNames["schinese"] != "示例游戏" {
+		t.Errorf("schinese = %q, want 示例游戏", g.LocalizedNames["schinese"])
+	}
+}
+
 func makeLocalizedShard(appID uint32, names map[string]string) []byte {
 	langs := make([]string, 0, len(names))
 	for lang := range names {
