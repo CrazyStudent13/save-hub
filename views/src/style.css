@@ -2338,6 +2338,32 @@ img.auth-captcha-img {
   overflow-wrap: anywhere;
 }
 
+.account-info {
+  overflow-wrap: anywhere;
+}
+
+.account-info-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.account-info-row .account-info {
+  min-width: 0;
+}
+
+.account-info-row button.icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  color: var(--muted);
+}
+
+.account-info-row button.icon:hover:not(:disabled) {
+  color: var(--text);
+}
+
 .account-service-row {
   display: flex;
   align-items: center;
