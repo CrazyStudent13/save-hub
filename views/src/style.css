@@ -665,6 +665,20 @@ input::placeholder {
   font-size: 12px;
 }
 
+/* 已经上传过资料的标识：只占一个小图标的位置，不抢眼；状态和时间看悬停提示。 */
+.uploaded-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--muted);
+  opacity: 0.75;
+}
+
+.uploaded-mark .ui-icon {
+  width: 12px;
+  height: 12px;
+}
+
 .game-list-empty {
   padding: 12px 10px;
   color: var(--muted);
@@ -1715,6 +1729,13 @@ button.row-title {
   min-height: 0;
 }
 
+/* 同步页用折叠板，高度跟着展开的面板走，但至少保持和其它设置页一样高。 */
+.settings-body.sync-page {
+  height: auto;
+  min-height: 380px;
+  max-height: 560px;
+}
+
 .settings-nav {
   flex: none;
   width: 112px;
@@ -1795,6 +1816,112 @@ button.row-title {
 .setting-error {
   color: var(--danger);
   white-space: pre-line;
+}
+
+/* 同步页：扁平折叠分组，和设置页其它地方共用同一套标签列、间距和提示样式。 */
+.sync-fold + .sync-fold {
+  border-top: 1px solid var(--border);
+}
+
+.sync-fold-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% + 12px);
+  height: auto;
+  min-height: 36px;
+  margin: 0 -6px;
+  padding: 7px 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  font-weight: 600;
+  text-align: left;
+}
+
+.sync-fold-head:hover:not(:disabled) {
+  background: var(--panel-hover);
+}
+
+.sync-fold-arrow {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+
+.sync-fold-head[aria-expanded='true'] .sync-fold-arrow {
+  transform: rotate(180deg);
+}
+
+.sync-fold-body {
+  padding: 2px 0 14px;
+}
+
+.sync-section-desc {
+  margin-bottom: 10px;
+  color: var(--muted);
+}
+
+.sync-rules {
+  margin: 0;
+  padding-left: 16px;
+  list-style: disc;
+  color: var(--muted);
+  line-height: 1.6;
+  user-select: text;
+}
+
+.sync-sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+
+/* 勾选行按顶行对齐，让左侧标签和复选框、文字在同一水平中线上。 */
+.sync-source-group {
+  align-items: flex-start;
+}
+
+.sync-source-group .setting-label,
+.sync-source {
+  line-height: 20px;
+}
+
+.sync-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 20px;
+}
+
+.sync-source input {
+  flex: none;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  accent-color: var(--accent);
+}
+
+.sync-placeholder {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--muted);
+}
+
+.sync-pending {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
 }
 
 .setting-actions {

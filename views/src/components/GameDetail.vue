@@ -65,7 +65,14 @@ function openMore(e: MouseEvent) {
 }
 const moreItems = computed<MenuItem[]>(() => [
   { label: '重命名…', action: () => emit('renameGame') },
-  { label: '推送资料到远端', action: () => emit('pushInfo') },
+  {
+    label: '推送资料到远端',
+    disabled: !props.game.uploadable,
+    title: props.game.uploadable
+      ? '把这款游戏的资料推送到远端比对'
+      : props.game.uploadBlockReason || '按当前同步规则不能同步到远端',
+    action: () => emit('pushInfo'),
+  },
   {
     label: props.game.installDir ? '重新指定安装目录…' : '指定安装目录…',
     action: () => emit('setInstallDir'),
@@ -256,6 +263,13 @@ const infoTags = computed<InfoTag[]>(() => {
     } else {
       tags.push({ label: push.status, title: when, tone: 'muted' })
     }
+  }
+  if (!props.game.uploadable) {
+    tags.push({
+      label: '资料不可同步',
+      title: props.game.uploadBlockReason || '按当前同步规则不能同步到远端',
+      tone: 'muted',
+    })
   }
   const engine = engineLabel[props.game.kind] ?? props.game.kind
   if (engine) tags.push({ label: engine, title: `引擎：${engine}`, tone: 'engine' })

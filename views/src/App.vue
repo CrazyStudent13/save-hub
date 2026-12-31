@@ -420,6 +420,15 @@ function refreshSettings() {
   loadSettings().catch((err) => notify(errText(err), 'error'))
 }
 
+// 同步规则改了之后，每款游戏「能不能同步资料」的标记跟着变，列表和设置都要刷新。
+async function onSyncRulesChanged() {
+  try {
+    await Promise.all([loadSettings(), load()])
+  } catch (err) {
+    notify(errText(err), 'error')
+  }
+}
+
 // 存放位置换过之后：照新启动一次的规矩重新嗅探一遍，再刷新列表和设置。
 async function onStorageChanged() {
   busy.value = true
@@ -475,13 +484,19 @@ async function onPushGameInfo(game: Game) {
 
 async function onPushSteamLibraryInfo() {
   if (!auth.signedIn) {
-    notify('请先登录账号后再上传 Steam 库资料', 'error')
+    notify('请先登录账号后再同步 Steam 库游戏资料', 'error')
     return
   }
   const ok = await run(async () => {
     const res = await Service.PushSteamLibraryInfo()
-    const skipped = res.skipped ? `，跳过 ${res.skipped} 款` : ''
-    return `已上传本机 Steam 库 ${res.total} 款游戏：一致 ${res.matched}，冲突 ${res.conflict}，新收录 ${res.created}，未收录 ${res.unmatched}，补齐资料 ${res.enriched}${skipped}`
+    const breakdown: string[] = []
+    if (res.skippedNotInstalled) breakdown.push(`未安装 ${res.skippedNotInstalled}`)
+    if (res.skippedIncomplete) breakdown.push(`资料不完整 ${res.skippedIncomplete}`)
+    const other = res.skipped - res.skippedNotInstalled - res.skippedIncomplete
+    if (other > 0) breakdown.push(`其他 ${other}`)
+    const detail = breakdown.length ? `（${breakdown.join('，')}）` : ''
+    const skipped = res.skipped ? `，跳过 ${res.skipped} 款${detail}` : ''
+    return `已同步本机 Steam 库 ${res.total} 款游戏资料：一致 ${res.matched}，冲突 ${res.conflict}，新收录 ${res.created}，未收录 ${res.unmatched}，补齐资料 ${res.enriched}${skipped}`
   })
   if (!ok) await refreshAuth()
 }
@@ -1040,8 +1055,8 @@ async function onRestoreFile(file: string) {
       <button
         class="icon"
         :disabled="busy"
-        title="把本机已安装的 Steam 游戏资料上传到远端比对（需要登录）"
-        aria-label="上传 Steam 库资料"
+        title="同步本机已安装且资料完整的 Steam 游戏资料到远端（需要登录，规则见 设置 → 同步 → 游戏信息同步）"
+        aria-label="同步 Steam 游戏资料"
         @click="onPushSteamLibraryInfo"
       >
         <UiIcon name="upload" />
@@ -1202,6 +1217,7 @@ async function onRestoreFile(file: string) {
       @close="settingsOpen = false"
       @changed="onStorageChanged"
       @saved="refreshSettings"
+      @sync-changed="onSyncRulesChanged"
       @notice="(message) => notify(message)"
       @error="(message) => notify(message, 'error')"
     />

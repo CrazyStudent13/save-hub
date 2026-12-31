@@ -11,9 +11,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/CrazyStudent13/save-hub/internal/auth"
+	"github.com/CrazyStudent13/save-hub/internal/config"
 	"github.com/CrazyStudent13/save-hub/internal/scan"
 	"github.com/CrazyStudent13/save-hub/internal/steamstore"
 	"github.com/CrazyStudent13/save-hub/internal/store"
@@ -49,23 +51,37 @@ type InfoPushResult struct {
 
 // SteamLibraryPushResult 是批量上传本机 Steam 库资料后的汇总。
 type SteamLibraryPushResult struct {
-	Total     int `json:"total"`
-	Matched   int `json:"matched"`
-	Conflict  int `json:"conflict"`
-	Unmatched int `json:"unmatched"`
-	Created   int `json:"created"`
-	Enriched  int `json:"enriched"`
-	Skipped   int `json:"skipped"`
+	Total               int `json:"total"`
+	Matched             int `json:"matched"`
+	Conflict            int `json:"conflict"`
+	Unmatched           int `json:"unmatched"`
+	Created             int `json:"created"`
+	Enriched            int `json:"enriched"`
+	Skipped             int `json:"skipped"`
+	SkippedNotInstalled int `json:"skippedNotInstalled"` // 跳过：Steam 清单里有但本机没装（空壳）
+	SkippedIncomplete   int `json:"skippedIncomplete"`   // 跳过：资料不完整，不满足同步规则
 }
 
-// 资料推送与图标上传的批量、并发和超时限制。
+// 资料推送、图标上传和完整性检查的限制。
 const (
-	infoPushBatchSize  = 200
-	iconUploadWorkers  = 4
-	maxIconUploadBytes = 2 << 20
-	iconUploadTimeout  = 45 * time.Second
-	iconStoragePath    = "game/icon"
+	infoPushBatchSize     = 200
+	iconUploadWorkers     = 4
+	maxIconUploadBytes    = 2 << 20
+	iconUploadTimeout     = 45 * time.Second
+	iconStoragePath       = "game/icon"
+	infoPushMinBaseFields = 4 // 基础资料 6 项里至少填 4 项
 )
+
+// pushAuth 取出当前登录会话；未登录时按固定规则拒绝上传。
+func (s *Service) pushAuth() (base, token string, err error) {
+	s.authMu.Lock()
+	base, token = s.authBaseURL, s.authToken
+	s.authMu.Unlock()
+	if strings.TrimSpace(token) == "" {
+		return "", "", errors.New("请先登录账号后再推送资料")
+	}
+	return base, token, nil
+}
 
 // PushGameInfo 把一款本地游戏的资料推送给远端比对，并记下结果和推送前的本地原版。
 func (s *Service) PushGameInfo(gameID string) (InfoPushResult, error) {
@@ -74,12 +90,24 @@ func (s *Service) PushGameInfo(gameID string) (InfoPushResult, error) {
 	if !ok {
 		return InfoPushResult{}, store.ErrNotFound
 	}
+	if _, _, err := s.pushAuth(); err != nil {
+		return InfoPushResult{}, err
+	}
+	if reason := s.uploadBlockReason(g); reason != "" {
+		return InfoPushResult{}, errors.New(reason)
+	}
 	item, err := buildInfoPushItem(g)
 	if err != nil {
 		return InfoPushResult{}, err
 	}
+	items := []auth.GameInfoPushItem{item}
+	// 先补 Steam 商店资料，再按固定的完整性规则检查；不完整就不发。
+	s.enrichSteamItems(items)
+	if reason := infoPushIncompleteReason(items[0]); reason != "" {
+		return InfoPushResult{}, fmt.Errorf("「%s」资料不完整，不能同步：%s", items[0].Name, reason)
+	}
 
-	resp, err := s.pushInfoItems([]auth.GameInfoPushItem{item}, []string{s.gameIconFile(g)})
+	resp, err := s.pushInfoItems(items, []string{s.gameIconFile(g)})
 	if err != nil {
 		return InfoPushResult{}, err
 	}
@@ -121,12 +149,19 @@ func (s *Service) PushGameInfo(gameID string) (InfoPushResult, error) {
 	}, nil
 }
 
-// PushSteamLibraryInfo 把本机所有 Steam 库清单里已安装的游戏资料批量发给远端比对。
+// PushSteamLibraryInfo 把本机 Steam 库清单里确实装着、资料完整的游戏资料批量发给远端比对。
+// 没装（只有清单记录）和资料不完整的会跳过并计数；推送成功后把结果记到本地对应的游戏条目上。
 func (s *Service) PushSteamLibraryInfo() (SteamLibraryPushResult, error) {
+	if _, _, err := s.pushAuth(); err != nil {
+		return SteamLibraryPushResult{}, err
+	}
+	if !s.uploadSourceAllowed(config.UploadSourceSteam) {
+		return SteamLibraryPushResult{}, errors.New("同步规则未允许 Steam 游戏，可在「设置 → 同步 → 游戏信息同步」里调整")
+	}
 	apps := scan.InstalledSteamApps(s.roots.Steam)
 	if len(apps) == 0 {
 		if strings.TrimSpace(s.roots.Steam) == "" {
-			return SteamLibraryPushResult{}, errors.New("没有找到本机 Steam 安装目录，无法上传 Steam 库资料")
+			return SteamLibraryPushResult{}, errors.New("没有找到本机 Steam 安装目录，无法同步 Steam 库游戏资料")
 		}
 		return SteamLibraryPushResult{}, errors.New("本机 Steam 库里没有找到已安装的游戏")
 	}
@@ -152,14 +187,20 @@ func (s *Service) PushSteamLibraryInfo() (SteamLibraryPushResult, error) {
 	}
 	items := make([]auth.GameInfoPushItem, 0, len(apps))
 	iconPaths := make([]string, 0, len(apps))
-	skipped := 0
+	var out SteamLibraryPushResult
 	for _, app := range apps {
 		if isNonGameSteamApp(app) {
 			continue
 		}
+		// 清单里有但安装目录不存在的是空壳，按固定规则不许上传。
+		if strings.TrimSpace(app.InstallDir) == "" || !installedOnDisk(app.InstallDir) {
+			out.Skipped++
+			out.SkippedNotInstalled++
+			continue
+		}
 		item, ok := buildSteamLibraryPushItem(app, localized[app.AppID])
 		if !ok {
-			skipped++
+			out.Skipped++
 			continue
 		}
 		items = append(items, item)
@@ -169,14 +210,29 @@ func (s *Service) PushSteamLibraryInfo() (SteamLibraryPushResult, error) {
 		}
 		iconPaths = append(iconPaths, iconPath)
 	}
-	if len(items) == 0 {
-		return SteamLibraryPushResult{}, errors.New("本机 Steam 库里没有可上传的游戏")
+	s.enrichSteamItems(items)
+	readyItems := make([]auth.GameInfoPushItem, 0, len(items))
+	readyIcons := make([]string, 0, len(items))
+	for i := range items {
+		if infoPushIncompleteReason(items[i]) != "" {
+			out.Skipped++
+			out.SkippedIncomplete++
+			continue
+		}
+		readyItems = append(readyItems, items[i])
+		readyIcons = append(readyIcons, iconPaths[i])
 	}
-	resp, err := s.pushInfoItems(items, iconPaths)
+	if len(readyItems) == 0 {
+		if out.Skipped == 0 {
+			return SteamLibraryPushResult{}, errors.New("本机 Steam 库里没有可同步的游戏")
+		}
+		return SteamLibraryPushResult{}, fmt.Errorf("本机 Steam 库里没有符合同步规则的游戏（跳过 %d 款）", out.Skipped)
+	}
+	resp, err := s.pushInfoItems(readyItems, readyIcons)
 	if err != nil {
 		return SteamLibraryPushResult{}, err
 	}
-	out := SteamLibraryPushResult{Total: len(items), Skipped: skipped}
+	out.Total = len(readyItems)
 	for _, r := range resp.Results {
 		switch r.Status {
 		case InfoPushMatched:
@@ -192,18 +248,66 @@ func (s *Service) PushSteamLibraryInfo() (SteamLibraryPushResult, error) {
 			out.Enriched++
 		}
 	}
+	if err := s.saveBulkInfoPush(readyItems, resp.Results); err != nil {
+		return SteamLibraryPushResult{}, fmt.Errorf("保存推送结果失败：%w", err)
+	}
 	return out, nil
 }
 
-// pushInfoItems 把资料分批发给远端比对；远端单次最多收 200 条。
-func (s *Service) pushInfoItems(items []auth.GameInfoPushItem, iconPaths []string) (auth.GameInfoPushResponse, error) {
-	s.authMu.Lock()
-	base, token := s.authBaseURL, s.authToken
-	s.authMu.Unlock()
-	if strings.TrimSpace(token) == "" {
-		return auth.GameInfoPushResponse{}, errors.New("请先登录账号后再推送资料")
+// saveBulkInfoPush 把批量推送的结果按 Steam AppID 记到本地对应的游戏条目上，列表里才看得到已同步标识。
+func (s *Service) saveBulkInfoPush(items []auth.GameInfoPushItem, results []auth.GameInfoPushResult) error {
+	if len(results) != len(items) {
+		return fmt.Errorf("远端返回的结果数量不对：%d / %d", len(results), len(items))
 	}
-	s.enrichSteamItems(items)
+	byAppID := make(map[string]auth.GameInfoPushResult, len(items))
+	for i, item := range items {
+		if item.SteamAppID > 0 {
+			byAppID[strconv.Itoa(item.SteamAppID)] = results[i]
+		}
+	}
+	if len(byAppID) == 0 {
+		return nil
+	}
+	now := time.Now()
+	return s.store.Update(func(lib *store.Library) error {
+		for i := range lib.Games {
+			g := &lib.Games[i]
+			appID := strings.TrimSpace(g.SteamAppID)
+			if appID == "" {
+				continue
+			}
+			res, ok := byAppID[appID]
+			if !ok {
+				continue
+			}
+			g.InfoPush = &store.InfoPushState{
+				PushedAt:     now,
+				Status:       res.Status,
+				RemoteGameID: res.GameID,
+				MatchedBy:    res.MatchedBy,
+				RemoteName:   res.RemoteName,
+				Original: store.InfoOriginal{
+					Name:           g.Name,
+					NameEdited:     g.NameEdited,
+					LocalizedNames: cloneStringMap(g.LocalizedNames),
+					InfoSources:    gameInfoSources(*g),
+					SteamAppID:     g.SteamAppID,
+				},
+			}
+		}
+		return nil
+	})
+}
+
+// pushInfoItems 把已经通过规则检查、补全过资料的条目分批发给远端比对；远端单次最多收 200 条。
+func (s *Service) pushInfoItems(items []auth.GameInfoPushItem, iconPaths []string) (auth.GameInfoPushResponse, error) {
+	base, token, err := s.pushAuth()
+	if err != nil {
+		return auth.GameInfoPushResponse{}, err
+	}
+	if len(items) == 0 {
+		return auth.GameInfoPushResponse{}, errors.New("没有可同步的资料")
+	}
 	client := auth.NewClient(base)
 	s.uploadInfoIcons(client, token, items, iconPaths)
 	var merged auth.GameInfoPushResponse
@@ -293,14 +397,14 @@ func validPushIconURL(u string) bool {
 	return strings.HasPrefix(u, "/profile/") || strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://")
 }
 
-// enrichSteamItems 给来自 Steam 且带 AppID 的条目补上商店资料；查不到就保持原样。
+// enrichSteamItems 给带 Steam AppID 的条目补上商店资料（改过名的 Steam 游戏也照补）；查不到就保持原样。
 func (s *Service) enrichSteamItems(items []auth.GameInfoPushItem) {
 	if s.steamMeta == nil {
 		return
 	}
 	ids := make([]int, 0, len(items))
 	for _, item := range items {
-		if item.Source == store.InfoSourceSteam && item.SteamAppID > 0 {
+		if item.SteamAppID > 0 && !slices.Contains(ids, item.SteamAppID) {
 			ids = append(ids, item.SteamAppID)
 		}
 	}
@@ -312,7 +416,7 @@ func (s *Service) enrichSteamItems(items []auth.GameInfoPushItem) {
 		return
 	}
 	for i := range items {
-		if items[i].Source != store.InfoSourceSteam {
+		if items[i].SteamAppID <= 0 {
 			continue
 		}
 		meta, ok := metas[items[i].SteamAppID]
@@ -368,8 +472,8 @@ func isNonGameSteamApp(app scan.SteamInstalledApp) bool {
 }
 
 func buildSteamLibraryPushItem(app scan.SteamInstalledApp, localized map[string]string) (auth.GameInfoPushItem, bool) {
-	id, err := strconv.Atoi(strings.TrimSpace(app.AppID))
-	if err != nil || id <= 0 || id > 2147483647 {
+	id, ok := parseSteamAppID(app.AppID)
+	if !ok {
 		return auth.GameInfoPushItem{}, false
 	}
 	primary := strings.TrimSpace(localized["schinese"])
@@ -411,11 +515,150 @@ func buildInfoPushItem(g store.Game) (auth.GameInfoPushItem, error) {
 		Name:   primary,
 		Source: gameInfoSources(g)[store.InfoFieldName],
 	}
-	if id, err := strconv.Atoi(strings.TrimSpace(g.SteamAppID)); err == nil && id > 0 && id <= 2147483647 {
+	if id, ok := parseSteamAppID(g.SteamAppID); ok {
 		item.SteamAppID = id
 	}
 	item.Aliases = pushAliases(g, names, primary)
 	return item, nil
+}
+
+// parseSteamAppID 校验并解析 Steam AppID 字符串；不合法的按没有处理。
+func parseSteamAppID(raw string) (int, bool) {
+	id, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || id <= 0 || id > 2147483647 {
+		return 0, false
+	}
+	return id, true
+}
+
+// installedOnDisk 判断安装目录此刻是否真的存在；同步规则要求游戏必须装在本机。
+func installedOnDisk(dir string) bool {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return false
+	}
+	info, err := os.Stat(dir)
+	return err == nil && info.IsDir()
+}
+
+// infoPushSource 返回游戏归属的可配置同步来源类别；目前只有带有效 Steam AppID 的游戏算 Steam 类。
+func infoPushSource(g store.Game) string {
+	if _, ok := parseSteamAppID(g.SteamAppID); ok {
+		return config.UploadSourceSteam
+	}
+	return ""
+}
+
+// uploadSourceAllowed 判断某个来源类别在当前同步规则里是否允许。
+func (s *Service) uploadSourceAllowed(source string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Contains(s.settings.Upload.EffectiveSources(), source)
+}
+
+// uploadBlockReason 返回游戏按同步规则不能推送资料的原因；能同步时返回空。
+// 这里只查本机就能判断的固定规则：来源类别是否允许、游戏是否真的装在本机。
+// 资料完整性要等补完 Steam 商店资料后才能检查，在真正推送时拦。
+func (s *Service) uploadBlockReason(g store.Game) string {
+	source := infoPushSource(g)
+	if source == "" {
+		return "目前只支持同步 Steam 游戏"
+	}
+	if !s.uploadSourceAllowed(source) {
+		return "同步规则未允许 Steam 游戏，可在「设置 → 同步 → 游戏信息同步」里调整"
+	}
+	if !installedOnDisk(g.InstallDir) {
+		return "游戏没有安装在本机（找不到安装目录），不能同步"
+	}
+	return ""
+}
+
+// infoPushIncompleteReason 按固定的完整性规则（方案 A）检查一条资料能否上传，完整时返回空：
+// 至少一种语言同时有标题和简介（标题取主名称和别名），且封面、首发日期、开发商、发行商、
+// 类型、支持语言这 6 项基础资料至少填 4 项，远端才能按语言检索和展示。
+func infoPushIncompleteReason(item auth.GameInfoPushItem) string {
+	desc := strings.TrimSpace(item.Description)
+	if desc == "" {
+		return "缺少游戏简介"
+	}
+	descLang := detectPushTextLang(desc)
+	if descLang == "" || !pushHasTitleInLang(item, descLang) {
+		return "缺少与简介同语言的标题"
+	}
+	filled := 0
+	for _, value := range []string{item.Cover, item.ReleaseDate, item.Developer, item.Publisher, item.Genres, item.Languages} {
+		if strings.TrimSpace(value) != "" {
+			filled++
+		}
+	}
+	if filled < infoPushMinBaseFields {
+		return fmt.Sprintf("基础资料只有 %d 项（至少需要 %d 项）", filled, infoPushMinBaseFields)
+	}
+	return ""
+}
+
+// pushHasTitleInLang 判断主名称或任一别名的主要语言是不是 lang。
+func pushHasTitleInLang(item auth.GameInfoPushItem, lang string) bool {
+	if detectPushTextLang(item.Name) == lang {
+		return true
+	}
+	for _, alias := range item.Aliases {
+		if detectPushTextLang(alias) == lang {
+			return true
+		}
+	}
+	return false
+}
+
+// detectPushTextLang 按主要文字识别一段资料的语言，返回 zh-Hans、zh-Hant、en、ja、ko 或空。
+// 判定口径和远端简介自动归类保持一致：英文按拉丁词数 × 2 计权，假名占比到 10% 才算日文。
+// 本地标题和简介都是本机抓来的，简繁不做细分，汉字为主就算简体中文。
+func detectPushTextLang(text string) string {
+	var han, kana, hangul, latinWords int
+	inLatin := false
+	for _, r := range text {
+		switch {
+		case unicode.Is(unicode.Hangul, r):
+			hangul++
+			inLatin = false
+		case unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r):
+			kana++
+			inLatin = false
+		case unicode.Is(unicode.Han, r):
+			han++
+			inLatin = false
+		case unicode.Is(unicode.Latin, r):
+			if !inLatin {
+				latinWords++
+			}
+			inLatin = true
+		default:
+			inLatin = false
+		}
+	}
+	if han+kana+hangul+latinWords == 0 {
+		return ""
+	}
+	jaActive := kana > 0 && kana*10 >= kana+han
+	japanese := 0
+	chinese := han
+	if jaActive {
+		japanese = kana + han
+		chinese = 0
+	}
+	korean := hangul
+	english := latinWords * 2
+	cjk := max(japanese, chinese, korean)
+	if cjk > 0 && cjk >= english {
+		if korean == cjk {
+			return "ko"
+		}
+		if japanese == cjk {
+			return "ja"
+		}
+		return "zh-Hans"
+	}
+	return "en"
 }
 
 func pushPrimaryName(g store.Game, names map[string]string) string {

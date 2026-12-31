@@ -338,6 +338,16 @@ export interface GameView {
      * 知不知道怎么启动这款游戏
      */
     "canLaunch": boolean;
+
+    /**
+     * 按同步规则（来源、已安装）能不能同步游戏资料到远端；资料完整性在推送时检查
+     */
+    "uploadable": boolean;
+
+    /**
+     * 不能同步资料的原因；能同步时为空
+     */
+    "uploadBlockReason": string;
     "localSize": number;
     "localFiles": number;
 
@@ -503,6 +513,11 @@ export interface SettingsView {
      */
     "aiApiKey": string;
     "aiModel": string;
+
+    /**
+     * 游戏信息同步允许的来源类别
+     */
+    "uploadSources": string[] | null;
     "storage": StorageInfo;
 
     /**
@@ -624,6 +639,16 @@ export interface SteamLibraryPushResult {
     "created": number;
     "enriched": number;
     "skipped": number;
+
+    /**
+     * 跳过：Steam 清单里有但本机没装（空壳）
+     */
+    "skippedNotInstalled": number;
+
+    /**
+     * 跳过：资料不完整，不满足同步规则
+     */
+    "skippedIncomplete": number;
 }
 
 /**

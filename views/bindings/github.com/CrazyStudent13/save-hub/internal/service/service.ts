@@ -234,7 +234,8 @@ export function PushGameInfo(gameID: string): $CancellablePromise<$models.InfoPu
 }
 
 /**
- * PushSteamLibraryInfo 把本机所有 Steam 库清单里已安装的游戏资料批量发给远端比对。
+ * PushSteamLibraryInfo 把本机 Steam 库清单里确实装着、资料完整的游戏资料批量发给远端比对。
+ * 没装（只有清单记录）和资料不完整的会跳过并计数；推送成功后把结果记到本地对应的游戏条目上。
  */
 export function PushSteamLibraryInfo(): $CancellablePromise<$models.SteamLibraryPushResult> {
     return $Call.ByID(2508095422);
@@ -386,6 +387,15 @@ export function SetInstallDir(gameID: string, dir: string): $CancellablePromise<
  */
 export function SetTheme(theme: string): $CancellablePromise<void> {
     return $Call.ByID(1303339804, theme);
+}
+
+/**
+ * SetUploadRules 保存游戏信息同步规则里可配置的部分：允许同步的游戏来源类别。
+ * 固定规则（必须登录、只同步本机已安装的游戏、资料完整性）始终生效，不能在这里关掉。
+ * 设置不能落盘时只在本次运行内有效（和主题一样）。
+ */
+export function SetUploadRules(sources: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(3047606361, sources);
 }
 
 /**

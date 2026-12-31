@@ -2,7 +2,7 @@
 // 右键菜单：在给定的位置摆一列按钮。点哪里都关，点中的项通过 pick 告诉父组件。
 import { nextTick, onMounted, ref } from 'vue'
 
-export type MenuItem = { label: string; danger?: boolean; disabled?: boolean; action: () => void }
+export type MenuItem = { label: string; danger?: boolean; disabled?: boolean; title?: string; action: () => void }
 
 const props = defineProps<{ x: number; y: number; items: MenuItem[] }>()
 const emit = defineEmits<{ close: [] }>()
@@ -47,6 +47,7 @@ function placement() {
           class="menu-item"
           :class="{ danger: item.danger }"
           :disabled="item.disabled"
+          :title="item.title"
           role="menuitem"
           @click="pick(item)"
         >
