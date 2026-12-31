@@ -3,6 +3,7 @@ package scan
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -116,6 +117,19 @@ func existingClaimsInstall(existing []Candidate, installDir string) bool {
 		}
 	}
 	return false
+}
+
+// InstallSaveDirs 汇总嗅探器认得的、一个安装目录里可能放存档的位置，按可信度从高到低：
+// SaveDirsInInstall 找的顶层存档文件夹和 Unity 数据目录里的存档，再加 RPG Maker 的存档目录
+// （www\save 这类两层深的）。「添加游戏」弹窗用它给存档目录挑默认值；嗅探本身不走这里。
+func InstallSaveDirs(installDir string) []string {
+	out := SaveDirsInInstall(installDir)
+	if hasRPGMakerMarkers(installDir) {
+		if d := detectRPGMaker(installDir); d != "" && !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // pickInstallSaveDir 在安装目录顶层找最像当前存档的文件夹。名字像存档、里面确实有

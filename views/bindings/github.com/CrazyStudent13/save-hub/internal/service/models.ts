@@ -53,6 +53,24 @@ export interface AIProgress {
     "time"?: string;
 }
 
+/**
+ * AddGameResult 是添加游戏的结果：加进去（或者本来就在库里）的那条、它是不是本来就在，
+ * 以及这次给它的存档目录是按哪条规矩来的。
+ */
+export interface AddGameResult {
+    "game": GameView;
+
+    /**
+     * 这个存档目录本来就在库里：没有新建，只把缺的安装目录和启动程序补上
+     */
+    "existed": boolean;
+
+    /**
+     * 存档目录按哪条规矩来的：install、user 或 folder（见 InspectGameFolder）；Existed 时为空
+     */
+    "saveDirFrom": string;
+}
+
 export interface AuthActionResult {
     "error": AuthFailure | null;
 }
@@ -228,6 +246,56 @@ export interface DataDirCheck {
      */
     "free": number;
     "problems": string[] | null;
+}
+
+/**
+ * GameFolderInfo 是选好一个游戏文件夹后，弹窗里要显示的东西。
+ */
+export interface GameFolderInfo {
+    /**
+     * 游戏文件夹
+     */
+    "dir": string;
+
+    /**
+     * 顶层能当主程序运行的程序，最像的在前；一个都没有时为空
+     */
+    "exes": string[] | null;
+
+    /**
+     * 默认选中的启动程序
+     */
+    "launchExe": string;
+
+    /**
+     * LaunchExe 是按「顶层最大的」猜的，名字和游戏对不上
+     */
+    "guess": boolean;
+
+    /**
+     * 按引擎的通用规矩找到的存档目录，最可能的在前
+     */
+    "saveDirs": SaveDirOption[] | null;
+
+    /**
+     * 建议的存档目录：找到了就是找到的第一个，没找到就是游戏文件夹本身
+     */
+    "saveDir": string;
+
+    /**
+     * SaveDir 是按哪条规矩来的：install、user 或 folder
+     */
+    "saveDirFrom": string;
+
+    /**
+     * 存档目录现在的大小
+     */
+    "saveDirBytes": number;
+
+    /**
+     * 存档目录超过了单份上限，这样加进来备份不了
+     */
+    "tooLarge": boolean;
 }
 
 /**
@@ -483,6 +551,18 @@ export interface RestoreResult {
      * 恢复成功了，但有事要告诉用户
      */
     "warning": string;
+}
+
+/**
+ * SaveDirOption 是找到的一个存档目录和它的来历。
+ */
+export interface SaveDirOption {
+    "path": string;
+
+    /**
+     * install 或 user，见上面的说明
+     */
+    "from": string;
 }
 
 /**

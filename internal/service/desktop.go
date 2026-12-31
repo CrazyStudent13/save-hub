@@ -36,6 +36,18 @@ func (s *Service) PickFolder() (string, error) {
 	return s.pickFolder("选择存档目录", s.roots.Documents)
 }
 
+// PickGameFolder 弹出系统的「选择文件夹」对话框，让用户挑游戏自己的文件夹（「添加游戏」用）。
+// startDir 是打开时所在的目录，空串就从用户目录开始。用户取消时返回空串。
+func (s *Service) PickGameFolder(startDir string) (string, error) {
+	if s.pickFolder == nil {
+		return "", errors.New("没有接上文件夹选择对话框")
+	}
+	if strings.TrimSpace(startDir) == "" {
+		startDir = s.roots.Home
+	}
+	return s.pickFolder("选择游戏文件夹", startDir)
+}
+
 // links 是界面上能点开的几个网址。「关于」页按名字引用，界面不自己拼网址。
 var links = map[string]string{
 	"site": "https://savehub.cn",                         // 站点

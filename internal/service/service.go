@@ -502,43 +502,17 @@ func (s *Service) AddGame(path string) (GameView, error) {
 	if abs == "" || abs == "." || !filepath.IsAbs(abs) {
 		return GameView{}, errors.New("存档目录必须是一个完整的绝对路径")
 	}
-	info, err := os.Stat(abs)
-	if err != nil || !info.IsDir() {
+	if !dirExists(abs) {
 		return GameView{}, fmt.Errorf("不是一个存在的文件夹：%s", path)
 	}
 	if err := s.checkSaveDir(abs); err != nil {
 		return GameView{}, err
 	}
-	key := scan.NormPath(abs)
-	// 用户亲手加回来的游戏，之后嗅探到也要照常更新它的信息，所以从忽略列表里拿掉。
-	if slices.Contains(s.store.Library().Ignored, key) {
-		if err := s.store.Unignore(key); err != nil {
-			return GameView{}, err
-		}
-	}
-	games := s.store.Library().Games
-	if i := slices.IndexFunc(games, func(g store.Game) bool {
-		return slices.ContainsFunc(g.SavePaths(), func(p string) bool { return scan.NormPath(p) == key })
-	}); i >= 0 {
+	if existing, ok := s.gameWithSaveDir(abs); ok {
 		procs, _ := s.loadProcs()
-		return s.view(games[i], procs), nil
+		return s.view(existing, procs), nil
 	}
-	g, err := s.store.AddGame(store.Game{
-		ID:          store.NewID(),
-		Name:        filepath.Base(abs),
-		Path:        abs,
-		Source:      store.SourceManual,
-		Trusted:     true,
-		ExeNames:    []string{},
-		InstallExes: []string{},
-		Slots:       store.DefaultSlots(),
-		Snapshots:   []store.Snapshot{},
-	})
-	if err != nil {
-		return GameView{}, err
-	}
-	procs, _ := s.loadProcs()
-	return s.view(g, procs), nil
+	return s.addGameEntry(manualGame(abs, abs, ""))
 }
 
 // RemoveGame 把游戏移出库，之后嗅探到它的目录也不再自动加回来。

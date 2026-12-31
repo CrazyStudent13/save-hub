@@ -18,6 +18,17 @@ export function AddGame(path: string): $CancellablePromise<$models.GameView> {
 }
 
 /**
+ * AddGameFromFolder 是「添加游戏」弹窗点「添加」时做的。folder 是游戏自己的文件夹，启动程序从这里找；
+ * launchExe 是选定的启动程序，空串让它每次自动判断。
+ * 存档目录不用玩家填：按引擎的通用规矩找一个（见 findSaveDirs），找不到就先拿游戏文件夹本身，
+ * 玩家之后在详情页用「改位置…」改。
+ * 这个存档目录已经在库里时不另建一条，只把缺的安装目录和启动程序补上。
+ */
+export function AddGameFromFolder(folder: string, launchExe: string): $CancellablePromise<$models.AddGameResult> {
+    return $Call.ByID(2457612354, folder, launchExe);
+}
+
+/**
  * AddSlot 给游戏加一个空插槽。
  */
 export function AddSlot(gameID: string): $CancellablePromise<void> {
@@ -152,6 +163,20 @@ export function GetSettings(): $CancellablePromise<$models.SettingsView> {
 }
 
 /**
+ * InspectGameFolder 看一个游戏文件夹里有什么：能启动的程序在哪、存档可能放在哪。只读，不改任何东西。
+ */
+export function InspectGameFolder(path: string): $CancellablePromise<$models.GameFolderInfo> {
+    return $Call.ByID(4127943893, path);
+}
+
+/**
+ * LaunchChoices 告诉界面这款游戏现在点「启动」会运行哪个程序、有哪些可选的。不启动，也不改任何东西。
+ */
+export function LaunchChoices(gameID: string): $CancellablePromise<$models.LaunchResult> {
+    return $Call.ByID(4037013778, gameID);
+}
+
+/**
  * LaunchGame 启动一款游戏。Steam 游戏走 steam:// 协议，让 Steam 自己处理 DRM 和更新；
  * 其他游戏运行安装目录里的一个 exe，挑法见 chooseLauncher：玩家指定过的优先，其次名字和
  * 游戏名对得上的，最后才是顶层最大的那个。
@@ -212,6 +237,14 @@ export function PickDataDir(): $CancellablePromise<string> {
  */
 export function PickFolder(): $CancellablePromise<string> {
     return $Call.ByID(2789046844);
+}
+
+/**
+ * PickGameFolder 弹出系统的「选择文件夹」对话框，让用户挑游戏自己的文件夹（「添加游戏」用）。
+ * startDir 是打开时所在的目录，空串就从用户目录开始。用户取消时返回空串。
+ */
+export function PickGameFolder(startDir: string): $CancellablePromise<string> {
+    return $Call.ByID(1109606770, startDir);
 }
 
 /**

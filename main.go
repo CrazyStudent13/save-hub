@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -109,6 +110,33 @@ func main() {
 		MinHeight:        560,
 		URL:              "/",
 		BackgroundColour: background(svc.IsDark()),
+		// 允许把文件从资源管理器拖进窗口。只有拖到界面上标了投放目标的元素上才会被接收，
+		// 拖到别处的会被拦下，不会像浏览器那样把窗口导航到那个文件（见 views/src/App.vue）。
+		EnableFileDrop: true,
+	})
+
+	// 拖进来的文件路径先到 Go，再转给界面：拖的是文件夹就用它，拖的是单个文件（比如游戏主程序 exe）
+	// 就换成它所在的文件夹；读不到的丢掉，重复的只留一个。
+	// 拖到了哪个投放目标上一并带过去，值就是那个元素的 data-file-drop-target。
+	window.OnWindowEvent(events.Common.WindowFilesDropped, func(ev *application.WindowEvent) {
+		files := []string{}
+		for _, p := range ev.Context().DroppedFiles() {
+			info, err := os.Stat(p)
+			if err != nil {
+				continue
+			}
+			if !info.IsDir() {
+				p = filepath.Dir(p)
+			}
+			if !slices.Contains(files, p) {
+				files = append(files, p)
+			}
+		}
+		target := ""
+		if d := ev.Context().DropTargetDetails(); d != nil {
+			target = d.Attributes["data-file-drop-target"]
+		}
+		app.Event.Emit("savehub:file-drop", droppedFiles{Files: files, Target: target})
 	})
 
 	svc.SetFolderPicker(func(title, startDir string) (string, error) {
@@ -140,6 +168,12 @@ func main() {
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// droppedFiles 是转给界面的「刚才拖进来了什么」。
+type droppedFiles struct {
+	Files  []string `json:"files"`
+	Target string   `json:"target"` // 拖到了哪个投放目标上；没落在目标上时为空
 }
 
 // openStore 打开 dataDir 下的应用存储。打不开也不拦着应用启动：原因会经由服务报给界面。

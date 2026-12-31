@@ -9,6 +9,7 @@ export {
 export type {
     AIItem,
     AIProgress,
+    AddGameResult,
     AuthActionResult,
     AuthCaptchaView,
     AuthFailure,
@@ -23,6 +24,7 @@ export type {
     CategoryView,
     ChangeResult,
     DataDirCheck,
+    GameFolderInfo,
     GameView,
     InfoPushResult,
     InfoPushView,
@@ -30,6 +32,7 @@ export type {
     PurgeGameResult,
     RefreshResult,
     RestoreResult,
+    SaveDirOption,
     SaveSlotView,
     SettingsView,
     SnapshotFile,
