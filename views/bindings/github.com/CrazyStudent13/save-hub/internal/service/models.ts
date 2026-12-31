@@ -158,6 +158,11 @@ export interface AuthUser {
     "nickName": string;
     "email": string;
     "avatar": string;
+
+    /**
+     * 账号注册时间，已转成本地时间
+     */
+    "createTime": string;
     "roles": string[] | null;
 }
 

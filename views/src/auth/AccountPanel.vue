@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { errText } from '../api'
+import { copyText } from '../clipboard'
+import UiIcon from '../components/UiIcon.vue'
 import { auth, authDisplayName, authServiceConfigVisible, logout, setBaseUrl } from './useAuth'
 
 const emit = defineEmits<{
@@ -11,6 +13,17 @@ const emit = defineEmits<{
 const baseInput = ref(auth.baseUrl)
 const saving = ref(false)
 const loggingOut = ref(false)
+
+const email = computed(() => (auth.user?.email ?? '').trim())
+
+async function copyEmail() {
+  if (!email.value) return
+  if (await copyText(email.value)) {
+    emit('notice', '已复制邮箱')
+  } else {
+    emit('error', '复制邮箱失败，请手动选中邮箱复制')
+  }
+}
 
 watch(
   () => auth.baseUrl,
@@ -78,6 +91,32 @@ async function onLogout() {
       </template>
     </div>
   </div>
+
+  <template v-if="auth.signedIn">
+    <div class="setting-group">
+      <div class="setting-label">邮箱</div>
+      <div class="setting-value">
+        <div class="account-info-row">
+          <span class="account-info selectable">{{ email || '未绑定' }}</span>
+          <button
+            v-if="email"
+            class="icon account-copy"
+            title="复制邮箱"
+            aria-label="复制邮箱"
+            @click="copyEmail"
+          >
+            <UiIcon name="copy" />
+          </button>
+        </div>
+      </div>
+    </div>
+    <div class="setting-group">
+      <div class="setting-label">注册时间</div>
+      <div class="setting-value">
+        <div class="account-info selectable">{{ auth.user?.createTime || '未知' }}</div>
+      </div>
+    </div>
+  </template>
 
   <div v-if="authServiceConfigVisible" class="setting-group">
     <div class="setting-label">登录服务</div>

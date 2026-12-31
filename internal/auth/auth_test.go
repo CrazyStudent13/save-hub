@@ -298,7 +298,7 @@ func TestGetInfoParsesRolesAndPermissions(t *testing.T) {
 		gotAuth = r.Header.Get("Authorization")
 		_, _ = w.Write([]byte(`{
 			"code":200,"msg":"操作成功",
-			"user":{"userId":7,"userName":"alice","nickName":"小 A","email":"a@b.co","avatar":"/a.png","password":"hidden"},
+			"user":{"userId":7,"userName":"alice","nickName":"小 A","email":"a@b.co","avatar":"/a.png","createTime":"2026-12-28T06:23:45.000Z","password":"hidden"},
 			"roles":["admin",{"roleKey":"user"}],
 			"permissions":["a:b"]
 		}`))
@@ -312,7 +312,7 @@ func TestGetInfoParsesRolesAndPermissions(t *testing.T) {
 	if gotAuth != "Bearer tok-9" {
 		t.Errorf("Authorization = %q", gotAuth)
 	}
-	if info.User.UserID != 7 || info.User.UserName != "alice" || info.User.NickName != "小 A" || info.User.Email != "a@b.co" || info.User.Avatar != "/a.png" {
+	if info.User.UserID != 7 || info.User.UserName != "alice" || info.User.NickName != "小 A" || info.User.Email != "a@b.co" || info.User.Avatar != "/a.png" || info.User.CreateTime != "2026-12-28T06:23:45.000Z" {
 		t.Errorf("user = %+v", info.User)
 	}
 	if len(info.Roles) != 2 || info.Roles[0] != "admin" || info.Roles[1] != "user" {

@@ -158,11 +158,12 @@ type RegisterConfig struct {
 }
 
 type User struct {
-	UserID   int64  `json:"userId"`
-	UserName string `json:"userName"`
-	NickName string `json:"nickName"`
-	Email    string `json:"email"`
-	Avatar   string `json:"avatar"`
+	UserID     int64  `json:"userId"`
+	UserName   string `json:"userName"`
+	NickName   string `json:"nickName"`
+	Email      string `json:"email"`
+	Avatar     string `json:"avatar"`
+	CreateTime string `json:"createTime"`
 }
 
 type Info struct {
