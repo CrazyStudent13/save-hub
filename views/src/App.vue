@@ -1190,7 +1190,7 @@ async function onRestoreFile(file: string) {
           aria-label="切换游戏名称的显示语言"
         />
       </div>
-      <button :disabled="busy" title="重新在本机找一遍存档目录" @click="onRefresh">重新嗅探</button>
+      <button :disabled="busy || !!storage?.notice" title="重新在本机找一遍存档目录" @click="onRefresh">重新嗅探</button>
       <button :disabled="busy" title="把没扫到的游戏加进来：拖进游戏文件夹，确认启动程序" @click="onAddGame">添加游戏</button>
       <button
         class="icon"
@@ -1326,7 +1326,7 @@ async function onRestoreFile(file: string) {
             没有在本机找到存档目录。可以重新找一遍，或者点「添加游戏」把游戏文件夹拖进来。
           </p>
           <div v-if="!busy && !games.length" class="page-actions">
-            <button class="primary" @click="onRefresh">重新嗅探</button>
+            <button class="primary" :disabled="!!storage?.notice" @click="onRefresh">重新嗅探</button>
             <button @click="onAddGame">添加游戏</button>
           </div>
         </div>

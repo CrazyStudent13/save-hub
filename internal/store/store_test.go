@@ -86,6 +86,38 @@ func TestOpenFresh(t *testing.T) {
 	}
 }
 
+// 更新版本的 SaveHub 建的库：打开时连 snapshots 目录都不建，一个字节都不写。
+func TestOpenNewerLibraryCreatesNoDirectories(t *testing.T) {
+	root := t.TempDir()
+	lib := map[string]any{
+		"version": libraryVersion + 1,
+		"games": []any{map[string]any{
+			"id": "abc", "name": "Newer", "path": "p", "slots": []any{}, "snapshots": []any{},
+		}},
+	}
+	data, err := json.Marshal(lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(IndexPath(root), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(root)
+	if err != nil {
+		t.Fatalf("a newer library must still open: %v", err)
+	}
+	if !errors.Is(s.ReadOnly(), ErrNewerLibrary) {
+		t.Fatalf("ReadOnly() = %v, want ErrNewerLibrary", s.ReadOnly())
+	}
+	if _, err := os.Stat(filepath.Join(root, snapshotsDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the snapshots dir must not be created for a read-only library, stat err = %v", err)
+	}
+	if got, err := os.ReadFile(IndexPath(root)); err != nil || string(got) != string(data) {
+		t.Errorf("the index changed: %s (err %v)", got, err)
+	}
+}
+
 func TestOpenRejectsCorruptIndex(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, indexName), []byte("{not json"), 0o644); err != nil {

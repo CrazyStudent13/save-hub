@@ -317,9 +317,6 @@ func (s *Store) Err() error {
 
 // Open 打开（必要时创建）root 下的存储。
 func Open(root string) (*Store, error) {
-	if err := os.MkdirAll(filepath.Join(root, snapshotsDir), 0o755); err != nil {
-		return nil, fmt.Errorf("创建存储目录失败：%w", err)
-	}
 	index := filepath.Join(root, indexName)
 	lib := Library{Version: libraryVersion}
 	onDiskVersion := libraryVersion
@@ -341,6 +338,12 @@ func Open(root string) (*Store, error) {
 	if onDiskVersion > libraryVersion {
 		st.readOnly = fmt.Errorf("%w（格式版本 %d，这个版本只认到 %d）。为了不弄坏它，这次只能查看，不能改动；请升级 SaveHub",
 			ErrNewerLibrary, onDiskVersion, libraryVersion)
+	}
+	// 只读库一个字节都不写：连快照目录也不建，留着原样。
+	if st.readOnly == nil {
+		if err := os.MkdirAll(filepath.Join(root, snapshotsDir), 0o755); err != nil {
+			return nil, fmt.Errorf("创建存储目录失败：%w", err)
+		}
 	}
 	// 旧版把一份备份存成一个 zip 包、界面摆很多存档位；打开时把这些旧格式搬到现在这个样子。
 	if err := st.migrate(onDiskVersion); err != nil {

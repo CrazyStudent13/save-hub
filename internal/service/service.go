@@ -193,6 +193,10 @@ func (s *Service) ListGames() ([]GameView, error) {
 // Refresh 嗅探一遍本机，把新发现的目录加进库、把已有条目的信息补全。
 // 用户移除过的目录不会加回来。
 func (s *Service) Refresh() (RefreshResult, error) {
+	// 只读库不嗅探：扫完全盘才在写库时报错，白费一遍功夫还让人以为能写。
+	if err := s.store.ReadOnly(); err != nil {
+		return RefreshResult{}, err
+	}
 	// 磁盘上的目录名猜安装位置，装没装的判断、启动和图标都用它，一趟猜完共用。
 	guesses := s.guessDirs()
 	// guesses 也拿去认安装目录里的 RPG Maker 游戏（存档在 www\save / save 这类位置）。
