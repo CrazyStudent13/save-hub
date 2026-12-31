@@ -119,9 +119,9 @@ const purgeTitle = computed(() => {
     return `游戏正在运行（${props.game.running.join('、')}），先退出游戏再${props.game.installState === 'installed' ? '删除' : '清理'}`
   }
   if (props.game.installState === 'installed') {
-    return '删除存档与备份：清空本地存档、注册表存档和全部备份，不卸载游戏'
+    return '删除存档与备份：本地存档放进回收站，注册表存档和全部备份直接删除，不卸载游戏'
   }
-  return '清理残留数据：清空本地存档、注册表存档和全部备份，不删游戏安装目录'
+  return '清理残留数据：本地存档放进回收站，注册表存档和全部备份直接删除，不删游戏安装目录'
 })
 
 function openInstallDir() {
