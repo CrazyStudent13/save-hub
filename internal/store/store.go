@@ -292,11 +292,16 @@ func upgrade(l *Library) {
 
 // Store 是打开了的应用存储。
 type Store struct {
-	mu   sync.Mutex
-	root string
-	lib  Library
-	err  error // 不为零表示存储没打开，所有操作都直接报这个错
+	mu       sync.Mutex
+	root     string
+	lib      Library
+	err      error // 不为零表示存储没打开，所有操作都直接报这个错
+	readOnly error // 不为零表示库是更新版本的 SaveHub 建的：读照常，写一律报这个错
 }
+
+// ErrNewerLibrary 表示存档库是更新版本的 SaveHub 创建的。旧版本写下去会把它不认识的字段丢掉，
+// 所以遇到这种库整个只读，让用户先升级。
+var ErrNewerLibrary = errors.New("存档库是更新版本的 SaveHub 创建的")
 
 // Broken 返回一个没打开的存储。应用照常启动，只是每个操作都会把 err 报给界面，
 // 界面据此提示用户，而不是一启动就崩掉或者悄悄拿一个空库当没事。
@@ -332,11 +337,21 @@ func Open(root string) (*Store, error) {
 	upgrade(&lib)
 	normalize(&lib)
 	st := &Store{root: root, lib: lib}
+	if onDiskVersion > libraryVersion {
+		st.readOnly = fmt.Errorf("%w（格式版本 %d，这个版本只认到 %d）。为了不弄坏它，这次只能查看，不能改动；请升级 SaveHub",
+			ErrNewerLibrary, onDiskVersion, libraryVersion)
+	}
 	// 旧版把一份备份存成一个 zip 包、界面摆很多存档位；打开时把这些旧格式搬到现在这个样子。
 	if err := st.migrate(onDiskVersion); err != nil {
 		return nil, err
 	}
 	return st, nil
+}
+
+// ReadOnly 返回库只读的原因；可以正常读写时为 nil。只读时列游戏、看备份都照常，
+// 所有会改动库的操作都报这个错。
+func (s *Store) ReadOnly() error {
+	return s.readOnly
 }
 
 // ReadIndex 读 root 下的索引，不创建、不写入任何东西。没有索引时返回的错误满足 os.ErrNotExist。
@@ -370,7 +385,7 @@ func IconsPath(root string) string { return filepath.Join(root, "icons") }
 func (s *Store) Adopt(other *Store) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.root, s.lib, s.err = other.root, other.lib, other.err
+	s.root, s.lib, s.err, s.readOnly = other.root, other.lib, other.err, other.readOnly
 }
 
 // Root 返回存储根目录。
@@ -395,6 +410,9 @@ func (s *Store) Update(fn func(*Library) error) error {
 	if s.err != nil {
 		return s.err
 	}
+	if s.readOnly != nil {
+		return s.readOnly
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next, err := cloneLibrary(s.lib)
@@ -417,6 +435,9 @@ func (s *Store) Update(fn func(*Library) error) error {
 func (s *Store) TempDir() (string, error) {
 	if s.err != nil {
 		return "", s.err
+	}
+	if s.readOnly != nil {
+		return "", s.readOnly
 	}
 	return os.MkdirTemp(s.SnapshotsDir(), tempPrefix+"*")
 }

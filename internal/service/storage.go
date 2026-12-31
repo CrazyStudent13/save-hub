@@ -279,8 +279,12 @@ func (s *Service) endChange() {
 	s.mu.Unlock()
 }
 
-// beginOp 在备份、恢复之前调用：正在换存放位置时不接。配对调用 endOp。
+// beginOp 在备份、恢复、清理之前调用：正在换存放位置时不接；库是更新版本建的、只读时也不接，
+// 免得清理删到一半才发现库里的记录删不掉。配对调用 endOp。
 func (s *Service) beginOp() error {
+	if err := s.store.ReadOnly(); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.changing {

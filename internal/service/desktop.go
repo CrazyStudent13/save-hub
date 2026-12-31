@@ -13,10 +13,11 @@ import (
 
 // StorageInfo 是应用自己的存储目录的概况。
 type StorageInfo struct {
-	Root  string `json:"root"`
-	Count int    `json:"count"` // 快照份数
-	Used  int64  `json:"used"`  // 快照文件总共占的字节
-	Free  int64  `json:"free"`  // 所在磁盘的剩余字节数，查不到时为 -1
+	Root   string `json:"root"`
+	Count  int    `json:"count"`  // 快照份数
+	Used   int64  `json:"used"`   // 快照文件总共占的字节
+	Free   int64  `json:"free"`   // 所在磁盘的剩余字节数，查不到时为 -1
+	Notice string `json:"notice"` // 要一直挂着的提醒，比如库是更新版本建的、这次只能看；正常时为空
 }
 
 // SetFolderPicker 接上系统的「选择文件夹」对话框，参数是对话框的标题和打开时所在的目录。
@@ -88,6 +89,9 @@ func (s *Service) Storage() (StorageInfo, error) {
 		return StorageInfo{}, err
 	}
 	info := StorageInfo{Root: s.store.Root(), Free: diskFree(s.store.Root())}
+	if ro := s.store.ReadOnly(); ro != nil {
+		info.Notice = ro.Error()
+	}
 	entries, err := os.ReadDir(s.store.SnapshotsDir())
 	if err != nil {
 		return info, err

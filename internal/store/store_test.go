@@ -592,3 +592,77 @@ func TestCleanTempDirsRemovesOnlyTempFolders(t *testing.T) {
 		t.Errorf("CleanTempDirs on a broken store = %d, want 0", got)
 	}
 }
+
+// 更新版本的 SaveHub 建的库照样能打开、能看，但一个字节都不许写：
+// 旧版本写下去会把它不认识的字段丢掉。
+func TestOpenNewerLibraryIsReadOnly(t *testing.T) {
+	root := t.TempDir()
+	index := filepath.Join(root, indexName)
+	lib := map[string]any{
+		"version":     libraryVersion + 1,
+		"futureField": "keep me",
+		"games": []any{map[string]any{
+			"id": "abc", "name": "Newer", "path": "p", "futureOnly": true, "slots": []any{}, "snapshots": []any{},
+		}},
+	}
+	data, err := json.Marshal(lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, snapshotsDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(index, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(root)
+	if err != nil {
+		t.Fatalf("a newer library must still open: %v", err)
+	}
+	if !errors.Is(s.ReadOnly(), ErrNewerLibrary) {
+		t.Fatalf("ReadOnly() = %v, want ErrNewerLibrary", s.ReadOnly())
+	}
+	if msg := s.ReadOnly().Error(); !strings.Contains(msg, "请升级 SaveHub") {
+		t.Errorf("the reason should tell the user to upgrade: %q", msg)
+	}
+	if games := s.Library().Games; len(games) != 1 || games[0].ID != "abc" {
+		t.Errorf("games = %+v, want the one game still readable", games)
+	}
+
+	// 写操作一律拒绝。
+	if err := s.Update(func(*Library) error {
+		t.Error("the callback must not run on a read-only store")
+		return nil
+	}); !errors.Is(err, ErrNewerLibrary) {
+		t.Errorf("Update on a newer library: %v", err)
+	}
+	if _, err := s.TempDir(); !errors.Is(err, ErrNewerLibrary) {
+		t.Errorf("TempDir on a newer library: %v", err)
+	}
+	for name, call := range map[string]func() error{
+		"AddGame":        func() error { _, err := s.AddGame(Game{Name: "x"}); return err },
+		"RenameGame":     func() error { return s.RenameGame("abc", "x") },
+		"DeleteSnapshot": func() error { return s.DeleteSnapshot("abc", "snap") },
+		"ClearKept":      func() error { _, err := s.ClearKept("abc"); return err },
+		"RemoveGame":     func() error { return s.RemoveGame("abc", true) },
+		"Ignore":         func() error { return s.Ignore(`p`) },
+	} {
+		if err := call(); !errors.Is(err, ErrNewerLibrary) {
+			t.Errorf("%s on a newer library: %v, want ErrNewerLibrary", name, err)
+		}
+	}
+	// 索引原样没动，新版本自己的字段还在；快照目录里也没多出东西。
+	if got, err := os.ReadFile(index); err != nil || string(got) != string(data) {
+		t.Errorf("the index changed: %s (err %v)", got, err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(root, snapshotsDir)); len(entries) != 0 {
+		t.Errorf("snapshots dir = %v, want nothing created", entries)
+	}
+
+	// 当前版本的库照常可写。
+	f := open(t)
+	if f.s.ReadOnly() != nil {
+		t.Errorf("a current library is writable, ReadOnly() = %v", f.s.ReadOnly())
+	}
+}

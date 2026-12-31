@@ -172,6 +172,10 @@ func (s *Service) AnalyzeSlot(gameID string, snapshotID string, slotKey string) 
 	if err := s.store.Err(); err != nil {
 		return AIProgress{}, err
 	}
+	// 库只读时解读结果存不进缓存，也别让用户白花一次调用的钱。
+	if err := s.store.ReadOnly(); err != nil {
+		return AIProgress{}, err
+	}
 	g, ok := s.store.Library().Find(gameID)
 	if !ok {
 		return AIProgress{}, fmt.Errorf("%w：游戏 %s", store.ErrNotFound, gameID)

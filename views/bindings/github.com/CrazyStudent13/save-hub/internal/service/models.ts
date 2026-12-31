@@ -671,4 +671,9 @@ export interface StorageInfo {
      * 所在磁盘的剩余字节数，查不到时为 -1
      */
     "free": number;
+
+    /**
+     * 要一直挂着的提醒，比如库是更新版本建的、这次只能看；正常时为空
+     */
+    "notice": string;
 }
