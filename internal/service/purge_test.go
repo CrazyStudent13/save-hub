@@ -11,6 +11,55 @@ import (
 	"github.com/CrazyStudent13/save-hub/internal/trash"
 )
 
+// flakyBin 是测试里的回收站：failPath 以外的目录照常回收，碰到 failPath 就报错。
+type flakyBin struct {
+	failPath string
+	dirs     []string // 已经放进回收站的目录，按先后
+}
+
+func (b *flakyBin) Available(string) error { return nil }
+
+func (b *flakyBin) Recycle(path string) error {
+	if path == b.failPath {
+		return errors.New("回收站满了")
+	}
+	b.dirs = append(b.dirs, path)
+	return os.RemoveAll(path)
+}
+
+// 中途回收失败时，错误里要说明这次哪些目录已经进了回收站，免得用户不知道去哪找回。
+func TestPurgeGameReportsAlreadyRecycledOnMidwayFailure(t *testing.T) {
+	f := newFixture(t)
+	first := filepath.Join(f.home, "saves", "First")
+	second := filepath.Join(f.home, "saves", "Second")
+	f.write(filepath.Join(first, "slot1.dat"), "a")
+	f.write(filepath.Join(second, "slot1.dat"), "b")
+	g := f.addMulti("TwoDirs", first, second)
+	bin := &flakyBin{failPath: second}
+	f.svc.recycleBin = bin
+
+	res, err := f.svc.PurgeGame(g.ID)
+	if err == nil {
+		t.Fatal("PurgeGame should fail when the second dir cannot be recycled")
+	}
+	if !strings.Contains(err.Error(), first) {
+		t.Errorf("error %q should mention the dir already sent to the recycle bin: %s", err, first)
+	}
+	if !slices.Equal(res.DeletedDirs, []string{first}) {
+		t.Errorf("DeletedDirs = %v, want [%s]", res.DeletedDirs, first)
+	}
+	if !slices.Equal(bin.dirs, []string{first}) {
+		t.Errorf("recycled = %v, want [%s]", bin.dirs, first)
+	}
+	// 没放进去的目录原样留着，游戏记录也留着，方便用户处理后再试。
+	if _, err := os.Stat(second); err != nil {
+		t.Errorf("the dir that failed should be untouched: %v", err)
+	}
+	if got := f.get(g.ID); got.ID != g.ID {
+		t.Errorf("the game record should survive: %+v", got)
+	}
+}
+
 func TestPurgeGameClearsLocalDirsSnapshotsAndArtifacts(t *testing.T) {
 	f := newFixture(t)
 	g := f.newUnityGame("Pikmin", "v1")

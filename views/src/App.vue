@@ -272,6 +272,8 @@ async function run(action: () => Promise<unknown>): Promise<boolean> {
     return true
   } catch (err) {
     notify(errText(err), 'error')
+    // 失败也要把列表和存储状态拉回来：清理做到一半失败这类场景，界面上得跟磁盘对得上。
+    await load().catch(() => {})
     return false
   } finally {
     busy.value = false

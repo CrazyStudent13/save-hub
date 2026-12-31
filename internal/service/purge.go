@@ -80,6 +80,10 @@ func (s *Service) PurgeGame(gameID string) (PurgeGameResult, error) {
 
 	for _, p := range targets {
 		if err := s.recycleBin.Recycle(p); err != nil {
+			if len(res.DeletedDirs) > 0 {
+				return res, fmt.Errorf("本地存档目录 %s 没有放进回收站：%w；这次已经放进回收站的还有：%s",
+					p, err, strings.Join(res.DeletedDirs, "、"))
+			}
 			return res, fmt.Errorf("本地存档目录 %s 没有放进回收站：%w", p, err)
 		}
 		res.DeletedDirs = append(res.DeletedDirs, p)
