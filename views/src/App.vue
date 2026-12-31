@@ -476,7 +476,9 @@ function onDragEnter(e: DragEvent) {
 }
 
 function onDragLeave() {
-  if (--dragDepth <= 0) fileDrag.value = false
+  // 非文件拖拽（拖选文字之类）也会冒出 dragleave：计数别减成负数，减到 0 才收起遮罩。
+  if (dragDepth > 0) dragDepth--
+  if (dragDepth === 0) fileDrag.value = false
 }
 
 function onFileDragEnd() {
