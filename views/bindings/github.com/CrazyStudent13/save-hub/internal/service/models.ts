@@ -55,7 +55,7 @@ export interface AIProgress {
 
 /**
  * AddGameResult 是添加游戏的结果：加进去（或者本来就在库里）的那条、它是不是本来就在，
- * 以及这次给它的存档目录是按哪条规矩来的。
+ * 这次给它的存档目录是按哪条规矩来的，以及补全时具体补上了什么。
  */
 export interface AddGameResult {
     "game": GameView;
@@ -69,6 +69,16 @@ export interface AddGameResult {
      * 存档目录按哪条规矩来的：install、user 或 folder（见 InspectGameFolder）；Existed 时为空
      */
     "saveDirFrom": string;
+
+    /**
+     * 本来就在库里，这次补上了安装目录
+     */
+    "filledInstallDir": boolean;
+
+    /**
+     * 本来就在库里，这次补上了启动程序
+     */
+    "filledLaunchExe": boolean;
 }
 
 export interface AuthActionResult {
@@ -288,12 +298,12 @@ export interface GameFolderInfo {
     "saveDirFrom": string;
 
     /**
-     * 存档目录现在的大小
+     * 存档目录现在的大小；SaveDirFrom 是 folder 时没去数整个游戏目录，为 0
      */
     "saveDirBytes": number;
 
     /**
-     * 存档目录超过了单份上限，这样加进来备份不了
+     * 真实候选存档目录超过了单份上限，这样加进来备份不了；folder 时恒为 false
      */
     "tooLarge": boolean;
 }

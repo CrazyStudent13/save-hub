@@ -20,12 +20,12 @@ export function AddGame(path: string): $CancellablePromise<$models.GameView> {
 /**
  * AddGameFromFolder 是「添加游戏」弹窗点「添加」时做的。folder 是游戏自己的文件夹，启动程序从这里找；
  * launchExe 是选定的启动程序，空串让它每次自动判断。
- * 存档目录不用玩家填：按引擎的通用规矩找一个（见 findSaveDirs），找不到就先拿游戏文件夹本身，
- * 玩家之后在详情页用「改位置…」改。
- * 这个存档目录已经在库里时不另建一条，只把缺的安装目录和启动程序补上。
+ * saveDir 是选定的存档目录：空串时按引擎的通用规矩自动挑一个（见 findSaveDirs），找不到就先拿
+ * 游戏文件夹本身；非空时必须是找到的候选存档目录之一，或者就是游戏文件夹本身，否则报错。
+ * 这个存档目录已经在库里时不另建一条，只把缺的安装目录和启动程序补上（已有的启动程序不覆盖）。
  */
-export function AddGameFromFolder(folder: string, launchExe: string): $CancellablePromise<$models.AddGameResult> {
-    return $Call.ByID(2457612354, folder, launchExe);
+export function AddGameFromFolder(folder: string, launchExe: string, saveDir: string): $CancellablePromise<$models.AddGameResult> {
+    return $Call.ByID(2457612354, folder, launchExe, saveDir);
 }
 
 /**

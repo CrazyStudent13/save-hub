@@ -1563,6 +1563,11 @@ button.row-title {
   color: var(--warn-text);
 }
 
+/* 说明行里的长路径：折行，不撑破弹窗。 */
+.modal-note-path {
+  overflow-wrap: anywhere;
+}
+
 
 .modal-field {
   display: block;

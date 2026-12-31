@@ -425,14 +425,21 @@ function onAddGame() {
   addOpen.value = true
 }
 
-async function onAddGameConfirm(choice: { folder: string; launchExe: string }) {
+async function onAddGameConfirm(choice: { folder: string; launchExe: string; saveDir: string }) {
   await run(async () => {
-    const res = await Service.AddGameFromFolder(choice.folder, choice.launchExe)
+    const res = await Service.AddGameFromFolder(choice.folder, choice.launchExe, choice.saveDir)
     const game = normalizeGame(res.game)
     const name = gameDisplayName(game)
     selectedId.value = game.id
     addOpen.value = false
-    if (res.existed) return `「${name}」本来就在列表里，补上了安装目录和启动程序`
+    if (res.existed) {
+      const filled: string[] = []
+      if (res.filledInstallDir) filled.push('安装目录')
+      if (res.filledLaunchExe) filled.push('启动程序')
+      return filled.length
+        ? `「${name}」本来就在列表里，补上了${filled.join('和')}`
+        : `「${name}」本来就在列表里，没有改动`
+    }
     if (res.saveDirFrom === 'folder') {
       return `已添加「${name}」。没找到它的存档目录，先按游戏目录算，不对就在详情页点「改位置…」`
     }

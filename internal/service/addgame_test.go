@@ -86,6 +86,10 @@ func TestInspectGameFolderFallsBackToFolder(t *testing.T) {
 		t.Errorf("saveDir=%q from=%q saveDirs=%v, want the game folder itself with no candidates",
 			info.SaveDir, info.SaveDirFrom, info.SaveDirs)
 	}
+	// 回退到游戏文件夹本身时不去数整个游戏目录的大小，免得大游戏把弹窗卡住。
+	if info.SaveDirBytes != 0 || info.TooLarge {
+		t.Errorf("bytes=%d tooLarge=%v, want 0 and false when falling back to the game folder", info.SaveDirBytes, info.TooLarge)
+	}
 	// app.info 里的名字带路径符号时不能拼到用户目录外面去。
 	f.write(filepath.Join(dir, "Uraroji_Data", "app.info"), "Studio\n..\\..\\elsewhere\n")
 	if _, err := f.svc.InspectGameFolder(dir); err != nil {
@@ -108,12 +112,15 @@ func TestAddGameFromFolder(t *testing.T) {
 	f := newFixture(t)
 	dir := f.unityGameFolder("CoolGame", "Studio", "Cool Game")
 
-	res, err := f.svc.AddGameFromFolder(dir, "")
+	res, err := f.svc.AddGameFromFolder(dir, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if res.Existed {
 		t.Error("a fresh folder should be a new entry")
+	}
+	if res.FilledInstallDir || res.FilledLaunchExe {
+		t.Errorf("fresh add filledInstall=%v filledLaunch=%v, want both false", res.FilledInstallDir, res.FilledLaunchExe)
 	}
 	g := res.Game
 	if g.Path != dir || g.InstallDir != dir || g.InstallState != InstallYes || !g.CanLaunch || g.Source != store.SourceManual {
@@ -129,12 +136,15 @@ func TestAddGameFromFolder(t *testing.T) {
 	}
 
 	// 同一个文件夹再加一次、这回选了启动程序：不另建一条，只把启动程序记下。
-	res, err = f.svc.AddGameFromFolder(dir, "CoolGame.exe")
+	res, err = f.svc.AddGameFromFolder(dir, "CoolGame.exe", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !res.Existed || res.Game.ID != g.ID {
 		t.Fatalf("the same folder again should reuse the entry: existed=%v id=%q want %q", res.Existed, res.Game.ID, g.ID)
+	}
+	if !res.FilledLaunchExe || res.FilledInstallDir {
+		t.Errorf("filledLaunch=%v filledInstall=%v, want only the launch exe filled", res.FilledLaunchExe, res.FilledInstallDir)
 	}
 	if stored, _ = f.svc.store.Library().Find(g.ID); stored.LaunchExe != "CoolGame.exe" {
 		t.Errorf("launchExe = %q, want CoolGame.exe", stored.LaunchExe)
@@ -144,8 +154,104 @@ func TestAddGameFromFolder(t *testing.T) {
 	}
 
 	// 不存在的启动程序不收。
-	if _, err := f.svc.AddGameFromFolder(dir, "nope.exe"); err == nil || !strings.Contains(err.Error(), "nope.exe") {
+	if _, err := f.svc.AddGameFromFolder(dir, "nope.exe", ""); err == nil || !strings.Contains(err.Error(), "nope.exe") {
 		t.Errorf("an unknown launcher should fail, got %v", err)
+	}
+}
+
+// 同一个存档目录再加一次时，弹窗默认猜的启动程序不能覆盖玩家之前已经指定过的那个。
+func TestAddGameFromFolderKeepsExistingLaunchExe(t *testing.T) {
+	f := newFixture(t)
+	dir := f.unityGameFolder("CoolGame", "Studio", "Cool Game")
+	f.write(filepath.Join(dir, "other.exe"), "exe")
+
+	res, err := f.svc.AddGameFromFolder(dir, "CoolGame.exe", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Existed {
+		t.Error("a fresh folder should be a new entry")
+	}
+	g := res.Game
+	if stored, _ := f.svc.store.Library().Find(g.ID); stored.LaunchExe != "CoolGame.exe" {
+		t.Fatalf("launchExe = %q, want CoolGame.exe", stored.LaunchExe)
+	}
+
+	// 再拖一次同一文件夹、弹窗里选了另一个 exe：条目和已有的启动程序都不动。
+	res, err = f.svc.AddGameFromFolder(dir, "other.exe", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Existed || res.Game.ID != g.ID {
+		t.Fatalf("the same folder again should reuse the entry: existed=%v id=%q want %q", res.Existed, res.Game.ID, g.ID)
+	}
+	if res.FilledInstallDir || res.FilledLaunchExe {
+		t.Errorf("filledInstall=%v filledLaunch=%v, want both false for a complete entry", res.FilledInstallDir, res.FilledLaunchExe)
+	}
+	if stored, _ := f.svc.store.Library().Find(g.ID); stored.LaunchExe != "CoolGame.exe" {
+		t.Errorf("launchExe = %q, want the existing CoolGame.exe kept", stored.LaunchExe)
+	}
+	if games, _ := f.svc.ListGames(); len(games) != 1 {
+		t.Errorf("games = %d, want 1", len(games))
+	}
+}
+
+// 弹窗里玩家选了候选存档目录里的第二个：就用选中的那个，不是默认的第一个；不在候选里的目录不收。
+func TestAddGameFromFolderUsesChosenSaveDir(t *testing.T) {
+	f := newFixture(t)
+	dir := filepath.Join(f.home, "games", "Two Saves")
+	f.write(filepath.Join(dir, "Game.exe"), "exe")
+	first := filepath.Join(dir, "save")
+	second := filepath.Join(dir, "saves")
+	f.write(filepath.Join(first, "slot1.dat"), "a")
+	f.write(filepath.Join(second, "slot1.dat"), "b")
+
+	info, err := f.svc.InspectGameFolder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.SaveDirs) != 2 || info.SaveDirs[0].Path != first || info.SaveDirs[1].Path != second {
+		t.Fatalf("saveDirs = %+v, want %s and %s", info.SaveDirs, first, second)
+	}
+	if info.SaveDir != first || info.SaveDirFrom != SaveDirFromInstall {
+		t.Errorf("default saveDir=%q from=%q, want %s from install dir", info.SaveDir, info.SaveDirFrom, first)
+	}
+
+	res, err := f.svc.AddGameFromFolder(dir, "", second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Game.Path != second {
+		t.Errorf("path = %q, want the chosen %s", res.Game.Path, second)
+	}
+	if res.SaveDirFrom != SaveDirFromInstall {
+		t.Errorf("saveDirFrom = %q, want %q", res.SaveDirFrom, SaveDirFromInstall)
+	}
+	if stored, _ := f.svc.store.Library().Find(res.Game.ID); stored.Path != second {
+		t.Errorf("stored path = %q, want %s", stored.Path, second)
+	}
+
+	// 不在候选里、也不是游戏文件夹本身的目录不收。
+	notCandidate := filepath.Join(dir, "misc")
+	f.write(filepath.Join(notCandidate, "slot1.dat"), "c")
+	if _, err := f.svc.AddGameFromFolder(dir, "", notCandidate); err == nil || !strings.Contains(err.Error(), "候选存档目录") {
+		t.Errorf("a directory that is not a candidate should fail, got %v", err)
+	}
+}
+
+// 玩家把存档目录选成游戏文件夹本身也收：即使找到了候选，也按 folder 记。
+func TestAddGameFromFolderAcceptsFolderAsChosenSaveDir(t *testing.T) {
+	f := newFixture(t)
+	dir := filepath.Join(f.home, "games", "Two Saves")
+	f.write(filepath.Join(dir, "Game.exe"), "exe")
+	f.write(filepath.Join(dir, "save", "slot1.dat"), "a")
+
+	res, err := f.svc.AddGameFromFolder(dir, "", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Game.Path != dir || res.SaveDirFrom != SaveDirFromFolder {
+		t.Errorf("path=%q saveDirFrom=%q, want the game folder itself from %q", res.Game.Path, res.SaveDirFrom, SaveDirFromFolder)
 	}
 }
 
@@ -156,7 +262,7 @@ func TestAddGameFromFolderFindsSaveDirItself(t *testing.T) {
 	saveDir := filepath.Join(f.roots.LocalLow, "Studio", "Cool Game")
 	f.write(filepath.Join(saveDir, "slot1.dat"), "save")
 
-	res, err := f.svc.AddGameFromFolder(dir, "")
+	res, err := f.svc.AddGameFromFolder(dir, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +296,7 @@ func TestAddGameFromFolderRefusesSecondEntryForSameFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := f.svc.AddGameFromFolder(dir, ""); err == nil || !strings.Contains(err.Error(), "已经加过") {
+	if _, err := f.svc.AddGameFromFolder(dir, "", ""); err == nil || !strings.Contains(err.Error(), "已经加过") {
 		t.Errorf("adding a folder that is already in the library should fail with a hint, got %v", err)
 	}
 	if games, _ := f.svc.ListGames(); len(games) != 1 {
