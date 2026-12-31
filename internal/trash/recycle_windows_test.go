@@ -7,7 +7,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"unsafe"
 )
 
 // 这个测试会往回收站里放一个测试目录，所以默认不跑；设 SAVEHUB_RECYCLE_TEST=1 才跑。
@@ -51,6 +53,44 @@ func TestRecycleMovesDirToBin(t *testing.T) {
 	// 相对路径不收：SHFileOperation 会把它理解成别的位置。
 	if err := Bin.Recycle(filepath.Join("relative", "dir")); err == nil {
 		t.Error("a relative path should be refused")
+	}
+}
+
+// 回收站接口走 MAX_PATH：超过 259 个字符的路径在预检时就要被拒，不能直接删。
+func TestRecycleRefusesTooLongPath(t *testing.T) {
+	long := filepath.Join(t.TempDir(), strings.Repeat("a", 300))
+	if len(long) < 260 {
+		t.Fatalf("test path is too short to exercise the limit: %d chars", len(long))
+	}
+	for name, call := range map[string]func() error{
+		"Available": func() error { return Bin.Available(long) },
+		"Recycle":   func() error { return Bin.Recycle(long) },
+	} {
+		err := call()
+		if err == nil {
+			t.Errorf("%s on a too-long path should fail", name)
+			continue
+		}
+		if errors.Is(err, ErrUnavailable) {
+			t.Errorf("%s on a too-long path = %v, want a length error, not ErrUnavailable", name, err)
+		}
+		if !strings.Contains(err.Error(), "太长") {
+			t.Errorf("%s error %q should say the path is too long", name, err)
+		}
+	}
+	if _, err := os.Stat(long); err == nil {
+		t.Error("the too-long path should never be touched")
+	}
+}
+
+// SHQUERYRBINFO 的显式填充保证字段位置和 C 一致：两边都是 24 字节。
+func TestShQueryRBInfoLayout(t *testing.T) {
+	var info shQueryRBInfo
+	if got := unsafe.Sizeof(info); got != 24 {
+		t.Errorf("sizeof(SHQUERYRBINFO) = %d, want 24", got)
+	}
+	if got := unsafe.Offsetof(info.Items); got != 16 {
+		t.Errorf("offset of i64NumItems = %d, want 16", got)
 	}
 }
 

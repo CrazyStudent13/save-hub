@@ -45,15 +45,30 @@ type shFileOpStruct struct {
 	lpszProgressTitle *uint16
 }
 
-// shQueryRBInfo 对应 SHQUERYRBINFO。
+// shQueryRBInfo 对应 SHQUERYRBINFO。C 的 SHQUERYRBINFO 只有一个 DWORD 的 cbSize，
+// 后面要补 4 个字节的空白才轮到 8 字节对齐的 i64Size：这里显式写出填充，
+// 32 位和 64 位上的布局都和 C 一样，Size 填的 unsafe.Sizeof 也就是 24。
 type shQueryRBInfo struct {
 	Size  uint32
+	_     uint32
 	Bytes int64
 	Items int64
 }
 
+// checkPathLength 拦住 SHFileOperationW 处理不了的长路径：它内部按 MAX_PATH 算，
+// 超过 259 个 UTF-16 码元的路径会被截断或指错位置，所以宁可拒绝，也绝不改成直接删。
+func checkPathLength(path string) error {
+	if n := len(utf16.Encode([]rune(path))); n >= 260 {
+		return fmt.Errorf("路径太长（%d 个字符）：回收站接口不支持超过 259 个字符的路径，请手动删除：%s", n, path)
+	}
+	return nil
+}
+
 // Available 看 path 所在的盘有没有回收站。只查，不动任何东西。
 func (bin) Available(path string) error {
+	if err := checkPathLength(path); err != nil {
+		return err
+	}
 	return checkVolume(path)
 }
 
@@ -62,6 +77,9 @@ func (bin) Available(path string) error {
 // 目录原地不动，这里报错。
 func (bin) Recycle(path string) error {
 	path = filepath.Clean(path)
+	if err := checkPathLength(path); err != nil {
+		return err
+	}
 	if err := checkVolume(path); err != nil {
 		return err
 	}
