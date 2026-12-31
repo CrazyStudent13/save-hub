@@ -249,8 +249,8 @@ async function start() {
   } finally {
     busy.value = false
   }
-  // 存档库打不开就不嗅探了；原因已经在页面上报着，不用再报一次错。
-  if (loadError.value) return
+  // 存档库打不开或者是只读的就不嗅探了，它要往库里写；只读的原因已经挂在顶上，不用再报一次错。
+  if (loadError.value || storage.value?.notice) return
   await run(async () => {
     const result = await Service.Refresh()
     return result.added ? `嗅探到 ${result.added} 款新游戏` : ''
@@ -1170,6 +1170,9 @@ async function onRestoreFile(file: string) {
         </svg>
       </button>
     </header>
+
+    <!-- 库只能看不能改的时候（比如它是更新版本的 SaveHub 建的），把原因一直挂在顶上。 -->
+    <div v-if="storage?.notice" class="banner app-notice" role="alert">{{ storage.notice }}</div>
 
     <main class="body" :class="{ resizing: dragging }" :style="{ '--sidebar-width': sidebarWidth + 'px' }">
       <GameList

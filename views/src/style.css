@@ -1287,6 +1287,12 @@ button.sum-row:hover:not(:disabled) {
   user-select: text;
 }
 
+/* 挂在工具栏下面的常驻提醒，比如存档库是更新版本建的、这次只能看。 */
+.app-notice {
+  flex: none;
+  margin: 8px 12px 12px;
+}
+
 .section {
   margin-top: 16px;
 }
