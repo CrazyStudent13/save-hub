@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { Events } from '@wailsio/runtime'
+import AddGameDialog from './components/AddGameDialog.vue'
 import GameDetail from './components/GameDetail.vue'
 import GameList from './components/GameList.vue'
 import ModalDialog, { type DialogItem, type DialogOption } from './components/ModalDialog.vue'
@@ -160,8 +162,8 @@ function notify(text: string, kind: 'info' | 'error' = 'info') {
   clearTimeout(toast.timer)
   toast.text = text
   toast.kind = kind
-  // 出错的原因要用户读懂，多留一会儿。
-  toast.timer = setTimeout(() => (toast.text = ''), kind === 'error' ? 8000 : 4000)
+  // 出错的原因要用户读懂，多留一会儿；带后续操作提示的句子也长，同样多留一会儿。
+  toast.timer = setTimeout(() => (toast.text = ''), kind === 'error' ? 8000 : text.length > 24 ? 6500 : 4000)
 }
 
 // ---- 对话框 ----
@@ -363,8 +365,13 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 // 键盘监听挂在 window 上：点过的列表行不是可聚焦的元素，焦点还在 body 上，事件不会经过 .app。
+let offFileDrop: (() => void) | undefined
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
+  window.addEventListener('dragenter', onDragEnter)
+  window.addEventListener('dragleave', onDragLeave)
+  window.addEventListener('drop', onFileDragEnd)
+  offFileDrop = Events.On('savehub:file-drop', onFileDrop)
   initTheme()
   start()
   void initAuth()
@@ -375,6 +382,10 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('dragenter', onDragEnter)
+  window.removeEventListener('dragleave', onDragLeave)
+  window.removeEventListener('drop', onFileDragEnd)
+  offFileDrop?.()
   clearInterval(runningTimer)
 })
 
@@ -402,14 +413,66 @@ async function onRefresh() {
   })
 }
 
-async function onAddGame() {
+// ---- 添加游戏 ----
+// 「添加游戏」弹窗：把游戏文件夹拖进虚线框（或者选一个），确认启动程序，点「添加」才真正写库。
+// 存档目录不用玩家填：Go 侧按引擎的通用规矩先挑一个，挑不到先按游戏目录算，所以加完要提醒一句。
+const addOpen = ref(false)
+const addInitial = ref('') // 打开时就带着的游戏文件夹（从主窗口拖进来的）
+const addDialog = ref<InstanceType<typeof AddGameDialog> | null>(null)
+
+function onAddGame() {
+  addInitial.value = ''
+  addOpen.value = true
+}
+
+async function onAddGameConfirm(choice: { folder: string; launchExe: string }) {
   await run(async () => {
-    const path = await Service.PickFolder()
-    if (!path) return
-    const game = normalizeGame(await Service.AddGame(path))
+    const res = await Service.AddGameFromFolder(choice.folder, choice.launchExe)
+    const game = normalizeGame(res.game)
+    const name = gameDisplayName(game)
     selectedId.value = game.id
-    return `已添加「${gameDisplayName(game)}」`
+    addOpen.value = false
+    if (res.existed) return `「${name}」本来就在列表里，补上了安装目录和启动程序`
+    if (res.saveDirFrom === 'folder') {
+      return `已添加「${name}」。没找到它的存档目录，先按游戏目录算，不对就在详情页点「改位置…」`
+    }
+    return `已添加「${name}」`
   })
+}
+
+// ---- 拖放 ----
+// 从资源管理器拖文件进来：路径先由 Wails 的运行时交给 Go，Go 只留下文件夹再转回来（见 main.go）。
+// 弹窗开着就交给弹窗填上；没开着就打开弹窗。拖到主区域上时盖一层提示，真正接文件的还是 main。
+const fileDrag = ref(false)
+let dragDepth = 0
+
+function onFileDrop(ev: { data?: unknown }) {
+  const files = (ev.data as { files?: string[] | null } | null | undefined)?.files
+  const path = files?.[0]
+  if (!path) {
+    notify('请拖游戏文件夹进来，不是单个文件', 'error')
+    return
+  }
+  if (addOpen.value) addDialog.value?.setFolder(path)
+  else {
+    addInitial.value = path
+    addOpen.value = true
+  }
+}
+
+function onDragEnter(e: DragEvent) {
+  if (!e.dataTransfer?.types.includes('Files')) return
+  dragDepth++
+  fileDrag.value = true
+}
+
+function onDragLeave() {
+  if (--dragDepth <= 0) fileDrag.value = false
+}
+
+function onFileDragEnd() {
+  dragDepth = 0
+  fileDrag.value = false
 }
 
 // ---- 设置 ----
@@ -636,7 +699,7 @@ async function onPurgeGame(game: Game) {
   const installed = game.installState === 'installed'
   const items: DialogItem[] = []
   if (game.registryKey) {
-    items.push(`注册表存档：HKCU\\${game.registryKey}`)
+    items.push(`注册表存档：HKCU\\${game.registryKey}（注册表没有回收站，直接删除）`)
     if (game.path) items.push({ label: '日志目录：', path: game.path })
   } else {
     if (game.path) items.push({ label: '存档目录：', path: game.path })
@@ -644,16 +707,16 @@ async function onPurgeGame(game: Game) {
   }
   items.push(
     game.snapshots.length
-      ? `SaveHub 的 ${game.snapshots.length} 份备份、记录与缓存`
-      : 'SaveHub 的记录与缓存',
+      ? `SaveHub 的 ${game.snapshots.length} 份备份、记录与缓存（直接删除）`
+      : 'SaveHub 的记录与缓存（直接删除）',
   )
   const answer = await ask({
     title: installed ? '删除存档与备份' : '清理残留数据',
     message: installed ? `删除「${name}」的存档和备份：` : `清理「${name}」的残留数据：`,
     items,
     note: installed
-      ? '只删除存档和备份，不卸载游戏；卸载请到 Steam 等平台。删除后无法恢复。'
-      : '只清理残留数据，不删除安装目录；删除后无法恢复。',
+      ? '存档目录放进回收站，删错了可以还原；SaveHub 的备份直接删除。只删除存档和备份，不卸载游戏；卸载请到 Steam 等平台。'
+      : '只清理残留数据，不删除安装目录。存档目录放进回收站，删错了可以还原；SaveHub 的备份直接删除。',
     confirmText: installed ? '删除存档与备份' : '清理残留',
     danger: true,
   })
@@ -661,7 +724,7 @@ async function onPurgeGame(game: Game) {
   await run(async () => {
     const res = await Service.PurgeGame(game.id)
     const parts: string[] = []
-    if (res.deletedDirs?.length) parts.push(`清空 ${res.deletedDirs.length} 个本地目录`)
+    if (res.deletedDirs?.length) parts.push(`${res.deletedDirs.length} 个存档目录放进回收站`)
     if (res.removedRegistry) parts.push('删除注册表存档')
     if (res.removedSnapshots) parts.push(`删除 ${res.removedSnapshots} 份备份存档`)
     if (!parts.length) parts.push('删除游戏记录')
@@ -1128,7 +1191,7 @@ async function onRestoreFile(file: string) {
         />
       </div>
       <button :disabled="busy" title="重新在本机找一遍存档目录" @click="onRefresh">重新嗅探</button>
-      <button :disabled="busy" @click="onAddGame">添加游戏</button>
+      <button :disabled="busy" title="把没扫到的游戏加进来：拖进游戏文件夹，确认启动程序" @click="onAddGame">添加游戏</button>
       <button
         class="icon"
         :disabled="busy"
@@ -1174,7 +1237,10 @@ async function onRestoreFile(file: string) {
     <!-- 库只能看不能改的时候（比如它是更新版本的 SaveHub 建的），把原因一直挂在顶上。 -->
     <div v-if="storage?.notice" class="banner app-notice" role="alert">{{ storage.notice }}</div>
 
-    <main class="body" :class="{ resizing: dragging }" :style="{ '--sidebar-width': sidebarWidth + 'px' }">
+    <!-- data-file-drop-target：拖到主区域上的游戏文件夹会打开「添加游戏」弹窗（路径由 main.go 转回来）。 -->
+    <main class="body" :class="{ resizing: dragging }" :style="{ '--sidebar-width': sidebarWidth + 'px' }" data-file-drop-target="library">
+      <!-- 有文件拖在窗口上时的提示。它不接鼠标，运行时找投放目标时看到的还是下面的内容。 -->
+      <div v-if="fileDrag" class="drop-overlay" aria-hidden="true">松开，把这个游戏加进列表</div>
       <GameList
         v-model:query="query"
         v-model:filter="catFilter"
@@ -1257,7 +1323,7 @@ async function onRestoreFile(file: string) {
         <div v-else class="page-message">
           <h2>{{ busy ? '正在整理…' : games.length ? '没有匹配的游戏' : '还没有游戏' }}</h2>
           <p v-if="!busy && !games.length">
-            没有在本机找到存档目录。可以重新找一遍，或者手动指定存档所在的文件夹。
+            没有在本机找到存档目录。可以重新找一遍，或者点「添加游戏」把游戏文件夹拖进来。
           </p>
           <div v-if="!busy && !games.length" class="page-actions">
             <button class="primary" @click="onRefresh">重新嗅探</button>
@@ -1289,6 +1355,15 @@ async function onRestoreFile(file: string) {
       @open-path="(path) => run(() => Service.OpenPath(path))"
       @confirm="closeDialog(dialog.value)"
       @cancel="closeDialog(null)"
+    />
+
+    <AddGameDialog
+      v-if="addOpen"
+      ref="addDialog"
+      :initial="addInitial"
+      :busy="busy"
+      @close="addOpen = false"
+      @confirm="onAddGameConfirm"
     />
 
     <SettingsDialog

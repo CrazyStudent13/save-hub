@@ -1586,6 +1586,82 @@ button.row-title {
   gap: 8px;
 }
 
+/* ---- 添加游戏（外框用公用的 DialogFrame）---- */
+/* 投放目标：一个虚线框，图标、一句话、一个按钮从上到下居中排。整个框都能点，点哪都是选文件夹。
+   拖到上面时 Wails 的运行时会给它加上 file-drop-target-active。 */
+.drop-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 20px 16px 16px;
+  border: 1.5px dashed var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.12s, background-color 0.12s;
+}
+
+.drop-zone:hover,
+.drop-zone.file-drop-target-active {
+  border-color: var(--accent);
+  background: var(--panel-hover);
+}
+
+/* 框本身能聚焦（键盘 Tab 到它按回车就选文件夹）：聚焦时用主题色描一圈。 */
+.drop-zone:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.drop-zone-icon {
+  width: 30px;
+  height: 30px;
+  margin-bottom: 2px;
+  stroke-width: 1.1;
+  color: var(--muted);
+}
+
+.drop-zone:hover .drop-zone-icon,
+.drop-zone.file-drop-target-active .drop-zone-icon {
+  color: var(--accent);
+}
+
+.drop-zone-text {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.drop-zone-main {
+  color: var(--text);
+  font-size: 13.5px;
+}
+
+/* 选好的游戏文件夹的路径：太长就折行，不撑破弹窗。 */
+.drop-zone-path {
+  max-width: 100%;
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* 有文件拖在主区域上时盖一层的提示。不接鼠标，投放目标还是它下面的 main。 */
+.drop-overlay {
+  position: absolute;
+  inset: 8px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  color: var(--accent);
+  font-size: 16px;
+  pointer-events: none;
+}
+
 /* ---- 单独恢复（外框用公用的 DialogFrame）---- */
 .file-running {
   margin-bottom: 12px;
