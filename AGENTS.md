@@ -59,7 +59,7 @@
 
 ## 代码结构
 
-- `internal/`：`archive`（复制/校验/读文件头）、`auth`（账号登录与注册客户端）、`store`（索引与快照）、`scan`（嗅探、Steam 清单、RPG Maker）、`saves`（存档位与误报过滤）、`summary`（摘要与格式解析）、`gamemode`（三种联机方式判定）、`gameproc`（运行检测）、`config`（设置与存储位置）、`icon`（图标提取）、`service`（前端绑定入口，含账号与 AI 解读）。
+- `internal/`：`archive`（复制/校验/读文件头）、`auth`（账号登录与注册客户端）、`store`（索引与快照）、`scan`（嗅探、Steam 清单、RPG Maker）、`saves`（存档位与误报过滤）、`summary`（摘要与格式解析）、`gamemode`（三种联机方式判定）、`gameproc`（运行检测）、`config`（设置与存储位置）、`icon`（图标提取）、`trash`（放进系统回收站）、`service`（前端绑定入口，含账号与 AI 解读）。
 - `views/`：Vue 3 + Vite 前端，经 `views/src/api.ts` 调用绑定；绑定在 `views/bindings/`。
 - `docs/`：VitePress 文档站、进度、发布记录；`docs/releases/vX.Y.Z.md` 是发布记录的唯一来源，不另设 `CHANGELOG.md`。
 - `build/`、`scripts/`、`.agents/`、`.githooks/`：构建、提交信息校验和技能。提交规则见 [.agents/skills/commit/SKILL.md](.agents/skills/commit/SKILL.md)。
@@ -69,6 +69,7 @@
 - 提交信息按 `.agents/skills/commit/SKILL.md`：中文 Conventional Commits，`<type>(<scope>): <主题>`，首行 ≤72 字符、无破折号、无 AI 署名，正文空一行后逐条 `- `。scope 只用 `app`（Go 侧）、`views`（视图层）、`repo`（文档、构建、仓库级）；`docs/` 改动归 `repo`。`.githooks/commit-msg` 已启用，`git commit -F` 提交，不绕过校验，不用 `git add -A`。每次提交前按 commit skill 检查敏感信息和应忽略的文件。
 - 只在本地提交；用户没明确发话时**不 push、不打 tag、不部署、不改已有历史**。用户说「提交」就是只提交。
 - `bin\save-hub.exe` 是唯一的运行入口，`bin\data` 是当前存档库。构建后只保留这一个 exe 和 `bin\data`，不要留下 `bin\fix`、`save-hub-old.exe` 等副本；用户已授权本机测试时可以直接关闭正在运行的旧窗口，替换后重新打开最新版。
+- 删用户本机上的存档目录一律走回收站（`internal/trash`）：放不进回收站就报错停下，不许改成直接删；只有 SaveHub 自己数据目录里的备份、缓存才直接删。
 - 发布记录、README 和 AGENTS 三处不要互相抄流水账：README 是项目门面，AGENTS 是规则和命令，`docs/` 是用户手册、进度和历史版本。
 - 新功能完成后把它从 `docs/progress.md` 的未完成清单移走；收版本时写 `docs/releases/vX.Y.Z.md`，版本号对齐 `build/config.yml`，并由用户决定是否打标签和推送。
 - 不把临时脚本、真实存档库、API Key、账号标识、真实 SteamID 或本机个人路径提交进仓库。验证用隔离目录，不碰用户真实存档。
