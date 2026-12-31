@@ -48,6 +48,7 @@ const emit = defineEmits<{
   pushInfo: [] // 把这款游戏的资料推送到远端比对
   setExe: []
   setInstallDir: []
+  setLaunchExe: [] // 指定启动程序：记下以后点「启动」都运行哪个 exe
   setSaveDir: [] // 手动指定存档目录：嗅探按引擎猜的位置不对时，用户自己指一次
   removeGame: []
   purgeGame: [] // 清空本地存档和备份，连同游戏记录一起删掉（不卸载游戏）
@@ -57,7 +58,7 @@ const emit = defineEmits<{
   error: [message: string]
 }>()
 
-// 「更多」收着低频的操作：重命名、推送到远端、安装目录、进程名和移除。
+// 「更多」收着低频的操作：重命名、推送到远端、安装目录、启动程序、进程名和移除。
 const moreMenu = ref<{ x: number; y: number } | null>(null)
 function openMore(e: MouseEvent) {
   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -77,6 +78,16 @@ const moreItems = computed<MenuItem[]>(() => [
     label: props.game.installDir ? '重新指定安装目录…' : '指定安装目录…',
     action: () => emit('setInstallDir'),
   },
+  {
+    label: props.game.launchExe ? `启动程序：${props.game.launchExe}…` : '指定启动程序…',
+    disabled: !!props.game.steamAppId || !props.game.installDir,
+    title: props.game.steamAppId
+      ? 'Steam 游戏交给 Steam 启动，不用指定'
+      : !props.game.installDir
+        ? '先指定安装目录'
+        : '选一个以后点「启动」都运行的程序',
+    action: () => emit('setLaunchExe'),
+  },
   { label: '进程名…', action: () => emit('setExe') },
   { label: '从列表移除…', danger: true, action: () => emit('removeGame') },
 ])
@@ -90,7 +101,11 @@ const installLine = computed(() => {
 })
 
 const launchTitle = computed(() => {
-  if (props.game.canLaunch) return '启动这款游戏，顺便确认它是不是真的还装着'
+  if (props.game.canLaunch) {
+    return props.game.launchExe
+      ? `启动这款游戏（运行 ${props.game.launchExe}），顺便确认它是不是真的还装着`
+      : '启动这款游戏，顺便确认它是不是真的还装着'
+  }
   if (props.game.installState === 'uninstalled') return '安装目录已经不在了，启动不了'
   return '没找到游戏装在哪里，启动不了。先在下面指定安装目录'
 })
@@ -359,7 +374,7 @@ async function copyName() {
           <button
             class="icon"
             :disabled="busy"
-            title="更多操作：重命名、推送资料、安装目录、进程名、从列表移除"
+            title="更多操作：重命名、推送资料、安装目录、启动程序、进程名、从列表移除"
             aria-label="更多操作"
             @click="openMore"
           >

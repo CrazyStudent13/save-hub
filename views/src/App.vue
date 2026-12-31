@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import GameDetail from './components/GameDetail.vue'
 import GameList from './components/GameList.vue'
-import ModalDialog, { type DialogItem } from './components/ModalDialog.vue'
+import ModalDialog, { type DialogItem, type DialogOption } from './components/ModalDialog.vue'
 import SettingsDialog, { type SettingsPage } from './components/SettingsDialog.vue'
 import CategoryManager from './components/CategoryManager.vue'
 import CategoryMenu from './components/CategoryMenu.vue'
@@ -27,6 +27,7 @@ import type {
   CategoryView,
   FileView,
   Game,
+  LaunchResult,
   SaveLayoutState,
   SaveFilesState,
   SaveSlotView,
@@ -175,6 +176,7 @@ type AskOptions = {
   value?: string
   placeholder?: string
   required?: boolean
+  options?: DialogOption[] // 给了就用下拉框让用户从里面选一个，拿到的是选中项的 value
 }
 
 const dialog = reactive({
@@ -189,6 +191,7 @@ const dialog = reactive({
   placeholder: '',
   value: '',
   required: false,
+  options: [] as DialogOption[],
 })
 let answerDialog: ((value: string | null) => void) | null = null
 
@@ -206,6 +209,7 @@ function ask(options: AskOptions): Promise<string | null> {
       placeholder: '',
       value: '',
       required: false,
+      options: [],
     },
     options,
     { open: true },
@@ -455,11 +459,40 @@ async function onStorageChanged() {
 }
 
 // ---- 游戏级操作 ----
-// 启动游戏只是把进程拉起来，不动库里的数据；拉起来之后再刷新一遍，运行状态的小红点就能亮。
+// 启动游戏。Steam 游戏和名字对得上的直接启动。名字对不上、安装目录里又有好几个 exe 时，Go 侧
+// 不启动，先把猜的那个交上来：弹框让玩家选，选中的记下来以后都用它。启动可能把游戏标成「已确认」，
+// 所以启动过就刷新一遍列表。
 async function onLaunch(game: Game) {
+  const name = gameDisplayName(game)
+  const started = `已尝试启动「${name}」，游戏窗口可能要等几秒才出来`
+  let result: LaunchResult
+  busy.value = true
+  try {
+    result = await Service.LaunchGame(game.id)
+  } catch (err) {
+    notify(errText(err), 'error')
+    return
+  } finally {
+    busy.value = false
+  }
+  if (!result.guess) {
+    await run(async () => started)
+    return
+  }
+  const choice = await ask({
+    title: '启动哪个程序',
+    message: `没找到名字和「${name}」对得上的程序，SaveHub 本来会启动「${result.exe}」。确认要运行哪一个：`,
+    inputLabel: '启动程序',
+    options: (result.exes ?? []).map((exe) => ({ value: exe, label: exe })),
+    value: result.exe,
+    note: '选中的程序会被记住，以后点「启动」都运行它。要改用「更多操作 → 指定启动程序…」。',
+    confirmText: '启动',
+  })
+  if (choice === null) return
   await run(async () => {
+    await Service.SetLaunchExe(game.id, choice)
     await Service.LaunchGame(game.id)
-    return `已尝试启动「${gameDisplayName(game)}」，游戏窗口可能要等几秒才出来`
+    return `已尝试启动「${name}」（${choice}），游戏窗口可能要等几秒才出来`
   })
 }
 
@@ -531,6 +564,41 @@ async function onSetInstallDir(game: Game) {
     if (!path) return
     await Service.SetInstallDir(game.id, path)
     return `已把「${gameDisplayName(game)}」的安装目录设为 ${path}`
+  })
+}
+
+// 指定启动程序：列出安装目录顶层能选的程序让玩家挑，挑中的记下来；选「自动判断」就清掉。
+async function onSetLaunchExe(game: Game) {
+  const name = gameDisplayName(game)
+  let plan: LaunchResult
+  busy.value = true
+  try {
+    plan = await Service.LaunchChoices(game.id)
+  } catch (err) {
+    notify(errText(err), 'error')
+    return
+  } finally {
+    busy.value = false
+  }
+  const answer = await ask({
+    title: '指定启动程序',
+    message: plan.guess
+      ? `没找到名字和「${name}」对得上的程序，现在点「启动」会先问你。`
+      : `自动判断会选「${plan.exe}」。`,
+    inputLabel: '启动程序',
+    options: [
+      { value: '', label: '自动判断（名字对得上的优先，其次最大的）' },
+      ...(plan.exes ?? []).map((exe) => ({ value: exe, label: exe })),
+    ],
+    value: plan.picked ? plan.exe : '',
+    note: '以后点「启动」都运行选中的程序。',
+  })
+  if (answer === null) return
+  await run(async () => {
+    await Service.SetLaunchExe(game.id, answer)
+    return answer
+      ? `已把「${name}」的启动程序设为 ${answer}`
+      : `「${name}」回到自动判断启动程序`
   })
 }
 
@@ -1173,6 +1241,7 @@ async function onRestoreFile(file: string) {
           @push-info="selected && onPushGameInfo(selected)"
           @set-exe="selected && onSetExe(selected)"
           @set-install-dir="selected && onSetInstallDir(selected)"
+          @set-launch-exe="selected && onSetLaunchExe(selected)"
           @set-save-dir="selected && onSetSaveDir(selected)"
           @remove-game="selected && onRemoveGame(selected)"
           @purge-game="selected && onPurgeGame(selected)"
@@ -1212,6 +1281,7 @@ async function onRestoreFile(file: string) {
       :danger="dialog.danger"
       :input-label="dialog.inputLabel"
       :placeholder="dialog.placeholder"
+      :options="dialog.options"
       :required="dialog.required"
       @open-path="(path) => run(() => Service.OpenPath(path))"
       @confirm="closeDialog(dialog.value)"

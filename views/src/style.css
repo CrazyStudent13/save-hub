@@ -161,7 +161,8 @@ button:hover:not(:disabled) {
 }
 
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -225,7 +226,8 @@ button.icon {
   flex: none;
 }
 
-input {
+input,
+select {
   font: inherit;
   height: 28px;
   padding: 0 8px;
@@ -1567,7 +1569,8 @@ button.row-title {
   color: var(--muted);
 }
 
-.modal-field input {
+.modal-field input,
+.modal-field select {
   width: 100%;
 }
 
