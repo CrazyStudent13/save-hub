@@ -11,12 +11,13 @@ import DialogFrame from './DialogFrame.vue'
 import FilterDropdown from './FilterDropdown.vue'
 import AccountPanel from '../auth/AccountPanel.vue'
 
-export type SettingsPage = 'storage' | 'appearance' | 'ai' | 'account' | 'about'
+export type SettingsPage = 'storage' | 'appearance' | 'ai' | 'sync' | 'account' | 'about'
 
 const pages: { id: SettingsPage; label: string }[] = [
   { id: 'storage', label: '存储' },
   { id: 'appearance', label: '外观' },
   { id: 'ai', label: 'AI' },
+  { id: 'sync', label: '同步' },
   { id: 'account', label: '账号' },
   { id: 'about', label: '关于' },
 ]
@@ -30,6 +31,7 @@ const emit = defineEmits<{
   close: []
   changed: []
   saved: []
+  syncChanged: []
   notice: [message: string]
   error: [message: string]
 }>()
@@ -65,6 +67,37 @@ async function saveAI() {
     emit('error', errText(err))
   } finally {
     aiSaving.value = false
+  }
+}
+
+// ---- 同步页 ----
+// 分两段折叠板：游戏信息同步（现有规则，列出同步规则和可勾选的平台信息来源）和存档同步（未来功能，先留位置）。
+// 同步规则（登录、只同步本机已安装的游戏、资料完整性）固定生效，不能在这里关闭。
+const uploadSources = ref<string[]>([])
+const uploadSaving = ref(false)
+const uploadNotice = ref('')
+// 目前只支持 Steam，以后接入其他官方平台时往这里加。
+const sourceOptions: { value: string; label: string }[] = [{ value: 'steam', label: 'Steam' }]
+const infoExpanded = ref(true)
+const saveExpanded = ref(false)
+watch(
+  () => props.settings?.uploadSources,
+  (sources) => {
+    uploadSources.value = sources ? [...sources] : ['steam']
+  },
+  { immediate: true },
+)
+async function saveUploadRules() {
+  uploadSaving.value = true
+  uploadNotice.value = ''
+  try {
+    await Service.SetUploadRules(uploadSources.value)
+    uploadNotice.value = '已保存'
+    emit('syncChanged')
+  } catch (err) {
+    emit('error', errText(err))
+  } finally {
+    uploadSaving.value = false
   }
 }
 
@@ -183,7 +216,7 @@ const siteHost = computed(() => {
 
 <template>
   <DialogFrame title="设置" width="640px" @close="emit('close')">
-    <div class="settings-body">
+    <div class="settings-body" :class="{ 'sync-page': page === 'sync' }">
       <nav class="settings-nav">
         <button
           v-for="p in pages"
@@ -333,6 +366,101 @@ const siteHost = computed(() => {
                   </div>
                 </div>
               </div>
+            </template>
+
+            <template v-else-if="page === 'sync'">
+              <section class="sync-fold">
+                <button
+                  type="button"
+                  class="sync-fold-head"
+                  :aria-expanded="infoExpanded"
+                  @click="infoExpanded = !infoExpanded"
+                >
+                  <span class="sync-fold-title">游戏信息同步</span>
+                  <svg
+                    class="sync-fold-arrow"
+                    viewBox="0 0 16 16"
+                    width="14"
+                    height="14"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M4 6l4 4 4-4" />
+                  </svg>
+                </button>
+                <div v-show="infoExpanded" class="sync-fold-body">
+                  <p class="sync-section-desc">把游戏的名称、简介、封面等资料同步到站点游戏库。</p>
+                  <div class="setting-group">
+                    <div class="setting-label">同步规则</div>
+                    <div class="setting-value">
+                      <ul class="sync-rules">
+                        <li>必须登录本站账号才能同步。</li>
+                        <li>只同步本机确实安装的游戏；找不到安装目录的不能同步。</li>
+                        <li>
+                          资料必须相对完整：至少一种语言同时有标题和简介；封面、首发日期、开发商、发行商、类型、支持语言这
+                          6 项至少填 4 项。
+                        </li>
+                      </ul>
+                      <p class="setting-hint">这些规则固定生效，不能在这里关闭。</p>
+                    </div>
+                  </div>
+                  <div class="setting-group sync-source-group">
+                    <div class="setting-label">信息来源</div>
+                    <div class="setting-value">
+                      <div class="sync-sources">
+                        <label v-for="option in sourceOptions" :key="option.value" class="sync-source">
+                          <input v-model="uploadSources" type="checkbox" :value="option.value" />
+                          <span>{{ option.label }}</span>
+                        </label>
+                      </div>
+                      <p class="setting-hint">
+                        勾选允许同步信息的平台来源。目前只支持 Steam，非 Steam 游戏暂不能同步；以后支持其他官方平台会加在这里。全部取消后所有游戏都不能同步。
+                      </p>
+                      <div class="setting-actions">
+                        <button :disabled="uploadSaving" @click="saveUploadRules">
+                          {{ uploadSaving ? '保存中…' : '保存' }}
+                        </button>
+                        <span v-if="uploadNotice" class="setting-hint">{{ uploadNotice }}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="sync-fold">
+                <button
+                  type="button"
+                  class="sync-fold-head"
+                  :aria-expanded="saveExpanded"
+                  @click="saveExpanded = !saveExpanded"
+                >
+                  <span class="sync-fold-title">存档同步</span>
+                  <span class="sync-pending">暂未开放</span>
+                  <svg
+                    class="sync-fold-arrow"
+                    viewBox="0 0 16 16"
+                    width="14"
+                    height="14"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M4 6l4 4 4-4" />
+                  </svg>
+                </button>
+                <div v-show="saveExpanded" class="sync-fold-body">
+                  <div class="sync-placeholder">
+                    <p>
+                      后续会在这里提供玩家存档的上传分享、导入和同步规则。现在本地备份和恢复不受影响，不需要登录或联网。
+                    </p>
+                  </div>
+                </div>
+              </section>
             </template>
 
             <template v-else-if="page === 'account'">

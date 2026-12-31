@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { currentSnapshotIn, gameInfoSourceLabel, platformLabel } from '../api'
 import { gameDisplayName } from '../displayLanguage'
 import type { Game } from '../api'
+import UiIcon from './UiIcon.vue'
 
 const props = defineProps<{ game: Game; selectedId: string | null }>()
 defineEmits<{
@@ -34,6 +35,22 @@ function stateLabel(game: Game): string {
 const unconfirmedTitle =
   '扫描时没找到明确的存档特征，请自己确认这确实是存档目录。\n能从右侧的「启动」按钮启动起来，就会自动确认。'
 
+const pushStatusText: Record<string, string> = {
+  matched: '远端资料一致',
+  conflict: '远端资料冲突',
+  created: '远端已收录',
+  unmatched: '远端未收录',
+}
+
+// 列表行上已同步小图标的悬停提示：状态和时间。
+function uploadTitle(game: Game): string {
+  const push = game.infoPush
+  if (!push) return ''
+  const when = push.time ? `（${push.time}）` : ''
+  const status = pushStatusText[push.status] ?? push.status
+  return `已同步资料到远端：${status}${when}`
+}
+
 // 悬停提示里带上名字、分类和安装状态，行太窄看不全的时候有用。
 function rowTitle(game: Game): string {
   const lines = [gameDisplayName(game)]
@@ -49,6 +66,8 @@ function rowTitle(game: Game): string {
   if (game.running.length) {
     lines.push('游戏可能正在运行。退出游戏之前不能恢复存档；这时备份出来的存档可能不完整')
   }
+  if (game.infoPush) lines.push(uploadTitle(game))
+  if (!game.uploadable && game.uploadBlockReason) lines.push(`不能同步到远端：${game.uploadBlockReason}`)
   lines.push(
     game.registryKey
       ? `注册表存档位置：HKCU\\${game.registryKey}（Unity PlayerPrefs）`
@@ -88,6 +107,9 @@ function rowTitle(game: Game): string {
       class="badge"
       title="联机方式：网游。进度主要保存在服务器，本地目录通常只有设置和缓存"
     >网游</span>
+    <span v-if="game.infoPush" class="uploaded-mark" :title="uploadTitle(game)">
+      <UiIcon name="upload" />
+    </span>
     <span class="game-count">{{ backupLabel(game) }}</span>
   </li>
 </template>
