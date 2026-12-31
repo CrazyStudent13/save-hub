@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"golang.org/x/sys/windows"
 )
 
 // DirGuess 是一次盘符扫描找到的一个目录：Key 是规范化的目录名，Path 是完整路径。
@@ -76,15 +78,33 @@ func GuessDirs() []DirGuess {
 			walk(p, depth+1)
 		}
 	}
-	for c := 'A'; c <= 'Z'; c++ {
-		root := string(c) + `:\`
-		if _, err := os.Stat(root); err != nil {
-			continue
-		}
+	for _, root := range fixedDriveRoots() {
 		walk(root, 0)
 		if len(out) >= maxGuessDirs {
 			break
 		}
+	}
+	return out
+}
+
+// fixedDriveRoots 返回各个本地硬盘的根目录，比如 C:\。只认固定磁盘：U 盘、光驱和映射出来的
+// 网络盘没插盘或者掉线的时候，访问一下就可能卡上好几秒，不值得为它们拖慢每一次嗅探。
+// 问系统有哪些盘失败时退回到逐个盘符去试。
+func fixedDriveRoots() []string {
+	mask, err := windows.GetLogicalDrives()
+	if err != nil {
+		mask = 1<<26 - 1
+	}
+	var out []string
+	for i := 0; i < 26; i++ {
+		if mask&(1<<uint(i)) == 0 {
+			continue
+		}
+		root := string(rune('A'+i)) + `:\`
+		if err == nil && windows.GetDriveType(windows.StringToUTF16Ptr(root)) != windows.DRIVE_FIXED {
+			continue
+		}
+		out = append(out, root)
 	}
 	return out
 }

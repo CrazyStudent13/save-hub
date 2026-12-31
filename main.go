@@ -130,10 +130,8 @@ func main() {
 		svc.SystemThemeChanged()
 	})
 
-	// 启动时先嗅探一遍，界面一出来看到的就是本机的游戏。
-	if _, err := svc.Refresh(); err != nil {
-		app.Logger.Error("嗅探存档目录失败", "error", err)
-	}
+	// 启动时的嗅探不放在这儿：它要把各个盘的目录翻一遍，放这儿窗口会迟迟出不来。
+	// 界面出来以后由前端紧接着触发（views/src/App.vue 的 start），列表先按库里已有的显示。
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
