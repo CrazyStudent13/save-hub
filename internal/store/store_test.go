@@ -643,6 +643,7 @@ func TestOpenNewerLibraryIsReadOnly(t *testing.T) {
 	for name, call := range map[string]func() error{
 		"AddGame":        func() error { _, err := s.AddGame(Game{Name: "x"}); return err },
 		"RenameGame":     func() error { return s.RenameGame("abc", "x") },
+		"SetLaunchExe":   func() error { return s.SetLaunchExe("abc", "x.exe") },
 		"DeleteSnapshot": func() error { return s.DeleteSnapshot("abc", "snap") },
 		"ClearKept":      func() error { _, err := s.ClearKept("abc"); return err },
 		"RemoveGame":     func() error { return s.RemoveGame("abc", true) },
@@ -664,5 +665,18 @@ func TestOpenNewerLibraryIsReadOnly(t *testing.T) {
 	f := open(t)
 	if f.s.ReadOnly() != nil {
 		t.Errorf("a current library is writable, ReadOnly() = %v", f.s.ReadOnly())
+	}
+	g := f.game("Normal")
+	if err := f.s.SetLaunchExe(g.ID, "game.exe"); err != nil {
+		t.Errorf("SetLaunchExe on a current library: %v", err)
+	}
+	if got := f.get(g.ID).LaunchExe; got != "game.exe" {
+		t.Errorf("LaunchExe = %q, want it remembered", got)
+	}
+	if err := f.s.SetLaunchExe(g.ID, ""); err != nil || f.get(g.ID).LaunchExe != "" {
+		t.Errorf("clearing LaunchExe: %q, %v", f.get(g.ID).LaunchExe, err)
+	}
+	if err := f.s.SetLaunchExe("no-such-game", "game.exe"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetLaunchExe on an unknown game: %v, want ErrNotFound", err)
 	}
 }

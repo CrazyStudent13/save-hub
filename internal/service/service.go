@@ -116,6 +116,7 @@ type GameView struct {
 	SteamAppID        string            `json:"steamAppId"`  // 外部标识
 	Platform          string            `json:"platform"`    // 安装来源平台：steam、epic 等；没识别出来为空
 	InstallDir        string            `json:"installDir"`  // 安装目录：Steam 清单、注册表、按名字猜的，或者用户指定的
+	LaunchExe         string            `json:"launchExe"`   // 玩家指定的启动程序（安装目录下的文件名）；空表示自动判断
 	RegistryKey       string            `json:"registryKey"` // 非空：进度在 HKCU 的这个注册表键里（Unity PlayerPrefs）
 	Categories        []string          `json:"categories"`  // 挂着的分类名
 	IconURL           string            `json:"iconUrl"`     // 图标的地址，提取不到时为空，界面显示占位符
@@ -712,6 +713,7 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 		ExeNames:       g.ExeNames,
 		SteamAppID:     g.SteamAppID,
 		InstallDir:     g.InstallDir,
+		LaunchExe:      g.LaunchExe,
 		RegistryKey:    g.RegistryKey,
 		Slots:          g.Slots,
 		Snapshots:      []SnapshotView{},

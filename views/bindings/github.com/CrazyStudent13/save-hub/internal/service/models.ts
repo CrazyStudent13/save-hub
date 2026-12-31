@@ -299,6 +299,11 @@ export interface GameView {
     "installDir": string;
 
     /**
+     * 玩家指定的启动程序（安装目录下的文件名）；空表示自动判断
+     */
+    "launchExe": string;
+
+    /**
      * 非空：进度在 HKCU 的这个注册表键里（Unity PlayerPrefs）
      */
     "registryKey": string;
@@ -393,6 +398,41 @@ export interface InfoPushView {
     "remoteGameId": number;
     "matchedBy": string;
     "remoteName": string;
+}
+
+/**
+ * LaunchResult 是一次「启动」的结果：要么已经启动，要么在等玩家选程序。
+ */
+export interface LaunchResult {
+    /**
+     * 这次有没有真的启动
+     */
+    "launched": boolean;
+
+    /**
+     * Steam 游戏：交给 Steam 启动，这时 Exe 为空
+     */
+    "viaSteam": boolean;
+
+    /**
+     * 已经启动或将要启动的程序，安装目录下的文件名
+     */
+    "exe": string;
+
+    /**
+     * 没有启动：名字没对上，Exe 是按「顶层最大的 exe」猜的，等玩家确认
+     */
+    "guess": boolean;
+
+    /**
+     * Exe 是玩家以前指定过的
+     */
+    "picked": boolean;
+
+    /**
+     * 安装目录顶层能选的程序，最像主程序的在前，给玩家挑
+     */
+    "exes": string[] | null;
 }
 
 /**

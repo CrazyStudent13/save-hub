@@ -153,11 +153,15 @@ export function GetSettings(): $CancellablePromise<$models.SettingsView> {
 
 /**
  * LaunchGame 启动一款游戏。Steam 游戏走 steam:// 协议，让 Steam 自己处理 DRM 和更新；
- * 其他游戏在安装目录里挑一个最像主程序的 exe 直接运行。
+ * 其他游戏运行安装目录里的一个 exe，挑法见 chooseLauncher：玩家指定过的优先，其次名字和
+ * 游戏名对得上的，最后才是顶层最大的那个。
+ * 
+ * 轮到「最大的那个」、而可选的程序又不止一个时，这次不启动：那是猜的，先把猜的那个和清单
+ * 交给界面，让玩家确认（见 SetLaunchExe）。只有一个可选的程序时不用问。
  * 启动成功后把游戏标成已确认：能从自己的安装目录启动起来，就说明这确实是装着的游戏，
- * 界面不用再拿「未确认」提醒。启动失败时什么都不会改。
+ * 界面不用再拿「未确认」提醒。没启动或启动失败时什么都不会改。
  */
-export function LaunchGame(gameID: string): $CancellablePromise<void> {
+export function LaunchGame(gameID: string): $CancellablePromise<$models.LaunchResult> {
     return $Call.ByID(2416804620, gameID);
 }
 
@@ -379,6 +383,14 @@ export function SetGameSaveDir(gameID: string, dir: string): $CancellablePromise
  */
 export function SetInstallDir(gameID: string, dir: string): $CancellablePromise<void> {
     return $Call.ByID(2535119001, gameID, dir);
+}
+
+/**
+ * SetLaunchExe 记下玩家给这款游戏指定的启动程序：之后点「启动」都运行它。exe 是安装目录下的
+ * 文件名，得是顶层一个能选的程序（安装器、卸载器这些不行）。传空串清掉，回到自动判断。
+ */
+export function SetLaunchExe(gameID: string, exe: string): $CancellablePromise<void> {
+    return $Call.ByID(2848931876, gameID, exe);
 }
 
 /**

@@ -91,6 +91,7 @@ func TestNewerLibraryIsReadOnly(t *testing.T) {
 		"ClearKept":            func() error { return f.svc.ClearKept(g.ID) },
 		"RemoveGame":           func() error { return f.svc.RemoveGame(g.ID, true) },
 		"RenameGame":           func() error { return f.svc.RenameGame(g.ID, "x") },
+		"SetLaunchExe":         func() error { return f.svc.SetLaunchExe(g.ID, "x.exe") },
 		"PushGameInfo":         func() error { _, err := f.svc.PushGameInfo(g.ID); return err },
 		"PushSteamLibraryInfo": func() error { _, err := f.svc.PushSteamLibraryInfo(); return err },
 		"AnalyzeSlot":          func() error { _, err := f.svc.AnalyzeSlot(g.ID, backup.SnapshotID, "slot1"); return err },

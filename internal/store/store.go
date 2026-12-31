@@ -99,6 +99,7 @@ type Game struct {
 	ExeNames       []string          `json:"exeNames"`             // 预设或用户给的进程名，全小写：名字对上就算游戏在运行；通用名不算，见 gameproc.Running
 	InstallDir     string            `json:"installDir"`           // 游戏安装目录，按路径判断是否在运行
 	InstallExes    []string          `json:"installExes"`          // 安装目录里翻到的全部 exe 名，全小写。只在拿不到进程路径时才按名字认，见 gameproc.Running
+	LaunchExe      string            `json:"launchExe,omitempty"`  // 玩家指定的启动程序（安装目录下的文件名）；空表示自动判断，见 service.chooseLauncher
 	SteamAppID     string            `json:"steamAppId"`           // 外部标识，日后对服务端的游戏列表用
 	Platform       string            `json:"platform"`             // 安装来源平台：steam、epic 等；没识别出来为空
 	RegistryKey    string            `json:"registryKey"`          // 非空：进度在 HKCU 的这个注册表键里（Unity PlayerPrefs），不在文件里
@@ -646,6 +647,19 @@ func (s *Store) SetInstallDir(gameID, dir string, installExes []string) error {
 		}
 		g.InstallDir = dir
 		g.InstallExes = filled(installExes)
+		return nil
+	})
+}
+
+// SetLaunchExe 记下玩家指定的启动程序（安装目录下的文件名）；传空串清掉，回到自动判断。
+// 只存名字不存完整路径：安装目录换了位置以后，新目录里还有同名程序就照常用，没有就回到自动判断。
+func (s *Store) SetLaunchExe(gameID, exe string) error {
+	return s.Update(func(l *Library) error {
+		g := l.game(gameID)
+		if g == nil {
+			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
+		}
+		g.LaunchExe = exe
 		return nil
 	})
 }
