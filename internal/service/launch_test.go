@@ -135,10 +135,37 @@ func TestLaunchGameViaSteam(t *testing.T) {
 	}
 }
 
+// 杂项按确切的词判断：只是名字带 crash 的正常主程序照常留着，
+// 卸载器、崩溃上报器、安装器和运行库安装包仍被排除。
+func TestLauncherCandidatesKeepsCrashNamedGame(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{
+		"CrashBandicoot.exe",
+		"unins000.exe", "uninstall.exe", "uninstaller.exe",
+		"UnityCrashHandler64.exe", "CrashReportClient.exe", "CrashSender.exe", "CrashpadHandler.exe",
+		"vcredist_x64.exe", "setup.exe", "GameSetup.exe",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cands, err := launcherCandidates(dir, "Crash Bandicoot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, c := range cands {
+		names = append(names, filepath.Base(c.path))
+	}
+	if !slices.Equal(names, []string{"CrashBandicoot.exe"}) {
+		t.Errorf("candidates = %v, want only CrashBandicoot.exe", names)
+	}
+}
+
 func TestLaunchGamePicksExe(t *testing.T) {
 	f := newFixture(t)
 	dir := filepath.Join(f.home, "games", "My Cool Game")
-	for _, name := range []string{"uninstall.exe", "UnityCrashHandler64.exe", "vcredist_x64.exe"} {
+	for _, name := range []string{"uninstall.exe", "UnityCrashHandler64.exe", "vcredist_x64.exe", "setup.exe"} {
 		f.write(filepath.Join(dir, name), "junk")
 	}
 	// 名字对得上的 exe 比「最大的」优先。

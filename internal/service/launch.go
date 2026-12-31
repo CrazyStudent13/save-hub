@@ -177,7 +177,7 @@ func chooseLauncher(dir, gameName, picked string) (launcherPick, error) {
 }
 
 // launcherCandidates 列出 dir 顶层能当主程序运行的 exe，最像的排在前面：跳过安装器和杂项
-// （名字带 unins、crash、setup、redist 的，unins000.exe 这种 Inno Setup 的卸载器也在内）；
+// （按确切的词判断，见 isJunkExe；unins000.exe 这种 Inno Setup 的卸载器也在内）；
 // 和游戏名对得上的优先，对不上就按大小排，最大的在前——主程序通常也是顶层最大的 exe。
 // 「对得上」指压缩后的名字全名相等，或者互为一部分且短的那个不少于 4 个字符：太短的名字
 // （ar、go 这类）太容易碰巧是别的名字的一部分，不算。
@@ -193,8 +193,7 @@ func launcherCandidates(dir, gameName string) ([]launcherCand, error) {
 			continue
 		}
 		base := strings.ToLower(strings.TrimSuffix(e.Name(), filepath.Ext(e.Name())))
-		if strings.Contains(base, "unins") || strings.Contains(base, "crash") ||
-			strings.Contains(base, "setup") || strings.Contains(base, "redist") {
+		if isJunkExe(base) {
 			continue
 		}
 		info, err := e.Info()
@@ -219,6 +218,24 @@ func launcherCandidates(dir, gameName string) ([]launcherCand, error) {
 		return strings.Compare(a.path, b.path)
 	})
 	return cands, nil
+}
+
+// isJunkExe 判断安装目录顶层一个 exe 是不是安装器、卸载器、崩溃上报器这类不能当主程序启动的杂项。
+// base 是去掉扩展名的小写文件名，按确切的词判断而不是见子串就砍：
+//   - 卸载器：以 unins 开头（unins000、uninstall、uninstaller、uninst 都在内）；
+//   - 崩溃上报器：名字里含 crashreport、crashhandler、crashsender、crashpad、crashdump 之一，
+//     只是名字带 crash 的正常主程序（CrashBandicoot.exe 这种）照常保留；
+//   - setup、redist 仍按包含算：setup.exe、gamesetup.exe、vcredist_x64.exe 都要跳过。
+func isJunkExe(base string) bool {
+	if strings.HasPrefix(base, "unins") {
+		return true
+	}
+	for _, word := range []string{"crashreport", "crashhandler", "crashsender", "crashpad", "crashdump"} {
+		if strings.Contains(base, word) {
+			return true
+		}
+	}
+	return strings.Contains(base, "setup") || strings.Contains(base, "redist")
 }
 
 // launcherCand 是安装目录顶层一个能当主程序运行的 exe。
