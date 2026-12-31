@@ -80,12 +80,17 @@ const moreItems = computed<MenuItem[]>(() => [
   },
   {
     label: props.game.launchExe ? `启动程序：${props.game.launchExe}…` : '指定启动程序…',
-    disabled: !!props.game.steamAppId || !props.game.installDir,
+    disabled:
+      !!props.game.steamAppId ||
+      !props.game.installDir ||
+      props.game.installState === 'uninstalled',
     title: props.game.steamAppId
       ? 'Steam 游戏交给 Steam 启动，不用指定'
       : !props.game.installDir
         ? '先指定安装目录'
-        : '选一个以后点「启动」都运行的程序',
+        : props.game.installState === 'uninstalled'
+          ? '安装目录已经不在了，先重新指定安装目录'
+          : '选一个以后点「启动」都运行的程序',
     action: () => emit('setLaunchExe'),
   },
   { label: '进程名…', action: () => emit('setExe') },
