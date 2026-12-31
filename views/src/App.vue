@@ -232,6 +232,8 @@ async function load() {
   storage.value = await Service.Storage()
 }
 
+// 启动：先把库里已有的游戏列出来，窗口和列表不用等嗅探。随后紧接着嗅探一遍，新发现的
+// 游戏等嗅探完了再补进列表——嗅探要把各个盘的目录翻一遍，放在列表前面会拖慢启动。
 async function start() {
   busy.value = true
   try {
@@ -239,9 +241,16 @@ async function start() {
     loadError.value = ''
   } catch (err) {
     loadError.value = errText(err)
+    return
   } finally {
     busy.value = false
   }
+  // 存档库打不开就不嗅探了；原因已经在页面上报着，不用再报一次错。
+  if (loadError.value) return
+  await run(async () => {
+    const result = await Service.Refresh()
+    return result.added ? `嗅探到 ${result.added} 款新游戏` : ''
+  })
 }
 
 // run 包住每一个要动数据的操作：进行中禁用按钮，做完刷新列表；失败时把 Go 那边写的原因告诉用户。
