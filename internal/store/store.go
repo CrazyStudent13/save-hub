@@ -50,7 +50,7 @@ const (
 )
 
 // libraryVersion 是索引的格式版本。升版本时在 migrate.go 里写怎么迁。
-const libraryVersion = 4
+const libraryVersion = 5
 
 // ErrNotFound 表示要找的游戏、存档位或快照不在库里。
 var ErrNotFound = errors.New("记录不存在")

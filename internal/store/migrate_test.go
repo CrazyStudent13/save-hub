@@ -376,6 +376,67 @@ func TestOpenCollapsesSlotsToCurrentAndKept(t *testing.T) {
 	}
 }
 
+// 旧版（索引版本 4）的库：游戏已经带 launchExe。打开时升到当前版本，数据原样保留，
+// 快照侧车不用重写，旧内容也不搬。
+func TestOpenUpgradesV4KeepsLaunchExe(t *testing.T) {
+	root := t.TempDir()
+	lib := Library{
+		Version:    4,
+		Categories: []string{"RPG"},
+		Games: []Game{{
+			ID: "g1", Name: "Newer Old", Path: filepath.Join("games", "newer-old"), Source: SourceManual,
+			LaunchExe: "Game.exe",
+			Slots:     []Slot{{ID: "s1", Name: "存档 1"}},
+		}},
+	}
+	data, err := json.MarshalIndent(lib, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(IndexPath(root), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := s.Library().Version; v != libraryVersion {
+		t.Errorf("version = %d, want %d", v, libraryVersion)
+	}
+	g, ok := s.Library().Find("g1")
+	if !ok {
+		t.Fatal("game g1 is missing")
+	}
+	if g.LaunchExe != "Game.exe" {
+		t.Errorf("LaunchExe = %q, want it kept", g.LaunchExe)
+	}
+	if g.Name != "Newer Old" || len(s.Library().Categories) != 1 || s.Library().Categories[0] != "RPG" {
+		t.Errorf("library = %+v, want old content kept as it was", s.Library())
+	}
+
+	// 磁盘上的索引也写成了当前版本，launchExe 还在。
+	raw, err := os.ReadFile(IndexPath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var onDisk struct {
+		Version int `json:"version"`
+		Games   []struct {
+			LaunchExe string `json:"launchExe"`
+		} `json:"games"`
+	}
+	if err := json.Unmarshal(raw, &onDisk); err != nil {
+		t.Fatal(err)
+	}
+	if onDisk.Version != libraryVersion {
+		t.Errorf("index on disk version = %d, want %d", onDisk.Version, libraryVersion)
+	}
+	if len(onDisk.Games) != 1 || onDisk.Games[0].LaunchExe != "Game.exe" {
+		t.Errorf("games on disk = %+v, want launchExe kept", onDisk.Games)
+	}
+}
+
 func mustReadDir(t *testing.T, dir string) []os.DirEntry {
 	t.Helper()
 	entries, err := os.ReadDir(dir)

@@ -14,6 +14,8 @@ import (
 //   - v3 → v4：界面不再摆很多「存档位」。每款游戏只留一个装着当前备份的存档位，其他放过的
 //     备份都转成留底；空存档位和它们自己起的名字都去掉。界面上的「存档」改成直接列出
 //     当前备份里的每个文件。
+//   - v4 → v5：只是游戏多了个 launchExe 字段（玩家指定的启动程序）。旧内容原样保留，不用搬，
+//     也不用重写快照侧车，只把索引版本号写上去。
 //
 // 顺序：先把磁盘上的快照准备好（解旧包），再整理存档位；侧车元数据和新索引都写成功之后，
 // 才删旧 zip。中途停下来不丢：旧 zip 还在、索引还是旧的，下次打开会重来。
@@ -109,6 +111,16 @@ func (s *Store) migrate(oldVersion int) error {
 				g.Slots = []Slot{{ID: NewID(), Name: SlotName(1)}}
 			}
 		}
+	}
+	if oldVersion >= 4 {
+		// v4 → v5 只是游戏新增了 launchExe 字段：旧内容原样保留，快照侧车也不用重写，
+		// 只把版本号写进索引。
+		next.Version = libraryVersion
+		if err := writeJSON(IndexPath(s.root), next); err != nil {
+			return err
+		}
+		s.lib = next
+		return nil
 	}
 	next.Version = libraryVersion
 	// 侧车先写：它和索引里的快照必须对得上。索引写成功，库才算迁完；之后才删旧 zip。
