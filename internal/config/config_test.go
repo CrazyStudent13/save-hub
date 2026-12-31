@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -12,7 +13,7 @@ func TestLoadReturnsZeroValuesWhenFileIsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("missing settings file should not be an error: %v", err)
 	}
-	if s != (Settings{}) {
+	if !reflect.DeepEqual(s, Settings{}) {
 		t.Errorf("Load() = %+v, want zero values", s)
 	}
 }
@@ -26,7 +27,7 @@ func TestLoadReportsCorruptFile(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "已损坏") {
 		t.Errorf("Load() error = %v, want it to say the file is corrupt", err)
 	}
-	if s != (Settings{}) {
+	if !reflect.DeepEqual(s, Settings{}) {
 		t.Errorf("Load() = %+v, want zero values next to the error", s)
 	}
 }
@@ -42,7 +43,7 @@ func TestSaveThenLoadRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Load() = %+v, want %+v", got, want)
 	}
 	if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {

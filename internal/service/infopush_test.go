@@ -40,6 +40,28 @@ func setupPushFixture(t *testing.T, g store.Game, status int, reply string) (fix
 	return setupPushFixtureWithUpload(t, g, status, reply, http.StatusOK, `{"code":200,"msg":"ok","data":{"url":"/profile/game/icon/uploaded.png"}}`)
 }
 
+func stubCompleteSteamMeta(f fixture) {
+	f.svc.steamMeta = func(ids []int) map[int]steamstore.Meta {
+		out := make(map[int]steamstore.Meta, len(ids))
+		for _, id := range ids {
+			out[id] = testSteamMeta()
+		}
+		return out
+	}
+}
+
+func testSteamMeta() steamstore.Meta {
+	return steamstore.Meta{
+		Cover:       "https://cdn.example/cover.jpg",
+		ReleaseDate: "2020-01-01",
+		Developer:   "Dev",
+		Publisher:   "Pub",
+		Genres:      "冒险",
+		Languages:   "简体中文",
+		Description: "A complete test description.",
+	}
+}
+
 func setupPushFixtureWithUpload(t *testing.T, g store.Game, status int, reply string, uploadStatus int, uploadReply string) (fixture, store.Game, *pushCapture) {
 	t.Helper()
 	f := newFixture(t)
@@ -49,6 +71,13 @@ func setupPushFixtureWithUpload(t *testing.T, g store.Game, status int, reply st
 	if g.Source == "" {
 		g.Source = store.SourceManual
 	}
+	if id, ok := parseSteamAppID(g.SteamAppID); ok && g.InstallDir == "" {
+		g.InstallDir = filepath.Join(f.roots.Steam, "steamapps", "common", strconv.Itoa(id))
+		if err := os.MkdirAll(g.InstallDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stubCompleteSteamMeta(f)
 	added, err := f.svc.store.AddGame(g)
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +228,7 @@ func setupBatchPushServer(t *testing.T, f fixture, handler func([]auth.GameInfoP
 	return capture
 }
 
-func writeSteamManifest(t *testing.T, f fixture, appID, name string) {
+func writeSteamManifestFile(t *testing.T, f fixture, appID, name string) {
 	t.Helper()
 	f.write(filepath.Join(f.roots.Steam, "steamapps", "appmanifest_"+appID+".acf"), `"AppState"
 {
@@ -208,6 +237,21 @@ func writeSteamManifest(t *testing.T, f fixture, appID, name string) {
 	"installdir"	"`+appID+`"
 }
 `)
+}
+
+// writeSteamManifest 写一份 Steam 清单，并在 steamapps/common 下建好安装目录。
+func writeSteamManifest(t *testing.T, f fixture, appID, name string) {
+	t.Helper()
+	writeSteamManifestFile(t, f, appID, name)
+	if err := os.MkdirAll(filepath.Join(f.roots.Steam, "steamapps", "common", appID), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writeSteamManifestShell 只写清单、不建安装目录，模拟没装游戏的空壳条目。
+func writeSteamManifestShell(t *testing.T, f fixture, appID, name string) {
+	t.Helper()
+	writeSteamManifestFile(t, f, appID, name)
 }
 
 func writeLocalIcon(t *testing.T, f fixture, gameID, content string) string {
@@ -227,6 +271,7 @@ func TestPushSteamLibraryInfoUploadsInstalledGames(t *testing.T) {
 	writeSteamManifest(t, f, "bad", "Bad ID")
 	writeSteamManifest(t, f, "999", "Steam Linux Runtime 3.0 (sniper)")
 	writeSteamManifest(t, f, "998", "Proton Experimental")
+	stubCompleteSteamMeta(f)
 
 	shard := []byte(makeLocalizedShard(1876890, map[string]string{
 		"schinese": "示例游戏",
@@ -272,7 +317,8 @@ func TestPushSteamLibraryInfoUploadsInstalledGames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Total != 4 || res.Matched != 1 || res.Conflict != 1 || res.Created != 1 || res.Unmatched != 1 || res.Skipped != 2 {
+	if res.Total != 4 || res.Matched != 1 || res.Conflict != 1 || res.Created != 1 || res.Unmatched != 1 ||
+		res.Skipped != 2 || res.SkippedNotInstalled != 0 || res.SkippedIncomplete != 0 {
 		t.Errorf("result = %+v", res)
 	}
 	if capture.auth != "Bearer tok-batch" {
@@ -312,6 +358,7 @@ func TestPushSteamLibraryInfoSplitsBatches(t *testing.T) {
 	for i := 0; i < total; i++ {
 		writeSteamManifest(t, f, strconv.Itoa(300000+i), fmt.Sprintf("Batch Game %03d", i))
 	}
+	stubCompleteSteamMeta(f)
 	capture := setupBatchPushServer(t, f, func(items []auth.GameInfoPushItem) []auth.GameInfoPushResult {
 		results := make([]auth.GameInfoPushResult, 0, len(items))
 		for _, item := range items {
@@ -339,9 +386,18 @@ func TestPushSteamLibraryInfoSplitsBatches(t *testing.T) {
 
 func TestPushSteamLibraryInfoWithoutInstalledGames(t *testing.T) {
 	f := newFixture(t)
+	setupBatchPushServer(t, f, func(items []auth.GameInfoPushItem) []auth.GameInfoPushResult { return nil })
 	_, err := f.svc.PushSteamLibraryInfo()
 	if err == nil || !strings.Contains(err.Error(), "Steam") || !strings.Contains(err.Error(), "没有找到") {
 		t.Fatalf("err = %v, want no installed Steam games", err)
+	}
+}
+
+func TestPushSteamLibraryInfoRequiresLogin(t *testing.T) {
+	f := newFixture(t)
+	_, err := f.svc.PushSteamLibraryInfo()
+	if err == nil || !strings.Contains(err.Error(), "请先登录") {
+		t.Fatalf("err = %v, want login required", err)
 	}
 }
 
@@ -456,6 +512,7 @@ func TestPushGameInfoStatuses(t *testing.T) {
 			f, game, _ := setupPushFixture(t, store.Game{
 				Name:           "RAW NAME",
 				LocalizedNames: map[string]string{"schinese": "中文名"},
+				SteamAppID:     "570",
 			}, http.StatusOK, tc.reply)
 			res, err := f.svc.PushGameInfo(game.ID)
 			if err != nil {
@@ -492,7 +549,7 @@ func TestPushGameInfoRequiresLogin(t *testing.T) {
 }
 
 func TestPushGameInfoUnauthorizedClearsSession(t *testing.T) {
-	f, game, _ := setupPushFixture(t, store.Game{Name: "Some Game"}, http.StatusUnauthorized,
+	f, game, _ := setupPushFixture(t, store.Game{Name: "Dota 2", SteamAppID: "570"}, http.StatusUnauthorized,
 		`{"code":401,"msg":"登录已过期，请重新登录"}`)
 	if !f.svc.GetAuthState().SignedIn {
 		t.Fatal("fixture should be logged in")
@@ -560,31 +617,50 @@ func TestPushGameInfoIncludesSteamMetadata(t *testing.T) {
 	}
 }
 
-func TestPushGameInfoSkipsSteamMetadataForNonSteamSource(t *testing.T) {
-	reply := `{"code":200,"msg":"ok","data":{"summary":{"total":1,"unmatched":1},"results":[{"steamAppId":570,"name":"Manual Name","status":"unmatched"}]}}`
+func TestPushGameInfoRejectsNonSteamGame(t *testing.T) {
+	reply := `{"code":200,"msg":"ok","data":{"summary":{"total":1,"unmatched":1},"results":[{"name":"Manual Name","status":"unmatched"}]}}`
 	f, game, capture := setupPushFixture(t, store.Game{
-		Name:        "Manual Name",
+		Name:        "Manual Game",
+		InfoSources: map[string]string{store.InfoFieldName: store.InfoSourceManual},
+	}, http.StatusOK, reply)
+
+	_, err := f.svc.PushGameInfo(game.ID)
+	if err == nil || !strings.Contains(err.Error(), "只支持同步 Steam 游戏") {
+		t.Fatalf("err = %v, want non-Steam rejected", err)
+	}
+	if len(capture.payload.Games) != 0 {
+		t.Errorf("non-Steam game should not be pushed: %+v", capture.payload.Games)
+	}
+}
+
+func TestPushGameInfoEnrichesRenamedSteamGame(t *testing.T) {
+	reply := `{"code":200,"msg":"ok","data":{"summary":{"total":1,"unmatched":1},"results":[{"steamAppId":570,"name":"我的 Dota","status":"unmatched"}]}}`
+	f, game, capture := setupPushFixture(t, store.Game{
+		Name:        "我的 Dota",
+		NameEdited:  true,
 		InfoSources: map[string]string{store.InfoFieldName: store.InfoSourceManual},
 		SteamAppID:  "570",
 	}, http.StatusOK, reply)
 	calls := 0
 	f.svc.steamMeta = func(ids []int) map[int]steamstore.Meta {
 		calls++
-		return map[int]steamstore.Meta{570: {Cover: "https://cdn.example/570.jpg"}}
+		meta := testSteamMeta()
+		meta.Description = "一段中文简介。"
+		return map[int]steamstore.Meta{570: meta}
 	}
 
-	res, err := f.svc.PushGameInfo(game.ID)
-	if err != nil {
+	if _, err := f.svc.PushGameInfo(game.ID); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 0 {
-		t.Errorf("steam metadata should not be fetched for non-steam source, calls = %d", calls)
+	if calls != 1 {
+		t.Errorf("steam metadata calls = %d, want 1", calls)
 	}
-	if len(capture.payload.Games) != 1 || capture.payload.Games[0].Cover != "" {
-		t.Errorf("pushed games = %+v", capture.payload.Games)
+	if len(capture.payload.Games) != 1 {
+		t.Fatalf("pushed games = %+v", capture.payload.Games)
 	}
-	if res.Enriched {
-		t.Errorf("result should not be enriched: %+v", res)
+	item := capture.payload.Games[0]
+	if item.Name != "我的 Dota" || item.Source != store.InfoSourceManual || item.Cover == "" || item.Description == "" {
+		t.Errorf("pushed renamed steam item = %+v", item)
 	}
 }
 
@@ -603,7 +679,16 @@ func TestPushSteamLibraryInfoIncludesSteamMetadata(t *testing.T) {
 				Publisher:   "Valve",
 				Genres:      "动作,策略",
 				Languages:   "简体中文,英语",
-				Description: "简介",
+				Description: "A description for Dota 2.",
+			},
+			620: {
+				Cover:       "https://cdn.example/620.jpg",
+				ReleaseDate: "2011-04-19",
+				Developer:   "Valve",
+				Publisher:   "Valve",
+				Genres:      "解谜",
+				Languages:   "简体中文,英语",
+				Description: "A description for Portal 2.",
 			},
 		}
 	}
@@ -651,11 +736,11 @@ func TestPushSteamLibraryInfoIncludesSteamMetadata(t *testing.T) {
 	}
 	if dota.Cover != "https://cdn.example/570.jpg" || dota.ReleaseDate != "2013-07-09" ||
 		dota.Developer != "Valve" || dota.Publisher != "Valve" ||
-		dota.Genres != "动作,策略" || dota.Languages != "简体中文,英语" || dota.Description != "简介" {
+		dota.Genres != "动作,策略" || dota.Languages != "简体中文,英语" || dota.Description != "A description for Dota 2." {
 		t.Errorf("dota item = %+v", dota)
 	}
-	if portal.Cover != "" || portal.ReleaseDate != "" || portal.Description != "" {
-		t.Errorf("portal item should have no metadata: %+v", portal)
+	if portal.Cover != "https://cdn.example/620.jpg" || portal.Description != "A description for Portal 2." {
+		t.Errorf("portal item = %+v", portal)
 	}
 }
 
@@ -684,7 +769,7 @@ func TestPushGameInfoUploadsLocalIcon(t *testing.T) {
 
 func TestPushGameInfoIconUploadFailureDoesNotBlockPush(t *testing.T) {
 	reply := `{"code":200,"msg":"ok","data":{"summary":{"total":1,"matched":1},"results":[{"name":"Other Game","status":"matched","gameId":8,"matchedBy":"name","remoteName":"Other Game"}]}}`
-	f, game, capture := setupPushFixtureWithUpload(t, store.Game{Name: "Other Game"},
+	f, game, capture := setupPushFixtureWithUpload(t, store.Game{Name: "Other Game", SteamAppID: "570"},
 		http.StatusOK, reply, http.StatusInternalServerError, `{"code":500,"msg":"上传失败"}`)
 	writeLocalIcon(t, f, game.ID, "local-icon-bytes")
 
@@ -708,6 +793,7 @@ func TestPushSteamLibraryInfoUploadsLocalIcons(t *testing.T) {
 	writeSteamManifest(t, f, "570", "Dota 2")
 	writeSteamManifest(t, f, "620", "Portal 2")
 	writeSteamManifest(t, f, "1145360", "Hades")
+	stubCompleteSteamMeta(f)
 	g, err := f.svc.store.AddGame(store.Game{
 		Name:       "Dota 2",
 		SteamAppID: "570",
@@ -773,6 +859,327 @@ func TestPushSteamLibraryInfoUploadsLocalIcons(t *testing.T) {
 		default:
 			t.Errorf("unexpected upload = %+v", up)
 		}
+	}
+}
+
+func TestPushGameInfoRejectsNotInstalledGame(t *testing.T) {
+	reply := `{"code":200,"msg":"ok","data":{"summary":{"total":1,"unmatched":1},"results":[{"steamAppId":570,"name":"Dota 2","status":"unmatched"}]}}`
+	f, game, capture := setupPushFixture(t, store.Game{
+		Name:       "Dota 2",
+		SteamAppID: "570",
+		InstallDir: filepath.Join(t.TempDir(), "missing"),
+	}, http.StatusOK, reply)
+
+	_, err := f.svc.PushGameInfo(game.ID)
+	if err == nil || !strings.Contains(err.Error(), "没有安装在本机") {
+		t.Fatalf("err = %v, want not installed rejected", err)
+	}
+	if len(capture.payload.Games) != 0 {
+		t.Errorf("uninstalled game should not be pushed: %+v", capture.payload.Games)
+	}
+}
+
+func TestPushGameInfoRejectsIncompleteInfo(t *testing.T) {
+	reply := `{"code":200,"msg":"ok","data":{"summary":{"total":1,"unmatched":1},"results":[{"steamAppId":570,"name":"Dota 2","status":"unmatched"}]}}`
+	f, game, capture := setupPushFixture(t, store.Game{Name: "Dota 2", SteamAppID: "570"}, http.StatusOK, reply)
+	f.svc.steamMeta = func(ids []int) map[int]steamstore.Meta {
+		meta := testSteamMeta()
+		meta.Description = ""
+		return map[int]steamstore.Meta{570: meta}
+	}
+
+	_, err := f.svc.PushGameInfo(game.ID)
+	if err == nil || !strings.Contains(err.Error(), "资料不完整") || !strings.Contains(err.Error(), "缺少游戏简介") {
+		t.Fatalf("err = %v, want incomplete rejected", err)
+	}
+	if len(capture.payload.Games) != 0 {
+		t.Errorf("incomplete game should not be pushed: %+v", capture.payload.Games)
+	}
+}
+
+func TestPushRulesDisableSteamSource(t *testing.T) {
+	reply := `{"code":200,"msg":"ok","data":{"summary":{"total":1,"unmatched":1},"results":[{"steamAppId":570,"name":"Dota 2","status":"unmatched"}]}}`
+	f, game, capture := setupPushFixture(t, store.Game{Name: "Dota 2", SteamAppID: "570"}, http.StatusOK, reply)
+	if err := f.svc.SetUploadRules([]string{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.PushGameInfo(game.ID); err == nil || !strings.Contains(err.Error(), "同步规则未允许") {
+		t.Fatalf("single push err = %v, want source disabled", err)
+	}
+	if len(capture.payload.Games) != 0 {
+		t.Errorf("disabled source should not push: %+v", capture.payload.Games)
+	}
+
+	f2 := newFixture(t)
+	writeSteamManifest(t, f2, "570", "Dota 2")
+	stubCompleteSteamMeta(f2)
+	setupBatchPushServer(t, f2, func(items []auth.GameInfoPushItem) []auth.GameInfoPushResult {
+		t.Fatal("batch push should not be called when Steam source is disabled")
+		return nil
+	})
+	if err := f2.svc.SetUploadRules([]string{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f2.svc.PushSteamLibraryInfo(); err == nil || !strings.Contains(err.Error(), "同步规则未允许") {
+		t.Fatalf("batch push err = %v, want source disabled", err)
+	}
+}
+
+func TestSetUploadRules(t *testing.T) {
+	f := newFixture(t)
+	if got := f.svc.GetSettings().UploadSources; !slices.Equal(got, []string{"steam"}) {
+		t.Fatalf("default upload sources = %v, want [steam]", got)
+	}
+	if err := f.svc.SetUploadRules([]string{"epic"}); err == nil || !strings.Contains(err.Error(), "未知的同步来源") {
+		t.Fatalf("err = %v, want unknown source rejected", err)
+	}
+	if err := f.svc.SetUploadRules([]string{"steam", "steam"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.svc.GetSettings().UploadSources; !slices.Equal(got, []string{"steam"}) {
+		t.Errorf("deduped upload sources = %v", got)
+	}
+	if err := f.svc.SetUploadRules([]string{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.svc.GetSettings().UploadSources; len(got) != 0 {
+		t.Errorf("upload sources after clearing = %v, want empty", got)
+	}
+	cfg, err := config.Load(f.env.SettingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 全部关掉要和「没配置过」区分开：落盘成空数组，重新读出来也不能默认放行 Steam。
+	if cfg.Upload.Sources == nil || len(cfg.Upload.Sources) != 0 {
+		t.Fatalf("saved upload sources = %#v, want non-nil empty", cfg.Upload.Sources)
+	}
+	if got := cfg.Upload.EffectiveSources(); len(got) != 0 {
+		t.Errorf("effective sources after reload = %v, want empty", got)
+	}
+}
+
+func TestGameViewUploadRules(t *testing.T) {
+	f := newFixture(t)
+	steamDir := filepath.Join(f.roots.Steam, "steamapps", "common", "570")
+	if err := os.MkdirAll(steamDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	steamGame, err := f.svc.store.AddGame(store.Game{
+		Name: "Dota 2", SteamAppID: "570", InstallDir: steamDir,
+		Path: f.newSaveDir("Dota2", "x"), Source: store.SourceAuto,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonSteam, err := f.svc.store.AddGame(store.Game{
+		Name: "Manual Game", Path: f.newSaveDir("Manual", "x"), Source: store.SourceManual,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing, err := f.svc.store.AddGame(store.Game{
+		Name: "Gone", SteamAppID: "620", InstallDir: filepath.Join(t.TempDir(), "missing"),
+		Path: f.newSaveDir("Gone", "x"), Source: store.SourceAuto,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listViews := func() map[string]GameView {
+		t.Helper()
+		views, err := f.svc.ListGames()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := make(map[string]GameView, len(views))
+		for _, v := range views {
+			out[v.ID] = v
+		}
+		return out
+	}
+
+	views := listViews()
+	if v := views[steamGame.ID]; !v.Uploadable || v.UploadBlockReason != "" {
+		t.Errorf("installed steam game uploadable = %v, reason = %q", v.Uploadable, v.UploadBlockReason)
+	}
+	if v := views[nonSteam.ID]; v.Uploadable || !strings.Contains(v.UploadBlockReason, "只支持同步 Steam 游戏") {
+		t.Errorf("non-steam game uploadable = %v, reason = %q", v.Uploadable, v.UploadBlockReason)
+	}
+	if v := views[missing.ID]; v.Uploadable || !strings.Contains(v.UploadBlockReason, "没有安装在本机") {
+		t.Errorf("uninstalled game uploadable = %v, reason = %q", v.Uploadable, v.UploadBlockReason)
+	}
+	if err := f.svc.SetUploadRules([]string{}); err != nil {
+		t.Fatal(err)
+	}
+	views = listViews()
+	if v := views[steamGame.ID]; v.Uploadable || !strings.Contains(v.UploadBlockReason, "同步规则未允许") {
+		t.Errorf("disabled steam game uploadable = %v, reason = %q", v.Uploadable, v.UploadBlockReason)
+	}
+}
+
+func TestPushSteamLibraryInfoSkipsShellAndIncomplete(t *testing.T) {
+	f := newFixture(t)
+	writeSteamManifestShell(t, f, "620", "Portal 2")
+	writeSteamManifest(t, f, "570", "Dota 2")
+	writeSteamManifest(t, f, "1145360", "Hades")
+	f.svc.steamMeta = func(ids []int) map[int]steamstore.Meta {
+		out := make(map[int]steamstore.Meta, len(ids))
+		for _, id := range ids {
+			switch id {
+			case 570:
+				out[id] = testSteamMeta()
+			case 1145360:
+				out[id] = steamstore.Meta{Cover: "https://cdn.example/1145360.jpg", Description: "A description."}
+			}
+		}
+		return out
+	}
+	capture := setupBatchPushServer(t, f, func(items []auth.GameInfoPushItem) []auth.GameInfoPushResult {
+		results := make([]auth.GameInfoPushResult, 0, len(items))
+		for _, item := range items {
+			results = append(results, auth.GameInfoPushResult{
+				SteamAppID: item.SteamAppID, Name: item.Name, Status: InfoPushUnmatched,
+			})
+		}
+		return results
+	})
+
+	res, err := f.svc.PushSteamLibraryInfo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Total != 1 || res.Unmatched != 1 || res.Skipped != 2 || res.SkippedNotInstalled != 1 || res.SkippedIncomplete != 1 {
+		t.Errorf("result = %+v", res)
+	}
+	if len(capture.chunks) != 1 || len(capture.chunks[0]) != 1 || capture.chunks[0][0].SteamAppID != 570 {
+		t.Errorf("chunks = %+v", capture.chunks)
+	}
+}
+
+func TestPushSteamLibraryInfoPersistsInfoPush(t *testing.T) {
+	f := newFixture(t)
+	writeSteamManifest(t, f, "570", "Dota 2")
+	stubCompleteSteamMeta(f)
+	g, err := f.svc.store.AddGame(store.Game{
+		Name:           "Dota 2",
+		LocalizedNames: map[string]string{"schinese": "刀塔 2"},
+		InfoSources:    map[string]string{store.InfoFieldName: store.InfoSourceSteam},
+		SteamAppID:     "570",
+		Path:           f.newSaveDir("Dota2", "save"),
+		Source:         store.SourceAuto,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := f.svc.store.AddGame(store.Game{
+		Name: "Other", Path: f.newSaveDir("Other", "save"), Source: store.SourceManual,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	setupBatchPushServer(t, f, func(items []auth.GameInfoPushItem) []auth.GameInfoPushResult {
+		results := make([]auth.GameInfoPushResult, 0, len(items))
+		for _, item := range items {
+			results = append(results, auth.GameInfoPushResult{
+				SteamAppID: item.SteamAppID, Name: item.Name, Status: InfoPushMatched,
+				GameID: 7, MatchedBy: "steamAppId", RemoteName: item.Name,
+			})
+		}
+		return results
+	})
+
+	res, err := f.svc.PushSteamLibraryInfo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Total != 1 || res.Matched != 1 {
+		t.Errorf("result = %+v", res)
+	}
+	stored, ok := findGameByID(f.svc.store.Library(), g.ID)
+	if !ok || stored.InfoPush == nil {
+		t.Fatalf("bulk push should save infoPush: %+v ok=%v", stored.InfoPush, ok)
+	}
+	push := stored.InfoPush
+	if push.Status != InfoPushMatched || push.RemoteGameID != 7 || push.MatchedBy != "steamAppId" ||
+		push.RemoteName != "Dota 2" || push.PushedAt.IsZero() {
+		t.Errorf("stored infoPush = %+v", push)
+	}
+	if push.Original.Name != "Dota 2" || push.Original.SteamAppID != "570" || push.Original.LocalizedNames["schinese"] != "刀塔 2" {
+		t.Errorf("original = %+v", push.Original)
+	}
+	storedOther, ok := findGameByID(f.svc.store.Library(), other.ID)
+	if !ok || storedOther.InfoPush != nil {
+		t.Errorf("unrelated game should not get infoPush: %+v", storedOther.InfoPush)
+	}
+	views, err := f.svc.ListGames()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, v := range views {
+		if v.ID == g.ID {
+			found = true
+			if v.InfoPush == nil || v.InfoPush.Status != InfoPushMatched || v.InfoPush.Time == "" {
+				t.Errorf("view infoPush = %+v", v.InfoPush)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("pushed game missing from ListGames")
+	}
+}
+
+func TestInfoPushIncompleteReason(t *testing.T) {
+	complete := auth.GameInfoPushItem{
+		Name:        "Dota 2",
+		Aliases:     []string{"刀塔 2"},
+		Cover:       "https://cdn.example/cover.jpg",
+		ReleaseDate: "2013-07-09",
+		Developer:   "Valve",
+		Publisher:   "Valve",
+		Genres:      "动作",
+		Languages:   "简体中文",
+		Description: "这是中文简介。",
+	}
+	if got := infoPushIncompleteReason(complete); got != "" {
+		t.Fatalf("complete item rejected: %s", got)
+	}
+
+	cases := []struct {
+		name   string
+		modify func(*auth.GameInfoPushItem)
+		want   string
+	}{
+		{"missing description", func(it *auth.GameInfoPushItem) { it.Description = "" }, "缺少游戏简介"},
+		{"no title in description language", func(it *auth.GameInfoPushItem) { it.Aliases = nil }, "缺少与简介同语言的标题"},
+		{"chinese title with english description", func(it *auth.GameInfoPushItem) {
+			it.Name, it.Aliases, it.Description = "刀塔 2", nil, "A description."
+		}, "缺少与简介同语言的标题"},
+		{"punctuation description", func(it *auth.GameInfoPushItem) { it.Description = "..." }, "缺少与简介同语言的标题"},
+		{"too few base fields", func(it *auth.GameInfoPushItem) {
+			it.Cover, it.ReleaseDate, it.Developer, it.Publisher, it.Genres, it.Languages = "cover", "2013-07-09", "Dev", "", "", ""
+		}, "基础资料只有 3 项"},
+		{"japanese set", func(it *auth.GameInfoPushItem) {
+			it.Name, it.Aliases, it.Description = "ゲーム", nil, "これはゲームの説明です。"
+		}, ""},
+		{"korean set", func(it *auth.GameInfoPushItem) {
+			it.Name, it.Aliases, it.Description = "게임", nil, "이것은 게임 설명입니다."
+		}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			item := complete
+			tc.modify(&item)
+			got := infoPushIncompleteReason(item)
+			if tc.want == "" {
+				if got != "" {
+					t.Fatalf("reason = %q, want empty", got)
+				}
+				return
+			}
+			if !strings.Contains(got, tc.want) {
+				t.Fatalf("reason = %q, want contains %q", got, tc.want)
+			}
+		})
 	}
 }
 

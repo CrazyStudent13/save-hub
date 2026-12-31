@@ -101,35 +101,37 @@ func New(st *store.Store, roots scan.Roots, env Env) *Service {
 
 // GameView 是给前端看的一款游戏：库里的条目加上此刻的本地状态。
 type GameView struct {
-	ID             string            `json:"id"`
-	Name           string            `json:"name"`
-	NameEdited     bool              `json:"nameEdited"`     // 用户改过名字：界面不再按语言替换显示名
-	LocalizedNames map[string]string `json:"localizedNames"` // 多语言标题：语言代码 → 标题
-	InfoSources    map[string]string `json:"infoSources"`    // 资料字段来自哪里：字段名 → 来源
-	InfoPush       *InfoPushView     `json:"infoPush"`       // 最近一次向远端推送资料的结果
-	Path           string            `json:"path"`
-	ExtraPaths     []string          `json:"extraPaths"`  // 同一款游戏的其他存档目录
-	Source         string            `json:"source"`      // auto：嗅探到的；manual：手动添加的
-	Trusted        bool              `json:"trusted"`     // false 表示嗅探时没有明确依据、也没从界面启动过，界面标「未确认」
-	Kind           string            `json:"kind"`        // 引擎线索，如 unity
-	ExeNames       []string          `json:"exeNames"`    // 用来判断是否在运行的进程名
-	SteamAppID     string            `json:"steamAppId"`  // 外部标识
-	Platform       string            `json:"platform"`    // 安装来源平台：steam、epic 等；没识别出来为空
-	InstallDir     string            `json:"installDir"`  // 安装目录：Steam 清单、注册表、按名字猜的，或者用户指定的
-	RegistryKey    string            `json:"registryKey"` // 非空：进度在 HKCU 的这个注册表键里（Unity PlayerPrefs）
-	Categories     []string          `json:"categories"`  // 挂着的分类名
-	IconURL        string            `json:"iconUrl"`     // 图标的地址，提取不到时为空，界面显示占位符
-	Slots          []store.Slot      `json:"slots"`
-	Snapshots      []SnapshotView    `json:"snapshots"`    // 新的在前
-	Present        bool              `json:"present"`      // 存档目录还在不在
-	TooLarge       bool              `json:"tooLarge"`     // 超过单份上限，备份不了
-	InstallState   string            `json:"installState"` // InstallYes、InstallNo 或 InstallUnknown
-	CanLaunch      bool              `json:"canLaunch"`    // 知不知道怎么启动这款游戏
-	LocalSize      int64             `json:"localSize"`
-	LocalFiles     int               `json:"localFiles"`
-	LocalTime      string            `json:"localTime"` // 最近一次改动的时间，目录里没有文件时为空
-	Running        []string          `json:"running"`   // 对得上的进程名；空表示没查到在运行
-	PlayMode       string            `json:"playMode"`  // gamemode 的判断：online=纯网游，hybrid=单机为主带在线模式，空=普通单机/未列入
+	ID                string            `json:"id"`
+	Name              string            `json:"name"`
+	NameEdited        bool              `json:"nameEdited"`     // 用户改过名字：界面不再按语言替换显示名
+	LocalizedNames    map[string]string `json:"localizedNames"` // 多语言标题：语言代码 → 标题
+	InfoSources       map[string]string `json:"infoSources"`    // 资料字段来自哪里：字段名 → 来源
+	InfoPush          *InfoPushView     `json:"infoPush"`       // 最近一次向远端推送资料的结果
+	Path              string            `json:"path"`
+	ExtraPaths        []string          `json:"extraPaths"`  // 同一款游戏的其他存档目录
+	Source            string            `json:"source"`      // auto：嗅探到的；manual：手动添加的
+	Trusted           bool              `json:"trusted"`     // false 表示嗅探时没有明确依据、也没从界面启动过，界面标「未确认」
+	Kind              string            `json:"kind"`        // 引擎线索，如 unity
+	ExeNames          []string          `json:"exeNames"`    // 用来判断是否在运行的进程名
+	SteamAppID        string            `json:"steamAppId"`  // 外部标识
+	Platform          string            `json:"platform"`    // 安装来源平台：steam、epic 等；没识别出来为空
+	InstallDir        string            `json:"installDir"`  // 安装目录：Steam 清单、注册表、按名字猜的，或者用户指定的
+	RegistryKey       string            `json:"registryKey"` // 非空：进度在 HKCU 的这个注册表键里（Unity PlayerPrefs）
+	Categories        []string          `json:"categories"`  // 挂着的分类名
+	IconURL           string            `json:"iconUrl"`     // 图标的地址，提取不到时为空，界面显示占位符
+	Slots             []store.Slot      `json:"slots"`
+	Snapshots         []SnapshotView    `json:"snapshots"`         // 新的在前
+	Present           bool              `json:"present"`           // 存档目录还在不在
+	TooLarge          bool              `json:"tooLarge"`          // 超过单份上限，备份不了
+	InstallState      string            `json:"installState"`      // InstallYes、InstallNo 或 InstallUnknown
+	CanLaunch         bool              `json:"canLaunch"`         // 知不知道怎么启动这款游戏
+	Uploadable        bool              `json:"uploadable"`        // 按同步规则（来源、已安装）能不能同步游戏资料到远端；资料完整性在推送时检查
+	UploadBlockReason string            `json:"uploadBlockReason"` // 不能同步资料的原因；能同步时为空
+	LocalSize         int64             `json:"localSize"`
+	LocalFiles        int               `json:"localFiles"`
+	LocalTime         string            `json:"localTime"` // 最近一次改动的时间，目录里没有文件时为空
+	Running           []string          `json:"running"`   // 对得上的进程名；空表示没查到在运行
+	PlayMode          string            `json:"playMode"`  // gamemode 的判断：online=纯网游，hybrid=单机为主带在线模式，空=普通单机/未列入
 }
 
 // SnapshotView 是给前端看的一份快照。
@@ -738,6 +740,8 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 		}
 	}
 	v.InstallState, v.CanLaunch = installState(g)
+	v.UploadBlockReason = s.uploadBlockReason(g)
+	v.Uploadable = v.UploadBlockReason == ""
 	v.Running = s.running(g, procs)
 
 	snaps := slices.Clone(g.Snapshots)
