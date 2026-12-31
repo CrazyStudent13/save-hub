@@ -46,6 +46,7 @@ const (
 	snapshotsDir = "snapshots"
 	defaultSlots = 1 // 每款游戏留一个存档位放当前备份，界面上不显示这个存档位
 	maxNameLen   = 40
+	tempPrefix   = "tmp-" // 快照目录里临时文件夹的开头：TempDir 建的 tmp-* 和迁移旧库时的 tmp-migrate-*
 )
 
 // libraryVersion 是索引的格式版本。升版本时在 migrate.go 里写怎么迁。
@@ -417,7 +418,32 @@ func (s *Store) TempDir() (string, error) {
 	if s.err != nil {
 		return "", s.err
 	}
-	return os.MkdirTemp(s.SnapshotsDir(), "tmp-*")
+	return os.MkdirTemp(s.SnapshotsDir(), tempPrefix+"*")
+}
+
+// CleanTempDirs 删掉快照目录里上次没来得及收拾的临时文件夹，返回删掉的个数。
+// 程序在备份、恢复前留底或迁移旧库做到一半时被杀掉，复制到一半的文件夹会留在那儿；
+// 它们只是存档的副本，删掉不丢东西。调用方保证此刻没有备份、恢复或迁移在进行。
+func (s *Store) CleanTempDirs() int {
+	if s.err != nil {
+		return 0
+	}
+	dir := s.SnapshotsDir()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, e := range entries {
+		// 只认真正的文件夹，链接和联接不碰。
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), tempPrefix) {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err == nil {
+			n++
+		}
+	}
+	return n
 }
 
 // AddSnapshot 把已经复制到 tmpDir 的快照目录存进游戏 gameID 的存档位 slotID；

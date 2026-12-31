@@ -106,6 +106,8 @@ func (s *Service) backupInto(g store.Game, slot store.Slot, runningHits []string
 		os.RemoveAll(copied.dir)
 		return BackupResult{}, err
 	}
+	// 原来那份当前备份转进了留底；留底满了会淘汰最旧的，被淘汰那几份的 AI 解读缓存跟着走。
+	s.pruneAICache(g.ID)
 	res.Status, res.SnapshotID = StatusSaved, snap.ID
 	return res, nil
 }

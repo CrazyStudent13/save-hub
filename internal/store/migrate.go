@@ -56,7 +56,7 @@ func (s *Store) migrate(oldVersion int) error {
 					if err != nil || hash != snap.Hash {
 						continue
 					}
-					tmp, err := os.MkdirTemp(s.SnapshotsDir(), "tmp-migrate-*")
+					tmp, err := os.MkdirTemp(s.SnapshotsDir(), tempPrefix+"migrate-*")
 					if err != nil {
 						return fmt.Errorf("迁移旧备份失败：%w", err)
 					}

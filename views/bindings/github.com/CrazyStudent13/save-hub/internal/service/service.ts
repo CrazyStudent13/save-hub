@@ -109,7 +109,7 @@ export function CheckDataDir(path: string): $CancellablePromise<$models.DataDirC
 }
 
 /**
- * ClearKept 清空一款游戏的留底。
+ * ClearKept 清空一款游戏的留底，它们的 AI 解读缓存一起删。
  */
 export function ClearKept(gameID: string): $CancellablePromise<void> {
     return $Call.ByID(2224844078, gameID);
@@ -130,7 +130,7 @@ export function DeleteCategory(name: string): $CancellablePromise<void> {
 }
 
 /**
- * DeleteSnapshot 删除一份快照。插槽里的和留底的都可以删。
+ * DeleteSnapshot 删除一份快照。插槽里的和留底的都可以删。它的 AI 解读缓存一起删。
  */
 export function DeleteSnapshot(gameID: string, snapshotID: string): $CancellablePromise<void> {
     return $Call.ByID(530308422, gameID, snapshotID);

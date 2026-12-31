@@ -371,6 +371,8 @@ func (s *Service) keepCurrent(g store.Game) (string, error) {
 		os.RemoveAll(copied.dir)
 		return "", fmt.Errorf("恢复前留底失败：%w", err)
 	}
+	// 留底满了会淘汰最旧的，被淘汰那几份的 AI 解读缓存跟着走。
+	s.pruneAICache(g.ID)
 	return kept.ID, nil
 }
 

@@ -550,6 +550,8 @@ func (s *Service) RemoveGame(gameID string, deleteSnapshots bool) error {
 	if err := s.store.RemoveGame(gameID, deleteSnapshots); err != nil {
 		return err
 	}
+	// 图标和 AI 解读缓存跟着游戏一起走，不留孤儿文件。
+	s.removeGameArtifacts(gameID)
 	for _, p := range g.SavePaths() {
 		if err := s.store.Ignore(scan.NormPath(p)); err != nil {
 			return err
@@ -655,15 +657,22 @@ func (s *Service) RemoveSlot(gameID string, slotID string) error {
 	return s.store.RemoveSlot(gameID, slotID)
 }
 
-// DeleteSnapshot 删除一份快照。插槽里的和留底的都可以删。
-func (s *Service) DeleteSnapshot(gameID string, snapshotID string) error {
-	return s.store.DeleteSnapshot(gameID, snapshotID)
+// DeleteSnapshot 删除一份快照。插槽里的和留底的都可以删。它的 AI 解读缓存一起删。
+func (s *Service) DeleteSnapshot(gameID, snapshotID string) error {
+	if err := s.store.DeleteSnapshot(gameID, snapshotID); err != nil {
+		return err
+	}
+	s.pruneAICache(gameID)
+	return nil
 }
 
-// ClearKept 清空一款游戏的留底。
+// ClearKept 清空一款游戏的留底，它们的 AI 解读缓存一起删。
 func (s *Service) ClearKept(gameID string) error {
-	_, err := s.store.ClearKept(gameID)
-	return err
+	if _, err := s.store.ClearKept(gameID); err != nil {
+		return err
+	}
+	s.pruneAICache(gameID)
+	return nil
 }
 
 // gameInfoSources 返回给界面的资料来源。旧库里没有记录时按现有数据补一个：

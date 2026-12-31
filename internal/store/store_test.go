@@ -540,3 +540,55 @@ func TestRenameGameMarksNameSourceManual(t *testing.T) {
 		t.Errorf("InfoSources = %v, want name from manual", got.InfoSources)
 	}
 }
+
+func TestCleanTempDirsRemovesOnlyTempFolders(t *testing.T) {
+	f := open(t)
+	g := f.game("Tidy")
+	snap := f.add(g, g.Slots[0].ID, OriginBackup, "save", time.Now())
+	dir := f.s.SnapshotsDir()
+
+	// 程序在备份和迁移做到一半时被杀掉，会留下这两种临时文件夹。
+	for _, name := range []string{"tmp-1234", "tmp-migrate-5678"} {
+		if err := os.MkdirAll(filepath.Join(dir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name, "part.dat"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 名字像临时文件夹的普通文件，和不相关的文件夹，都不是它的事。
+	stray := filepath.Join(dir, "tmp-notadir")
+	if err := os.WriteFile(stray, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "unrelated", "save.dat")
+	if err := os.MkdirAll(filepath.Dir(other), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(other, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := f.s.CleanTempDirs(); got != 2 {
+		t.Errorf("CleanTempDirs() = %d, want 2", got)
+	}
+	for _, name := range []string{"tmp-1234", "tmp-migrate-5678"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s should be removed, stat err = %v", name, err)
+		}
+	}
+	for _, p := range []string{stray, other} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("%s should stay: %v", p, err)
+		}
+	}
+	if dirThere, metaThere := f.files(snap.ID); !dirThere || !metaThere {
+		t.Errorf("the real snapshot must stay: dir=%v meta=%v", dirThere, metaThere)
+	}
+	if got := f.s.CleanTempDirs(); got != 0 {
+		t.Errorf("a second CleanTempDirs() = %d, want 0", got)
+	}
+	if got := Broken(errors.New("x")).CleanTempDirs(); got != 0 {
+		t.Errorf("CleanTempDirs on a broken store = %d, want 0", got)
+	}
+}
