@@ -35,7 +35,7 @@ func TestAuthDefaultsAndBaseURLClearsSession(t *testing.T) {
 		case "/api/login":
 			jsonReply(w, http.StatusOK, `{"code":200,"msg":"登录成功","data":{"token":"tok-1"}}`)
 		case "/api/getInfo":
-			jsonReply(w, http.StatusOK, `{"code":200,"msg":"ok","user":{"userId":3,"userName":"alice","nickName":"小 A","email":"a@b.co"},"roles":[{"roleKey":"user"}],"permissions":[]}`)
+			jsonReply(w, http.StatusOK, `{"code":200,"msg":"ok","user":{"userId":3,"userName":"alice","nickName":"小 A","email":"a@b.co","createTime":"2026-12-28T06:23:45.000Z"},"roles":[{"roleKey":"user"}],"permissions":[]}`)
 		case "/api/logout":
 			logoutAuth = r.Header.Get("Authorization")
 			jsonReply(w, http.StatusOK, `{"code":200,"msg":"ok"}`)
@@ -69,6 +69,9 @@ func TestAuthDefaultsAndBaseURLClearsSession(t *testing.T) {
 	if res.State.User.NickName != "小 A" || res.State.User.Email != "a@b.co" ||
 		res.State.User.UserID != 3 || len(res.State.User.Roles) != 1 || res.State.User.Roles[0] != "user" {
 		t.Errorf("user = %+v", res.State.User)
+	}
+	if want := time.Date(2026, 12, 28, 6, 23, 45, 0, time.UTC).Local().Format(TimeLayout); res.State.User.CreateTime != want {
+		t.Errorf("createTime = %q, want %q", res.State.User.CreateTime, want)
 	}
 	if cfg, err := config.Load(f.env.SettingsPath); err != nil || cfg.Auth.Token != "tok-1" || cfg.Auth.BaseURL != srv.URL+"/api" {
 		t.Errorf("saved auth = %+v err = %v", cfg.Auth, err)
@@ -118,7 +121,7 @@ func TestAuthLoginRestoreAndLogout(t *testing.T) {
 				jsonReply(w, http.StatusUnauthorized, `{"code":401,"msg":"认证失败"}`)
 				return
 			}
-			jsonReply(w, http.StatusOK, `{"code":200,"msg":"ok","user":{"userId":1,"userName":"bob","nickName":"Bob","avatar":"/profile/avatar/bob.png"},"roles":["user"],"permissions":[]}`)
+			jsonReply(w, http.StatusOK, `{"code":200,"msg":"ok","user":{"userId":1,"userName":"bob","nickName":"Bob","email":"bob@example.com","avatar":"/profile/avatar/bob.png","createTime":"2026-12-01T00:00:00.000Z"},"roles":["user"],"permissions":[]}`)
 		case "/api/logout":
 			logoutCalls++
 			logoutAuth = r.Header.Get("Authorization")
@@ -156,6 +159,9 @@ func TestAuthLoginRestoreAndLogout(t *testing.T) {
 	after := restarted.RestoreAuth()
 	if !after.SignedIn || after.User == nil || after.User.UserName != "bob" || after.User.Avatar != "/profile/avatar/bob.png" {
 		t.Fatalf("restored state = %+v", after)
+	}
+	if want := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC).Local().Format(TimeLayout); after.User.CreateTime != want {
+		t.Errorf("restored createTime = %q, want %q", after.User.CreateTime, want)
 	}
 	if infoCalls != 2 {
 		t.Errorf("getInfo calls = %d, want login + restore = 2", infoCalls)

@@ -29,12 +29,13 @@ type AuthRememberedLogin struct {
 
 // AuthUser 是登录后展示的账号信息。
 type AuthUser struct {
-	UserID   int64    `json:"userId"`
-	UserName string   `json:"userName"`
-	NickName string   `json:"nickName"`
-	Email    string   `json:"email"`
-	Avatar   string   `json:"avatar"`
-	Roles    []string `json:"roles"`
+	UserID     int64    `json:"userId"`
+	UserName   string   `json:"userName"`
+	NickName   string   `json:"nickName"`
+	Email      string   `json:"email"`
+	Avatar     string   `json:"avatar"`
+	CreateTime string   `json:"createTime"` // 账号注册时间，已转成本地时间
+	Roles      []string `json:"roles"`
 }
 
 // AuthFailure 是账号操作失败的原因。Code 是服务端业务码，网络或本地校验错误为 0。
@@ -195,12 +196,13 @@ func authUserFrom(info auth.Info) *AuthUser {
 		roles = []string{}
 	}
 	return &AuthUser{
-		UserID:   info.User.UserID,
-		UserName: info.User.UserName,
-		NickName: info.User.NickName,
-		Email:    info.User.Email,
-		Avatar:   info.User.Avatar,
-		Roles:    roles,
+		UserID:     info.User.UserID,
+		UserName:   info.User.UserName,
+		NickName:   info.User.NickName,
+		Email:      info.User.Email,
+		Avatar:     info.User.Avatar,
+		CreateTime: formatAuthTime(info.User.CreateTime),
+		Roles:      roles,
 	}
 }
 
@@ -364,7 +366,7 @@ func authFailure(err error) *AuthFailure {
 		f := &AuthFailure{Code: apiErr.Code, Message: strings.TrimSpace(apiErr.Message)}
 		if f.Code == auth.CodeAccountDisabled {
 			stopTime, stopReason := apiErr.DisabledDetails()
-			f.StopTime = formatStopTime(stopTime)
+			f.StopTime = formatAuthTime(stopTime)
 			f.StopReason = stopReason
 		}
 		if f.Message == "" {
@@ -379,7 +381,7 @@ func authFailure(err error) *AuthFailure {
 	return &AuthFailure{Message: err.Error()}
 }
 
-func formatStopTime(raw string) string {
+func formatAuthTime(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return ""
