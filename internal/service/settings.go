@@ -11,7 +11,7 @@ import (
 )
 
 // Version 是应用的版本号，和 build/config.yml 里的 info.version 保持一致。
-const Version = "1.1.1"
+const Version = "1.2.0"
 
 // SettingsView 是给前端看的设置：设置文件的内容，加上存储此刻的概况。
 type SettingsView struct {

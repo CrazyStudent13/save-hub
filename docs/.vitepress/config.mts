@@ -30,6 +30,7 @@ export default defineConfig({
           items: [
             { text: '功能与使用', link: '/guide/' },
             { text: '备份、留底与恢复', link: '/guide/backup-restore' },
+            { text: '游戏信息同步', link: '/guide/sync' },
             { text: 'AI 解读与隐私', link: '/guide/ai' },
           ],
         },
