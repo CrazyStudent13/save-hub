@@ -98,10 +98,6 @@ func main() {
 		},
 	})
 
-	// 走到这里说明只有这一个实例在跑，窗口也还没出来，不会有备份或恢复正在进行：
-	// 正好收拾上次没来得及收拾的临时文件夹和缓存。
-	svc.CleanLeftovers()
-
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "SaveHub",
 		Width:            1280,
@@ -165,6 +161,10 @@ func main() {
 	app.Event.OnApplicationEvent(events.Common.ThemeChanged, func(*application.ApplicationEvent) {
 		svc.SystemThemeChanged()
 	})
+
+	// 收拾上次残留的临时文件夹和缓存放到后台：上次可能留下很大的临时目录，窗口出来前同步清理会
+	// 让窗口迟迟出不来。CleanLeftovers 内部和服务操作互斥，不会和备份、恢复、清理或换位置同时进行。
+	go svc.CleanLeftovers()
 
 	// 启动时的嗅探不放在这儿：它要把各个盘的目录翻一遍，放这儿窗口会迟迟出不来。
 	// 界面出来以后由前端紧接着触发（views/src/App.vue 的 start），列表先按库里已有的显示。

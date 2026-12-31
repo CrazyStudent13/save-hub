@@ -59,6 +59,37 @@ func TestCleanLeftoversRemovesOnlyTempFilesAndStaleCaches(t *testing.T) {
 	f.svc.CleanLeftovers()
 }
 
+// 有备份、恢复或换位置在进行时，启动清扫先跳过不删残留，等下次启动再收拾。
+func TestCleanLeftoversSkipsWhileOperationRunning(t *testing.T) {
+	f := newFixture(t)
+	leftover := filepath.Join(f.svc.store.SnapshotsDir(), "tmp-busy", "part.dat")
+	f.write(leftover, "x")
+
+	if err := f.svc.beginOp(); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.CleanLeftovers()
+	if _, err := os.Stat(leftover); err != nil {
+		t.Errorf("CleanLeftovers must not touch leftovers while an operation is running: %v", err)
+	}
+	f.svc.endOp()
+
+	if err := f.svc.beginChange(); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.CleanLeftovers()
+	if _, err := os.Stat(leftover); err != nil {
+		t.Errorf("CleanLeftovers must not touch leftovers while changing storage: %v", err)
+	}
+	f.svc.endChange()
+
+	// 没有操作在进行时照常收拾。
+	f.svc.CleanLeftovers()
+	if _, err := os.Stat(leftover); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("CleanLeftovers should remove the leftover once nothing is running, stat err = %v", err)
+	}
+}
+
 // 备份没了，它的 AI 解读缓存跟着没：删快照、清空留底、从列表移除游戏，以及留底轮换淘汰。
 func TestRemovedSnapshotsTakeTheirAICacheWithThem(t *testing.T) {
 	f := newFixture(t)

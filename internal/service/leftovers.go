@@ -8,22 +8,32 @@ import (
 	"github.com/CrazyStudent13/save-hub/internal/store"
 )
 
-// CleanLeftovers 收拾上次没来得及收拾的东西，只在启动时调一次：
+// CleanLeftovers 收拾上次没来得及收拾的东西，启动时在窗口出来以后放到后台调一次：
 //   - 复制到一半的临时文件夹：程序在备份、留底或迁移旧库做到一半时被杀掉会留下来；
 //   - 已经不属于任何一份备份的 AI 解读缓存；
 //   - 已经不在库里的游戏的图标。
 //
 // 只删这三类：它们要么是明确的临时文件，要么是丢了也能重新生成出来的缓存。备份本身哪怕
 // 索引里没有记录也不碰——索引出过岔子的时候，那可能就是用户仅剩的一份，宁可占点地方。
-// 调用方保证此刻没有备份或恢复在进行（main.go 在确认自己是唯一的实例之后、窗口出来之前调）。
+//
+// 清理期间持有 s.mu：备份、恢复、清理和换存放位置进门时都要拿这把锁（beginOp、beginChange），
+// 会等它结束；反过来有操作正在进行（s.changing 或 s.ops > 0）时这里直接跳过，下次启动再收拾。
+// 所以清理不会和备份、恢复、换位置同时进行，也不会删掉它们正在写的临时文件夹。内部只调
+// store 的方法，不能再调会锁 s.mu 的 service 方法，免得自己把自己锁住。
 //
 //wails:ignore
 func (s *Service) CleanLeftovers() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	// 库是更新版本建的时只读，连临时文件和缓存也不动。
 	if err := s.store.ReadOnly(); err != nil {
 		return
 	}
 	if err := s.store.Err(); err != nil {
+		return
+	}
+	// 有备份、恢复、清理或换位置在进行：不凑热闹，留给下次启动收拾。
+	if s.changing || s.ops > 0 {
 		return
 	}
 	s.store.CleanTempDirs()
