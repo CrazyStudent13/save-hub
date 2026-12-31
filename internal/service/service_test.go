@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,7 +15,30 @@ import (
 	"github.com/CrazyStudent13/save-hub/internal/steamstore"
 	"github.com/CrazyStudent13/save-hub/internal/store"
 	"github.com/CrazyStudent13/save-hub/internal/summary"
+	"github.com/CrazyStudent13/save-hub/internal/trash"
 )
+
+// fakeBin 是测试里的回收站：记下放进来的目录，然后照常删掉。真的回收站有自己的测试（internal/trash），
+// 这里不碰它，免得每跑一次测试就往回收站里丢东西。
+type fakeBin struct {
+	dirs        []string // 放进来的目录，按先后
+	unavailable bool     // 模拟「这个盘没有回收站」
+}
+
+func (b *fakeBin) Available(path string) error {
+	if b.unavailable {
+		return fmt.Errorf("%w（%s 这个盘）", trash.ErrUnavailable, filepath.VolumeName(path)+`\`)
+	}
+	return nil
+}
+
+func (b *fakeBin) Recycle(path string) error {
+	if err := b.Available(path); err != nil {
+		return err
+	}
+	b.dirs = append(b.dirs, path)
+	return os.RemoveAll(path)
+}
 
 // fakeProcs 是进程表的桩：里面是「正在运行」的进程名。
 // 桩里没有路径的概念：给了的进程名按名字算；安装目录里翻到的也按名字算，等价于路径拿不到。
@@ -39,10 +63,11 @@ type fixture struct {
 	home  string
 	roots scan.Roots
 	env   Env
+	bin   *fakeBin
 }
 
 // newFixture 在临时目录里搭一套假的系统目录和一个空的存储，设置文件也在临时目录里；
-// 进程表和文件占用都是「什么都没在运行」。
+// 进程表和文件占用都是「什么都没在运行」，回收站是只记录的桩。
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	home := t.TempDir()
@@ -70,7 +95,9 @@ func newFixture(t *testing.T) fixture {
 	svc.locked = func([]string) []string { return nil }
 	svc.guessDirs = func() []scan.DirGuess { return nil }
 	svc.steamMeta = func([]int) map[int]steamstore.Meta { return nil }
-	return fixture{t: t, svc: svc, home: home, roots: roots, env: env}
+	bin := &fakeBin{}
+	svc.recycleBin = bin
+	return fixture{t: t, svc: svc, home: home, roots: roots, env: env, bin: bin}
 }
 
 func (f fixture) write(path, content string) {

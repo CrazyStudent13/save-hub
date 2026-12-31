@@ -508,7 +508,7 @@ export interface LaunchResult {
  */
 export interface PurgeGameResult {
     /**
-     * 删掉的本地存档目录（存在过的）
+     * 放进回收站的本地存档目录（存在过的）
      */
     "deletedDirs": string[] | null;
 

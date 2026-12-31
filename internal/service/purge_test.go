@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/CrazyStudent13/save-hub/internal/trash"
 )
 
 func TestPurgeGameClearsLocalDirsSnapshotsAndArtifacts(t *testing.T) {
@@ -134,5 +136,54 @@ func TestPurgeGameKeepsInstallDirHoldingSaveDir(t *testing.T) {
 	}
 	if _, err := os.Stat(save); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the save dir should be deleted, stat err = %v", err)
+	}
+}
+
+// 本地存档目录进的是回收站，不是直接删；SaveHub 自己的备份照旧直接删。
+func TestPurgeGameRecyclesLocalDirs(t *testing.T) {
+	f := newFixture(t)
+	g := f.newUnityGame("Pikmin", "v1")
+	backup := f.backup(g)
+	if _, err := f.svc.PurgeGame(g.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.bin.dirs, []string{g.Path}) {
+		t.Errorf("recycled = %v, want [%s]", f.bin.dirs, g.Path)
+	}
+	if _, err := os.Stat(f.svc.store.SnapshotDir(backup.SnapshotID)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("SaveHub's own snapshot should be deleted outright: %v", err)
+	}
+}
+
+// 存档目录所在的盘没有回收站（网络盘、部分 U 盘）：为了安全什么都不删，告诉用户去手动删。
+func TestPurgeGameRefusesWithoutRecycleBin(t *testing.T) {
+	f := newFixture(t)
+	g := f.newUnityGame("Pikmin", "v1")
+	backup := f.backup(g)
+	f.bin.unavailable = true
+
+	if _, err := f.svc.PurgeGame(g.ID); !errors.Is(err, trash.ErrUnavailable) {
+		t.Fatalf("PurgeGame without a recycle bin = %v, want ErrUnavailable", err)
+	}
+	if len(f.bin.dirs) != 0 {
+		t.Errorf("nothing should be recycled: %v", f.bin.dirs)
+	}
+	if _, err := os.Stat(g.Path); err != nil {
+		t.Errorf("the save dir should be untouched: %v", err)
+	}
+	if _, err := os.Stat(f.svc.store.SnapshotDir(backup.SnapshotID)); err != nil {
+		t.Errorf("the snapshot should be untouched too: %v", err)
+	}
+	if got := f.get(g.ID); got.ID != g.ID {
+		t.Errorf("the game record should survive: %+v", got)
+	}
+
+	// 盘又有回收站了：照常清理。
+	f.bin.unavailable = false
+	if _, err := f.svc.PurgeGame(g.ID); err != nil {
+		t.Fatalf("PurgeGame after the bin is back: %v", err)
+	}
+	if !slices.Equal(f.bin.dirs, []string{g.Path}) {
+		t.Errorf("recycled = %v, want [%s]", f.bin.dirs, g.Path)
 	}
 }

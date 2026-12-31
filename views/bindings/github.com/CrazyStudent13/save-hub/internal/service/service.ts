@@ -255,8 +255,8 @@ export function PickInstallDir(): $CancellablePromise<string> {
 }
 
 /**
- * PurgeGame 彻底删除一款游戏：清空它的本地存档目录、额外目录和注册表存档，
- * 再删掉 SaveHub 里的备份存档、图标、AI 缓存和游戏记录。不删除游戏安装目录。
+ * PurgeGame 彻底删除一款游戏：本地存档目录和额外目录放进回收站（删错了能还原），注册表存档
+ * 没有回收站、直接删；再删掉 SaveHub 里的备份存档、图标、AI 缓存和游戏记录。不删除游戏安装目录。
  * 删本地文件前先拦住正在运行的游戏；中途失败时保留游戏记录，方便用户处理后再试。
  */
 export function PurgeGame(gameID: string): $CancellablePromise<$models.PurgeGameResult> {

@@ -19,6 +19,7 @@ import (
 	"github.com/CrazyStudent13/save-hub/internal/scan"
 	"github.com/CrazyStudent13/save-hub/internal/steamstore"
 	"github.com/CrazyStudent13/save-hub/internal/store"
+	"github.com/CrazyStudent13/save-hub/internal/trash"
 	"github.com/CrazyStudent13/save-hub/internal/unityprefs"
 )
 
@@ -79,6 +80,10 @@ type Service struct {
 	themeChanged func(dark bool)
 	guessDirs    func() []scan.DirGuess                     // 扫固定磁盘找安装目录；测试里换成空列表，免得扫到真机
 	steamMeta    func(appIDs []int) map[int]steamstore.Meta // 查 Steam 商店资料；测试里换成桩，免得联网
+
+	// 清理时把本地存档目录放进系统回收站（实现见 internal/trash）；测试里换成只记录的桩，
+	// 免得每跑一次测试就往回收站里丢东西。
+	recycleBin trash.Recycler
 }
 
 // New 建一个服务。roots 是嗅探要用的系统目录，env 说明设置和存档库的位置。
@@ -92,6 +97,7 @@ func New(st *store.Store, roots scan.Roots, env Env) *Service {
 	s.extractIcon = icon.Extract
 	s.guessDirs = scan.GuessDirs
 	s.steamMeta = steamstore.FetchMany
+	s.recycleBin = trash.Bin
 	if env.SettingsWritable {
 		s.settings, s.settingsEr = config.Load(env.SettingsPath)
 	}
