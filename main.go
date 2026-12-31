@@ -115,8 +115,9 @@ func main() {
 		EnableFileDrop: true,
 	})
 
-	// 拖进来的文件路径先到 Go，再转给界面：拖的是文件夹就用它，拖的是单个文件（比如游戏主程序 exe）
-	// 就换成它所在的文件夹；读不到的丢掉，重复的只留一个。
+	// 拖进来的文件路径先到 Go，再转给界面：拖的是文件夹就直接用；拖的是单个 exe（比如游戏主程序）
+	// 就换成它所在的文件夹；别的文件（txt、压缩包这类）丢掉，由界面提示只收文件夹或主程序。
+	// 读不到的丢掉，重复的只留一个。
 	// 拖到了哪个投放目标上一并带过去，值就是那个元素的 data-file-drop-target。
 	window.OnWindowEvent(events.Common.WindowFilesDropped, func(ev *application.WindowEvent) {
 		files := []string{}
@@ -126,6 +127,9 @@ func main() {
 				continue
 			}
 			if !info.IsDir() {
+				if !strings.EqualFold(filepath.Ext(p), ".exe") {
+					continue
+				}
 				p = filepath.Dir(p)
 			}
 			if !slices.Contains(files, p) {

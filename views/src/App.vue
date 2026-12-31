@@ -448,7 +448,8 @@ async function onAddGameConfirm(choice: { folder: string; launchExe: string; sav
 }
 
 // ---- 拖放 ----
-// 从资源管理器拖文件进来：路径先由 Wails 的运行时交给 Go，Go 只留下文件夹再转回来（见 main.go）。
+// 从资源管理器拖文件进来：路径先由 Wails 的运行时交给 Go，Go 只留下文件夹和主程序 exe
+// （换成它所在的文件夹）再转回来，其他文件会被丢掉（见 main.go）。
 // 弹窗开着就交给弹窗填上；没开着就打开弹窗。拖到主区域上时盖一层提示，真正接文件的还是 main。
 const fileDrag = ref(false)
 let dragDepth = 0
@@ -457,7 +458,8 @@ function onFileDrop(ev: { data?: unknown }) {
   const files = (ev.data as { files?: string[] | null } | null | undefined)?.files
   const path = files?.[0]
   if (!path) {
-    notify('请拖游戏文件夹进来，不是单个文件', 'error')
+    // 拖进来的全是 exe 以外的文件，Go 那边已经把它们丢掉了。
+    notify('请拖游戏文件夹进来，或者游戏的主程序 exe', 'error')
     return
   }
   if (addOpen.value) addDialog.value?.setFolder(path)
