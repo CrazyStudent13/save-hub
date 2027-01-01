@@ -1909,17 +1909,11 @@ button.row-title {
   white-space: pre-line;
 }
 
-/* 存储页的存放位置列表：每个位置一块，路径、概况和它的按钮。 */
+/* 存储页的存放位置列表：每个位置一段（路径、概况、按钮），不加框，和上面的设置项一个样子。 */
 .storage-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-}
-
-.storage-row {
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  gap: 14px;
 }
 
 .storage-row > * + * {
@@ -1937,6 +1931,16 @@ button.row-title {
   min-width: 0;
 }
 
+/* 路径再长也不挤「默认」标记，让它自己换行。 */
+.storage-head > .badge {
+  flex: none;
+  white-space: nowrap;
+}
+
+.setting-actions.storage-add {
+  margin-top: 14px;
+}
+
 .storage-path {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -1946,12 +1950,12 @@ button.row-title {
   color: var(--danger);
 }
 
-/* 同步页：扁平折叠分组，和设置页其它地方共用同一套标签列、间距和提示样式。 */
-.sync-fold + .sync-fold {
+/* 设置页的折叠板（FoldPanel，同步页和存储页共用）：扁平分组，里面沿用同一套标签列、间距和提示样式。 */
+.settings-fold + .settings-fold {
   border-top: 1px solid var(--border);
 }
 
-.sync-fold-head {
+.settings-fold-head {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1967,26 +1971,48 @@ button.row-title {
   text-align: left;
 }
 
-.sync-fold-head:hover:not(:disabled) {
+.settings-fold-head:hover:not(:disabled) {
   background: var(--panel-hover);
 }
 
-.sync-fold-arrow {
+/* 标题旁的问号：鼠标放上去显示说明，不占页面空间。 */
+.settings-fold-hint {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: help;
+}
+
+.settings-fold-hint:hover {
+  border-color: var(--text);
+  color: var(--text);
+}
+
+.settings-fold-arrow {
   flex: none;
   margin-left: auto;
   color: var(--muted);
   transition: transform 0.15s;
 }
 
-.sync-fold-head[aria-expanded='true'] .sync-fold-arrow {
+.settings-fold-head[aria-expanded='true'] .settings-fold-arrow {
   transform: rotate(180deg);
 }
 
-.sync-fold-body {
+.settings-fold-body {
   padding: 2px 0 14px;
 }
 
-.sync-section-desc {
+.settings-section-desc {
   margin-bottom: 10px;
   color: var(--muted);
 }

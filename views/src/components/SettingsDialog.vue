@@ -9,6 +9,7 @@ import { setTheme, THEME_OPTIONS, type ThemePref } from '../theme'
 import { nameLanguage, setNameLanguage } from '../displayLanguage'
 import DialogFrame from './DialogFrame.vue'
 import FilterDropdown from './FilterDropdown.vue'
+import FoldPanel from './FoldPanel.vue'
 import AccountPanel from '../auth/AccountPanel.vue'
 
 export type SettingsPage = 'storage' | 'appearance' | 'ai' | 'sync' | 'account' | 'about'
@@ -102,25 +103,28 @@ async function saveUploadRules() {
 }
 
 // ---- 存储页 ----
-// 存放位置可以有好几个：主位置（存档库所在的地方）加上添加的，每款游戏的备份放在其中一个里。
+// 分两段折叠板：「游戏列表和记录」说的是存档库所在的位置（主位置），「备份存放位置」列出所有能放备份的位置。
+// 存放位置可以有好几个：主位置加上添加的，每款游戏的备份放在其中一个里。
 // 这里只读 settings.storage，改动都交给 Go 侧，做完由 App 重新取设置。
 const storage = computed(() => props.settings?.storage)
 const locations = computed<LocationView[]>(() => storage.value?.locations ?? [])
+const libraryExpanded = ref(true)
+const locationsExpanded = ref(true)
+
+// 解释性的话放在折叠板标题旁的问号里（鼠标放上去才显示），页面本身只留要一眼看到的信息。
+const libraryHint = '游戏列表、备份记录、图标和 AI 解读缓存都放在这里。'
+const locationsHint = '新游戏的备份存到默认位置；要挪动某款游戏，在它的详情里点「移动到…」。'
+// 存档库所在的位置同时也是放备份的位置，列表里不再重复写它的路径（上面一段已经有）。
+const mainLocationLabel = '和游戏列表在同一个文件夹'
 
 function locationSummary(loc: LocationView): string {
   // 打不开的位置报不了占用和剩余空间，只说有多少游戏的备份放在那儿。
-  if (loc.missing) return loc.games ? `${loc.games} 款游戏的备份存放在这里` : '还没有游戏的备份放在这里'
-  const free = loc.free >= 0 ? `所在磁盘剩余 ${formatSize(loc.free)}` : ''
+  if (loc.missing) return loc.games ? `${loc.games} 款游戏的备份放在这里` : '还没有游戏的备份放在这里'
+  const free = loc.free >= 0 ? `剩余 ${formatSize(loc.free)}` : ''
   if (!loc.count) return free ? `还没有备份存档，${free}` : '还没有备份存档'
   const games = loc.games ? `${loc.games} 款游戏 · ` : ''
-  return [`${games}${loc.count} 份存档 · 占用 ${formatSize(loc.used)}`, free].filter(Boolean).join('，')
+  return [`${games}${loc.count} 份存档 · ${formatSize(loc.used)}`, free].filter(Boolean).join('，')
 }
-
-const totalSummary = computed(() => {
-  const s = storage.value
-  if (!s) return ''
-  return `所有位置共 ${s.count} 份存档 · 占用 ${formatSize(s.used)}`
-})
 
 // 位置能改的条件：不是启动时指定的，而且设置文件写得进去。
 const canChangeDir = computed(() => !!props.settings && !props.settings.dataDirFixed && props.settings.settingsWritable)
@@ -134,6 +138,18 @@ const removing = ref<LocationView | null>(null) // 要移除、还没确认的�
 const choice = ref<string>(MODE_MIGRATE)
 const failure = ref('')
 const notice = ref('')
+// 提示跟着动作所在的折叠板显示：换存档库位置的提示在上一段，位置列表的操作在下一段。
+type Fold = 'library' | 'locations'
+const statusFold = ref<Fold>('locations')
+
+function statusOf(fold: Fold): { error: boolean; text: string } {
+  if (statusFold.value !== fold) return { error: false, text: '' }
+  if (failure.value) return { error: true, text: failure.value }
+  if (working.value) return { error: false, text: '正在处理…' }
+  return { error: false, text: notice.value }
+}
+const libraryStatus = computed(() => statusOf('library'))
+const locationsStatus = computed(() => statusOf('locations'))
 
 // 确认区出现在内容最下面，位置多了会被挤出视野：出来时滚到能看见的地方。
 const choicePanel = ref<HTMLElement | null>(null)
@@ -152,6 +168,7 @@ function resetChoice() {
 async function pickDir() {
   resetChoice()
   notice.value = ''
+  statusFold.value = 'library'
   working.value = true
   try {
     const path = await Service.PickDataDir()
@@ -171,6 +188,7 @@ async function pickDir() {
 async function pickLocation() {
   resetChoice()
   notice.value = ''
+  statusFold.value = 'locations'
   working.value = true
   try {
     const path = await Service.PickDataDir()
@@ -221,6 +239,7 @@ async function confirmAdd() {
 function startRemove(loc: LocationView) {
   resetChoice()
   notice.value = ''
+  statusFold.value = 'locations'
   removing.value = loc
 }
 
@@ -245,6 +264,7 @@ async function makeDefault(loc: LocationView) {
   working.value = true
   failure.value = ''
   notice.value = ''
+  statusFold.value = 'locations'
   try {
     await Service.SetDefaultLocation(loc.id)
     notice.value = `之后新游戏的备份默认存到 ${loc.path}，已经存好的不动。`
@@ -258,6 +278,12 @@ async function makeDefault(loc: LocationView) {
 
 function openLocation(loc: LocationView) {
   if (loc.path) Service.OpenPath(loc.path).catch((err: unknown) => emit('error', errText(err)))
+}
+
+function openLibrary() {
+  if (storage.value?.root) {
+    Service.OpenPath(storage.value.root).catch((err: unknown) => emit('error', errText(err)))
+  }
 }
 
 // ---- 外观页 ----
@@ -323,143 +349,177 @@ const siteHost = computed(() => {
 
           <section class="settings-page">
             <template v-if="page === 'storage'">
-              <div class="setting-group">
-                <div class="setting-label">存放位置</div>
-                <div class="setting-value">
-                  <div v-if="settings?.storageError" class="setting-error selectable">
-                    {{ settings.storageError }}
-                  </div>
-                  <template v-else>
-                    <!-- 每个存放位置一块：路径、概况和它的按钮。主位置排第一个。 -->
-                    <div class="storage-list">
-                      <div v-for="loc in locations" :key="loc.id || 'main'" class="storage-row">
-                        <div class="storage-head">
-                          <span class="storage-path selectable" :class="{ missing: loc.missing }" :title="loc.path">
-                            {{ loc.path }}
-                          </span>
-                          <span v-if="loc.default" class="badge">默认</span>
-                          <span v-if="loc.main" class="muted">存档库在这里</span>
-                        </div>
-                        <div class="setting-hint">{{ locationSummary(loc) }}</div>
-                        <div v-if="loc.missing" class="setting-error">
-                          这个位置现在打不开，可能盘没插上。放在这里的备份存档暂时用不了。
-                        </div>
-                        <div class="setting-actions">
-                          <button :disabled="working || !loc.path" @click="openLocation(loc)">打开文件夹</button>
-                          <button v-if="!loc.default" :disabled="working" @click="makeDefault(loc)">设为默认</button>
-                          <button v-if="loc.main" :disabled="working || !canChangeDir" @click="pickDir">更改位置…</button>
-                          <button v-else class="danger" :disabled="working" @click="startRemove(loc)">移除</button>
-                        </div>
-                      </div>
-                    </div>
-                    <div class="setting-hint">{{ totalSummary }}</div>
-                    <div class="setting-actions">
-                      <button :disabled="working" @click="pickLocation">添加位置…</button>
-                    </div>
-                    <p v-if="settings?.dataDirFixed" class="setting-hint">
-                      这个位置是启动时指定的，不能在这里更改。
-                    </p>
-                    <p v-else-if="settings && !settings.settingsWritable" class="setting-hint">
-                      设置文件写不进去，换了位置下次启动也记不住，所以不能更改。
-                    </p>
-
-                    <p v-if="failure" class="setting-error">{{ failure }}</p>
-                    <p v-else-if="working" class="setting-hint">正在处理…</p>
-                    <p v-else-if="notice" class="setting-hint">{{ notice }}</p>
-
-                    <!-- 换主位置的确认区 -->
-                    <div v-if="picked?.kind === 'main'" ref="choicePanel" class="choice">
-                      <div class="choice-path selectable">{{ picked.check.path }}</div>
-
-                      <template v-if="picked.check.problems?.length">
-                        <p>这个位置不能用：</p>
-                        <ul class="choice-problems">
-                          <li v-for="problem in picked.check.problems" :key="problem">{{ problem }}</li>
-                        </ul>
-                        <div class="setting-actions">
-                          <button :disabled="working" @click="resetChoice">知道了</button>
-                        </div>
-                      </template>
-
-                      <template v-else-if="picked.check.hasLibrary">
-                        <p>
-                          那里已经有一个存档库：{{ picked.check.gameCount }} 款游戏，{{ picked.check.snapshotCount }}
-                          份存档。改用它之后，现在这个库里的东西原地留着，不会被删。
-                        </p>
-                        <div class="setting-actions">
-                          <button class="primary" :disabled="working" @click="confirmChange">改用这个库</button>
-                          <button :disabled="working" @click="resetChoice">取消</button>
-                        </div>
-                      </template>
-
-                      <template v-else>
-                        <p v-if="!picked.check.empty">
-                          那里已经有别的文件。存档库会和它们放在同一个文件夹里，不会动它们。
-                        </p>
-                        <div class="choice-options">
-                          <label v-if="canMigrate">
-                            <input v-model="choice" type="radio" :value="MODE_MIGRATE" />
-                            <span>{{
-                              storage?.count
-                                ? `把现有的 ${storage.count} 份存档搬过去`
-                                : '把现在的游戏列表带过去'
-                            }}</span>
-                          </label>
-                          <label>
-                            <input v-model="choice" type="radio" :value="MODE_SWITCH" />
-                            <span>
-                              新位置从空开始
-                              <template v-if="canMigrate">，现在的存档留在原处，不会被删</template>
-                            </span>
-                          </label>
-                        </div>
-                        <div class="setting-actions">
-                          <button class="primary" :disabled="working" @click="confirmChange">确定</button>
-                          <button :disabled="working" @click="resetChoice">取消</button>
-                        </div>
-                      </template>
-                    </div>
-
-                    <!-- 添加位置的确认区 -->
-                    <div v-else-if="picked?.kind === 'add'" ref="choicePanel" class="choice">
-                      <div class="choice-path selectable">{{ picked.check.path }}</div>
-                      <template v-if="picked.check.problems?.length">
-                        <p>这个位置不能用：</p>
-                        <ul class="choice-problems">
-                          <li v-for="problem in picked.check.problems" :key="problem">{{ problem }}</li>
-                        </ul>
-                        <div class="setting-actions">
-                          <button :disabled="working" @click="resetChoice">知道了</button>
-                        </div>
-                      </template>
-                      <template v-else>
-                        <p v-if="!picked.check.empty">
-                          那里已经有别的文件。游戏的备份存档会放在它的 snapshots
-                          文件夹里，按游戏分文件夹，不会动其他文件。
-                        </p>
-                        <p v-else>现在不会在那儿建任何东西，第一次有游戏的备份放进去时才建文件夹。</p>
-                        <div class="setting-actions">
-                          <button class="primary" :disabled="working" @click="confirmAdd">添加</button>
-                          <button :disabled="working" @click="resetChoice">取消</button>
-                        </div>
-                      </template>
-                    </div>
-
-                    <!-- 移除位置的确认区 -->
-                    <div v-else-if="removing" ref="choicePanel" class="choice">
-                      <div class="choice-path selectable">{{ removing.path }}</div>
-                      <p v-if="removing.default">
-                        只从这个列表里去掉，不删那儿的任何文件。之后新游戏的备份默认存到主位置。
-                      </p>
-                      <p v-else>只从这个列表里去掉，不删那儿的任何文件，以后还能再添加回来。</p>
-                      <div class="setting-actions">
-                        <button class="primary" :disabled="working" @click="confirmRemove">移除</button>
-                        <button :disabled="working" @click="resetChoice">取消</button>
-                      </div>
-                    </div>
-                  </template>
-                </div>
+              <div v-if="settings?.storageError" class="setting-error selectable">
+                {{ settings.storageError }}
               </div>
+              <template v-else>
+                <!-- 存档库所在的位置：游戏列表、备份记录、图标和 AI 解读缓存都在这里。 -->
+                <FoldPanel v-model:expanded="libraryExpanded" title="游戏列表和记录" :hint="libraryHint">
+                  <div class="setting-group">
+                    <div class="setting-label">存放位置</div>
+                    <div class="setting-value">
+                      <div class="setting-path selectable">{{ storage?.root }}</div>
+                      <div class="setting-actions">
+                        <button :disabled="working || !storage?.root" @click="openLibrary">打开文件夹</button>
+                        <button :disabled="working || !canChangeDir" @click="pickDir">更改位置…</button>
+                      </div>
+                      <p v-if="settings?.dataDirFixed" class="setting-hint">
+                        这个位置是启动时指定的，不能在这里更改。
+                      </p>
+                      <p v-else-if="settings && !settings.settingsWritable" class="setting-hint">
+                        设置文件写不进去，换了位置下次启动也记不住，所以不能更改。
+                      </p>
+                      <p
+                        v-if="libraryStatus.text"
+                        class="setting-hint"
+                        :class="{ 'setting-error': libraryStatus.error }"
+                      >
+                        {{ libraryStatus.text }}
+                      </p>
+
+                      <!-- 换主位置的确认区 -->
+                      <div v-if="picked?.kind === 'main'" ref="choicePanel" class="choice">
+                        <div class="choice-path selectable">{{ picked.check.path }}</div>
+
+                        <template v-if="picked.check.problems?.length">
+                          <p>这个位置不能用：</p>
+                          <ul class="choice-problems">
+                            <li v-for="problem in picked.check.problems" :key="problem">{{ problem }}</li>
+                          </ul>
+                          <div class="setting-actions">
+                            <button :disabled="working" @click="resetChoice">知道了</button>
+                          </div>
+                        </template>
+
+                        <template v-else-if="picked.check.hasLibrary">
+                          <p>
+                            那里已经有一个存档库：{{ picked.check.gameCount }} 款游戏，{{
+                              picked.check.snapshotCount
+                            }}
+                            份存档。改用它之后，现在这个库里的东西原地留着，不会被删。
+                          </p>
+                          <div class="setting-actions">
+                            <button class="primary" :disabled="working" @click="confirmChange">改用这个库</button>
+                            <button :disabled="working" @click="resetChoice">取消</button>
+                          </div>
+                        </template>
+
+                        <template v-else>
+                          <p v-if="!picked.check.empty">
+                            那里已经有别的文件。存档库会和它们放在同一个文件夹里，不会动它们。
+                          </p>
+                          <div class="choice-options">
+                            <label v-if="canMigrate">
+                              <input v-model="choice" type="radio" :value="MODE_MIGRATE" />
+                              <span>{{
+                                storage?.count
+                                  ? `把现有的 ${storage.count} 份存档搬过去`
+                                  : '把现在的游戏列表带过去'
+                              }}</span>
+                            </label>
+                            <label>
+                              <input v-model="choice" type="radio" :value="MODE_SWITCH" />
+                              <span>
+                                新位置从空开始
+                                <template v-if="canMigrate">，现在的存档留在原处，不会被删</template>
+                              </span>
+                            </label>
+                          </div>
+                          <div class="setting-actions">
+                            <button class="primary" :disabled="working" @click="confirmChange">确定</button>
+                            <button :disabled="working" @click="resetChoice">取消</button>
+                          </div>
+                        </template>
+                      </div>
+                    </div>
+                  </div>
+                </FoldPanel>
+
+                <!-- 备份存放位置：每个位置一段，路径、概况和它的按钮，不加框，和上面的设置项一个样子。主位置排第一个。 -->
+                <FoldPanel v-model:expanded="locationsExpanded" title="备份存放位置" :hint="locationsHint">
+                  <div class="setting-group">
+                    <div class="setting-label">位置列表</div>
+                    <div class="setting-value">
+                      <div class="storage-list">
+                        <div v-for="loc in locations" :key="loc.id || 'main'" class="storage-row">
+                          <div class="storage-head">
+                            <span
+                              class="storage-path selectable"
+                              :class="{ missing: loc.missing }"
+                              :title="loc.path"
+                            >
+                              {{ loc.main ? mainLocationLabel : loc.path }}
+                            </span>
+                            <span v-if="loc.default" class="badge">默认</span>
+                          </div>
+                          <div class="setting-hint">{{ locationSummary(loc) }}</div>
+                          <div v-if="loc.missing" class="setting-error">这个位置现在打不开，可能盘没插上。</div>
+                          <div
+                            v-if="!loc.main || !loc.default"
+                            class="setting-actions"
+                          >
+                            <button v-if="!loc.main" :disabled="working || !loc.path" @click="openLocation(loc)">
+                              打开文件夹
+                            </button>
+                            <button v-if="!loc.default" :disabled="working" @click="makeDefault(loc)">设为默认</button>
+                            <button v-if="!loc.main" class="danger" :disabled="working" @click="startRemove(loc)">
+                              移除
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="setting-actions storage-add">
+                        <button :disabled="working" @click="pickLocation">添加位置…</button>
+                      </div>
+                      <p
+                        v-if="locationsStatus.text"
+                        class="setting-hint"
+                        :class="{ 'setting-error': locationsStatus.error }"
+                      >
+                        {{ locationsStatus.text }}
+                      </p>
+
+                      <!-- 添加位置的确认区 -->
+                      <div v-if="picked?.kind === 'add'" ref="choicePanel" class="choice">
+                        <div class="choice-path selectable">{{ picked.check.path }}</div>
+                        <template v-if="picked.check.problems?.length">
+                          <p>这个位置不能用：</p>
+                          <ul class="choice-problems">
+                            <li v-for="problem in picked.check.problems" :key="problem">{{ problem }}</li>
+                          </ul>
+                          <div class="setting-actions">
+                            <button :disabled="working" @click="resetChoice">知道了</button>
+                          </div>
+                        </template>
+                        <template v-else>
+                          <p v-if="!picked.check.empty">
+                            那里已经有别的文件。游戏的备份存档会放在它的 snapshots
+                            文件夹里，按游戏分文件夹，不会动其他文件。
+                          </p>
+                          <p v-else>现在不会在那儿建任何东西，第一次有游戏的备份放进去时才建文件夹。</p>
+                          <div class="setting-actions">
+                            <button class="primary" :disabled="working" @click="confirmAdd">添加</button>
+                            <button :disabled="working" @click="resetChoice">取消</button>
+                          </div>
+                        </template>
+                      </div>
+
+                      <!-- 移除位置的确认区 -->
+                      <div v-else-if="removing" ref="choicePanel" class="choice">
+                        <div class="choice-path selectable">{{ removing.path }}</div>
+                        <p v-if="removing.default">
+                          只从这个列表里去掉，不删那儿的任何文件。之后新游戏的备份默认存到存档库所在的文件夹。
+                        </p>
+                        <p v-else>只从这个列表里去掉，不删那儿的任何文件，以后还能再添加回来。</p>
+                        <div class="setting-actions">
+                          <button class="primary" :disabled="working" @click="confirmRemove">移除</button>
+                          <button :disabled="working" @click="resetChoice">取消</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </FoldPanel>
+              </template>
             </template>
 
             <template v-else-if="page === 'appearance'">
@@ -520,98 +580,52 @@ const siteHost = computed(() => {
             </template>
 
             <template v-else-if="page === 'sync'">
-              <section class="sync-fold">
-                <button
-                  type="button"
-                  class="sync-fold-head"
-                  :aria-expanded="infoExpanded"
-                  @click="infoExpanded = !infoExpanded"
-                >
-                  <span class="sync-fold-title">游戏信息同步</span>
-                  <svg
-                    class="sync-fold-arrow"
-                    viewBox="0 0 16 16"
-                    width="14"
-                    height="14"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.5"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path d="M4 6l4 4 4-4" />
-                  </svg>
-                </button>
-                <div v-show="infoExpanded" class="sync-fold-body">
-                  <p class="sync-section-desc">把游戏的名称、简介、封面等资料同步到站点游戏库。</p>
-                  <div class="setting-group">
-                    <div class="setting-label">同步规则</div>
-                    <div class="setting-value">
-                      <ul class="sync-rules">
-                        <li>必须登录本站账号才能同步。</li>
-                        <li>只同步本机确实安装的游戏；找不到安装目录的不能同步。</li>
-                        <li>
-                          资料必须相对完整：至少一种语言同时有标题和简介；封面、首发日期、开发商、发行商、类型、支持语言这
-                          6 项至少填 4 项。
-                        </li>
-                      </ul>
-                      <p class="setting-hint">这些规则固定生效，不能在这里关闭。</p>
-                    </div>
-                  </div>
-                  <div class="setting-group sync-source-group">
-                    <div class="setting-label">信息来源</div>
-                    <div class="setting-value">
-                      <div class="sync-sources">
-                        <label v-for="option in sourceOptions" :key="option.value" class="sync-source">
-                          <input v-model="uploadSources" type="checkbox" :value="option.value" />
-                          <span>{{ option.label }}</span>
-                        </label>
-                      </div>
-                      <p class="setting-hint">
-                        勾选允许同步信息的平台来源。目前只支持 Steam，非 Steam 游戏暂不能同步；以后支持其他官方平台会加在这里。全部取消后所有游戏都不能同步。
-                      </p>
-                      <div class="setting-actions">
-                        <button :disabled="uploadSaving" @click="saveUploadRules">
-                          {{ uploadSaving ? '保存中…' : '保存' }}
-                        </button>
-                        <span v-if="uploadNotice" class="setting-hint">{{ uploadNotice }}</span>
-                      </div>
-                    </div>
+              <FoldPanel v-model:expanded="infoExpanded" title="游戏信息同步">
+                <p class="settings-section-desc">把游戏的名称、简介、封面等资料同步到站点游戏库。</p>
+                <div class="setting-group">
+                  <div class="setting-label">同步规则</div>
+                  <div class="setting-value">
+                    <ul class="sync-rules">
+                      <li>必须登录本站账号才能同步。</li>
+                      <li>只同步本机确实安装的游戏；找不到安装目录的不能同步。</li>
+                      <li>
+                        资料必须相对完整：至少一种语言同时有标题和简介；封面、首发日期、开发商、发行商、类型、支持语言这
+                        6 项至少填 4 项。
+                      </li>
+                    </ul>
+                    <p class="setting-hint">这些规则固定生效，不能在这里关闭。</p>
                   </div>
                 </div>
-              </section>
-
-              <section class="sync-fold">
-                <button
-                  type="button"
-                  class="sync-fold-head"
-                  :aria-expanded="saveExpanded"
-                  @click="saveExpanded = !saveExpanded"
-                >
-                  <span class="sync-fold-title">存档同步</span>
-                  <span class="sync-pending">暂未开放</span>
-                  <svg
-                    class="sync-fold-arrow"
-                    viewBox="0 0 16 16"
-                    width="14"
-                    height="14"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.5"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path d="M4 6l4 4 4-4" />
-                  </svg>
-                </button>
-                <div v-show="saveExpanded" class="sync-fold-body">
-                  <div class="sync-placeholder">
-                    <p>
-                      后续会在这里提供玩家存档的上传分享、导入和同步规则。现在本地备份和恢复不受影响，不需要登录或联网。
+                <div class="setting-group sync-source-group">
+                  <div class="setting-label">信息来源</div>
+                  <div class="setting-value">
+                    <div class="sync-sources">
+                      <label v-for="option in sourceOptions" :key="option.value" class="sync-source">
+                        <input v-model="uploadSources" type="checkbox" :value="option.value" />
+                        <span>{{ option.label }}</span>
+                      </label>
+                    </div>
+                    <p class="setting-hint">
+                      勾选允许同步信息的平台来源。目前只支持 Steam，非 Steam 游戏暂不能同步；以后支持其他官方平台会加在这里。全部取消后所有游戏都不能同步。
                     </p>
+                    <div class="setting-actions">
+                      <button :disabled="uploadSaving" @click="saveUploadRules">
+                        {{ uploadSaving ? '保存中…' : '保存' }}
+                      </button>
+                      <span v-if="uploadNotice" class="setting-hint">{{ uploadNotice }}</span>
+                    </div>
                   </div>
                 </div>
-              </section>
+              </FoldPanel>
+
+              <FoldPanel v-model:expanded="saveExpanded" title="存档同步">
+                <template #badge><span class="sync-pending">暂未开放</span></template>
+                <div class="sync-placeholder">
+                  <p>
+                    后续会在这里提供玩家存档的上传分享、导入和同步规则。现在本地备份和恢复不受影响，不需要登录或联网。
+                  </p>
+                </div>
+              </FoldPanel>
             </template>
 
             <template v-else-if="page === 'account'">
