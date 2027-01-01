@@ -471,12 +471,9 @@ export interface GameView {
 }
 
 /**
- * GamesDirView 是游戏位置此刻的情况：设没设、还在不在、里面认出了几款游戏。
+ * GamesDirView 是游戏位置此刻的情况：还在不在、里面认出了几款游戏。
  */
 export interface GamesDirView {
-    /**
-     * 空表示还没设置
-     */
     "path": string;
 
     /**

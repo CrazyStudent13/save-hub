@@ -55,12 +55,78 @@ func TestSetGamesDirRules(t *testing.T) {
 	if s, _ := config.Load(f.env.SettingsPath); s.GamesDir != filepath.Clean(games) {
 		t.Errorf("settings.GamesDir = %q", s.GamesDir)
 	}
-	// 传空串是取消设置。
-	if view, err := f.svc.SetGamesDir(""); err != nil || view.Path != "" {
-		t.Errorf("clearing: view = %+v, err = %v", view, err)
+	// 传空串是恢复默认：主位置旁边的 common 文件夹，设置文件里不再记路径。
+	view, err = f.svc.SetGamesDir("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(f.svc.store.Root(), "common")
+	if view.Path != want || view.Missing {
+		t.Errorf("clearing: view = %+v, want the default %q", view, want)
 	}
 	if s, _ := config.Load(f.env.SettingsPath); s.GamesDir != "" {
 		t.Errorf("settings.GamesDir after clearing = %q", s.GamesDir)
+	}
+}
+
+// 游戏位置默认是主位置旁边的 common：一启动就在，不用设置；装在那里的游戏连存档
+// 目录在自己文件夹里的（备份和它只隔着相邻的 snapshots）也能认出来、能备份。
+// common 本身和它外面的地方照旧不能当存档目录。
+func TestDefaultGamesDirIsCommonInTheDataDir(t *testing.T) {
+	f := newFixture(t)
+	root := f.svc.store.Root()
+	common := filepath.Join(root, "common")
+
+	view := f.svc.GetSettings().GamesDir
+	if view.Path != common || view.Missing || view.Games != 0 {
+		t.Fatalf("default games dir = %+v, want %q created and empty", view, common)
+	}
+	if _, err := os.Stat(common); err != nil {
+		t.Fatalf("the default folder should exist right after startup: %v", err)
+	}
+
+	// 装进 common 的游戏：存档目录就在游戏文件夹里（save\slot1.dat）。
+	game := filepath.Join(common, "BraveGame")
+	f.write(filepath.Join(game, "BraveGame.exe"), "exe")
+	f.write(filepath.Join(game, "save", "slot1.dat"), "v1")
+	if err := f.svc.checkSaveDir(filepath.Join(game, "save")); err != nil {
+		t.Fatalf("a save dir strictly inside common must be allowed: %v", err)
+	}
+	if err := f.svc.checkSaveDir(common); err == nil {
+		t.Error("the games dir itself must not be usable as a save dir")
+	}
+	if err := f.svc.checkSaveDir(filepath.Join(root, "stuff")); err == nil {
+		t.Error("a save dir elsewhere in the data dir must stay refused")
+	}
+
+	if res, err := f.svc.Refresh(); err != nil || res.Added != 1 {
+		t.Fatalf("refresh = %+v, %v; want the game in common picked up", res, err)
+	}
+	list, err := f.svc.ListGames()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var brave *GameView
+	for i := range list {
+		if list[i].Name == "BraveGame" {
+			brave = &list[i]
+		}
+	}
+	if brave == nil {
+		t.Fatal("BraveGame is not listed")
+	}
+	if brave.Path != filepath.Join(game, "save") || brave.InstallDir != game {
+		t.Errorf("save %q install %q", brave.Path, brave.InstallDir)
+	}
+	if view := f.svc.GetSettings().GamesDir; view.Games != 1 {
+		t.Errorf("games dir view = %+v, want one game", view)
+	}
+	back := f.backup(*brave)
+	if content := f.snapshotContent(back.SnapshotID); content["slot1.dat"] != "v1" {
+		t.Errorf("the backed-up snapshot holds %v", content)
+	}
+	if dir := f.snapDir(back.SnapshotID); !within(root, dir) || within(common, dir) {
+		t.Errorf("the snapshot went to %s, want under %s but outside %s", dir, root, common)
 	}
 }
 

@@ -16,18 +16,41 @@ import (
 // SaveHub 只认不搬：放进去（或者搬进来）的游戏在嗅探时出现在列表里，能启动、能备份；
 // 安装目录本身的挪动是玩家自己的事。设置记在设置文件里（gamesDir），和基础数据、存档位置分开。
 
-// GamesDirView 是游戏位置此刻的情况：设没设、还在不在、里面认出了几款游戏。
+// GamesDirName 是主位置里游戏位置默认文件夹的名字。
+const GamesDirName = "common"
+
+// GamesDirView 是游戏位置此刻的情况：还在不在、里面认出了几款游戏。
 type GamesDirView struct {
-	Path    string `json:"path"`    // 空表示还没设置
+	Path    string `json:"path"`
 	Missing bool   `json:"missing"` // 文件夹现在打不开（盘没插上、删掉了）
 	Games   int    `json:"games"`   // 安装目录就在这里的游戏数
 }
 
-// gamesDir 返回设置里的游戏位置，空串表示还没设置。
-func (s *Service) gamesDir() string {
+// explicitGamesDir 返回设置里记的游戏位置；没记过（用默认 common）时为空串。
+func (s *Service) explicitGamesDir() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return strings.TrimSpace(s.settings.GamesDir)
+}
+
+// gamesDir 返回游戏位置：设置里记的目录，没记过就是主位置旁边的 common 文件夹
+// （像 Steam 的 steamapps\common）。不返回空值：存档库打得开，它就有默认去处。
+func (s *Service) gamesDir() string {
+	if dir := s.explicitGamesDir(); dir != "" {
+		return dir
+	}
+	if root := s.store.Root(); root != "" {
+		return filepath.Join(root, GamesDirName)
+	}
+	return ""
+}
+
+// ensureGamesDir 把游戏位置的文件夹建出来（默认的 common；玩家自己设的目录不存在时也一并建）。
+// 建不了就算了：只读的盘照样能认游戏、能启动，界面上会照实标「打不开」。
+func (s *Service) ensureGamesDir() {
+	if dir := s.gamesDir(); dir != "" {
+		os.MkdirAll(dir, 0o755)
+	}
 }
 
 // checkGamesDir 检查 path 能不能当游戏位置，拒绝的理由一条条返回。文件夹本身写不写得进去
@@ -62,8 +85,9 @@ func (s *Service) checkGamesDir(path string) []string {
 	return problems
 }
 
-// SetGamesDir 设置游戏位置，空串是取消设置。文件夹不存在不要紧：放进去游戏之后
-// 下次嗅探就认出来。设置不能落盘时只在本次运行内有效（和主题一样）。
+// SetGamesDir 设置游戏位置，空串是恢复默认（主位置旁边的 common 文件夹）。
+// 文件夹不存在不要紧：放进去游戏之后下次嗅探就认出来。设置不能落盘时只在本次运行内
+// 有效（和主题一样）。
 func (s *Service) SetGamesDir(path string) (GamesDirView, error) {
 	path = strings.TrimSpace(path)
 	if path != "" {

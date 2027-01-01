@@ -102,6 +102,8 @@ func New(st *store.Store, roots scan.Roots, env Env) *Service {
 		s.settings, s.settingsEr = config.Load(env.SettingsPath)
 	}
 	s.initAuth()
+	// 游戏位置的默认文件夹（主位置旁边的 common）顺手建好，玩家第一次放游戏之前它就在。
+	s.ensureGamesDir()
 	return s
 }
 
@@ -854,6 +856,8 @@ func (s *Service) RunningGames() (map[string][]string, error) {
 
 // checkSaveDir 拒绝明显不能当存档目录的路径：盘符根目录、系统目录本身或它的上级、
 // 和应用自己的存储目录重叠的地方。恢复时会整个替换这个目录，选错了代价太大。
+// 唯一的例外是游戏位置（默认在主位置旁边的 common）里严格更深的子目录：备份放在
+// 旁边的 snapshots，不会把备份打进去，恢复时替换的也只是那款游戏自己的文件夹。
 func (s *Service) checkSaveDir(dir string) error {
 	dir = filepath.Clean(dir)
 	if !filepath.IsAbs(dir) {
@@ -864,6 +868,10 @@ func (s *Service) checkSaveDir(dir string) error {
 	}
 	for _, root := range s.storageRoots() {
 		if overlaps(root, dir) {
+			// 严格待在游戏位置里面的目录放行；游戏位置本身（整个换掉会伤到别的游戏）不行。
+			if save := s.gamesDir(); save != "" && within(save, dir) {
+				continue
+			}
 			return errors.New("存档目录不能和 SaveHub 自己的存放位置重叠")
 		}
 	}

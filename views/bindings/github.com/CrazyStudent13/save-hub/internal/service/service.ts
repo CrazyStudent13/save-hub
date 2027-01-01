@@ -484,8 +484,9 @@ export function SetGameSaveDir(gameID: string, dir: string): $CancellablePromise
 }
 
 /**
- * SetGamesDir 设置游戏位置，空串是取消设置。文件夹不存在不要紧：放进去游戏之后
- * 下次嗅探就认出来。设置不能落盘时只在本次运行内有效（和主题一样）。
+ * SetGamesDir 设置游戏位置，空串是恢复默认（主位置旁边的 common 文件夹）。
+ * 文件夹不存在不要紧：放进去游戏之后下次嗅探就认出来。设置不能落盘时只在本次运行内
+ * 有效（和主题一样）。
  */
 export function SetGamesDir(path: string): $CancellablePromise<$models.GamesDirView> {
     return $Call.ByID(614584669, path);

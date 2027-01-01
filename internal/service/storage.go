@@ -131,8 +131,9 @@ func (s *Service) checkStoragePathAs(path string, role int) DataDirCheck {
 			c.Problems = append(c.Problems, fmt.Sprintf("它和添加过的存放位置 %s 互相包含，换一个不相干的文件夹", loc.Path))
 		}
 	}
-	// 和游戏位置也不能互相包含：备份放进游戏文件夹里，挪动、删除游戏时都会出乱子。
-	if dir := s.gamesDir(); dir != "" {
+	// 和玩家自己设置的游戏位置也不能互相包含：备份放进游戏文件夹里，挪动、删除游戏时
+	// 都会出乱子。默认的 common 就在主位置里面，那一片由上面的存放位置检查管着，这里不重复。
+	if dir := s.explicitGamesDir(); dir != "" {
 		if sameDir(path, dir) || overlaps(path, dir) {
 			c.Problems = append(c.Problems, "它和游戏位置互相包含，换一个不相干的文件夹")
 		}
@@ -246,6 +247,8 @@ func (s *Service) ChangeDataDir(path string, mode string) (ChangeResult, error) 
 	s.mu.Lock()
 	s.settings.DataDir, s.settingsEr = next, nil
 	s.mu.Unlock()
+	// 新位置旁边的默认游戏位置（common）顺手建好。
+	s.ensureGamesDir()
 
 	if res.Moved {
 		// 新位置已经完全顶上了，旧位置里的索引和快照才可以删。只删这两样：

@@ -116,7 +116,7 @@ const locationsExpanded = ref(true)
 
 // 解释性的话放在折叠板标题旁的问号里（鼠标放上去才显示），页面本身只留要一眼看到的信息。
 const libraryHint = '游戏列表、备份记录、图标和 AI 解读缓存都放在这里。'
-const gamesDirHint = '集中放游戏文件夹的地方，一个子文件夹算一款游戏。SaveHub 只认不搬：放进去的游戏下次嗅探时出现在列表里。'
+const gamesDirHint = '集中放游戏文件夹的地方，一个子文件夹算一款游戏；默认是基础数据旁边的 common 文件夹。SaveHub 只认不搬：放进去的游戏下次嗅探时出现在列表里。'
 const savesHint = '所有游戏的备份集中放到这里；新游戏存到默认位置，要挪动某款游戏，在它的详情里点「移动到…」。'
 // 存档库所在的位置同时也是放备份的位置，列表里不再重复写它的路径（上面一段已经有）。
 const mainLocationLabel = '和游戏列表在同一个文件夹'
@@ -519,50 +519,43 @@ const siteHost = computed(() => {
                   </div>
                 </FoldPanel>
 
-                <!-- 游戏位置：集中放游戏文件夹的地方，只认不搬。 -->
+                <!-- 游戏位置：集中放游戏文件夹的地方，只认不搬。默认在基础数据旁边的 common，永远有值。 -->
                 <FoldPanel v-model:expanded="gamesExpanded" title="游戏位置" :hint="gamesDirHint">
                   <div class="setting-group">
                     <div class="setting-label">存放位置</div>
                     <div class="setting-value">
-                      <template v-if="gamesDir?.path">
-                        <div class="path-line">
-                          <span class="setting-path selectable" :class="{ missing: gamesDir.missing }">
-                            {{ gamesDir.path }}
-                          </span>
-                          <button
-                            class="icon"
-                            :disabled="working"
-                            title="打开文件夹"
-                            aria-label="打开文件夹"
-                            @click="openGamesDir"
-                          >
-                            <UiIcon name="folder" />
-                          </button>
-                          <button
-                            class="icon"
-                            :disabled="working"
-                            title="更改位置…"
-                            aria-label="更改位置"
-                            @click="pickGamesDir"
-                          >
-                            <UiIcon name="pencil" />
-                          </button>
-                        </div>
-                        <div class="setting-hint">
-                          {{
-                            gamesDir.missing
-                              ? '这个文件夹现在打不开，可能盘没插上。'
-                              : gamesDir.games
-                                ? `${gamesDir.games} 款游戏`
-                                : '还没有游戏放进来'
-                          }}
-                        </div>
-                      </template>
-                      <template v-else>
-                        <div class="setting-actions">
-                          <button :disabled="working" @click="pickGamesDir">选择位置…</button>
-                        </div>
-                      </template>
+                      <div class="path-line">
+                        <span class="setting-path selectable" :class="{ missing: gamesDir?.missing }">
+                          {{ gamesDir?.path }}
+                        </span>
+                        <button
+                          class="icon"
+                          :disabled="working"
+                          title="打开文件夹"
+                          aria-label="打开文件夹"
+                          @click="openGamesDir"
+                        >
+                          <UiIcon name="folder" />
+                        </button>
+                        <button
+                          class="icon"
+                          :disabled="working"
+                          title="更改位置…"
+                          aria-label="更改位置"
+                          @click="pickGamesDir"
+                        >
+                          <UiIcon name="pencil" />
+                        </button>
+                      </div>
+                      <div class="setting-hint">
+                        {{
+                          gamesDir?.missing
+                            ? '这个文件夹现在打不开，可能盘没插上。'
+                            : gamesDir?.games
+                              ? `${gamesDir.games} 款游戏`
+                              : '还没有游戏放进来'
+                        }}
+                      </div>
                       <p
                         v-if="gamesStatus.text"
                         class="setting-hint"
