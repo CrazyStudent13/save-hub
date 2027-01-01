@@ -11,11 +11,11 @@ func TestSaveSlotLimitUnreal(t *testing.T) {
 	f.mkdir("Empty")
 
 	for _, dir := range []string{"Wandering", "WanderingShipping", "WanderingNested"} {
-		if got := SaveSlotLimit("unreal", f.at(dir)); got != 60 {
-			t.Errorf("%s limit = %d, want 60", dir, got)
+		if got := SaveSlotLimit("unreal", f.at(dir)); got != 30 {
+			t.Errorf("%s limit = %d, want 30", dir, got)
 		}
-		if got := SaveSlotLimit("", f.at(dir)); got != 60 {
-			t.Errorf("%s empty kind limit = %d, want 60", dir, got)
+		if got := SaveSlotLimit("", f.at(dir)); got != 30 {
+			t.Errorf("%s empty kind limit = %d, want 30", dir, got)
 		}
 	}
 	if got := SaveSlotLimit("unreal", f.at("OtherUnreal")); got != 0 {

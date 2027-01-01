@@ -1532,7 +1532,7 @@ func TestListGamesIncludesSlotCountAndLimit(t *testing.T) {
 	}
 }
 
-// 逸剑风云决：Unreal 游戏，SaveGames 下 0.sav 到 59.sav 是手动存档位，JHSaveConfig.sav 是存档列表配置。
+// 逸剑风云决：Unreal 游戏，SaveGames 下 0.sav 到 29.sav 是手动存档位，30.sav 到 59.sav 是环形自动存档，JHSaveConfig.sav 是存档列表配置。
 func TestWanderingSwordSlotCountAndLimit(t *testing.T) {
 	f := newFixture(t)
 	install := filepath.Join(f.home, "Wandering Sword")
@@ -1541,7 +1541,18 @@ func TestWanderingSwordSlotCountAndLimit(t *testing.T) {
 	steamID := filepath.Join(save, "76561198000000000", "SaveGames")
 	f.write(filepath.Join(steamID, "0.sav"), "one")
 	f.write(filepath.Join(steamID, "1.sav"), "two")
-	f.write(filepath.Join(steamID, "59.sav"), "last")
+	f.write(filepath.Join(steamID, "29.sav"), "manual")
+	// 30.sav..59.sav 是环形自动存档：修改时间从旧到新是 50..59 再回卷到 30..49。
+	base := time.Now().Add(-2 * time.Hour)
+	ringOrder := []int{50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49}
+	for seq, n := range ringOrder {
+		p := filepath.Join(steamID, fmt.Sprintf("%d.sav", n))
+		f.write(p, "auto")
+		at := base.Add(time.Duration(seq) * time.Minute)
+		if err := os.Chtimes(p, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
 	f.write(filepath.Join(steamID, "JHSaveConfig.sav"), "config")
 	f.write(filepath.Join(steamID, "steam_autocloud.vdf"), "cloud")
 	f.write(filepath.Join(save, "Config", "WindowsNoEditor", "Engine.ini"), "[Core]")
@@ -1562,8 +1573,8 @@ func TestWanderingSwordSlotCountAndLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := f.get(g.ID)
-	if v.SlotCount != 3 || v.SlotLimit != 60 {
-		t.Errorf("slotCount=%d slotLimit=%d, want 3 and 60", v.SlotCount, v.SlotLimit)
+	if v.SlotCount != 3 || v.SlotLimit != 30 {
+		t.Errorf("slotCount=%d slotLimit=%d, want 3 and 30", v.SlotCount, v.SlotLimit)
 	}
 	if len(v.Snapshots) != 1 {
 		t.Fatalf("snapshots = %d, want 1", len(v.Snapshots))
@@ -1572,7 +1583,13 @@ func TestWanderingSwordSlotCountAndLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if layout.SlotLimit != 60 || len(layout.Slots) != 3 {
-		t.Errorf("layout slotLimit=%d slots=%d, want 60 and 3", layout.SlotLimit, len(layout.Slots))
+	auto := 0
+	for _, slot := range layout.Slots {
+		if slot.Auto {
+			auto++
+		}
+	}
+	if layout.SlotLimit != 30 || len(layout.Slots) != 33 || auto != 30 {
+		t.Errorf("layout slotLimit=%d slots=%d auto=%d, want 30, 33 and 30", layout.SlotLimit, len(layout.Slots), auto)
 	}
 }
