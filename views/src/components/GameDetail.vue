@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { currentSnapshotIn, formatSize, gameInfoSourceLabel, originLabel, platformLabel } from '../api'
 import { copyText } from '../clipboard'
 import { gameDisplayName } from '../displayLanguage'
-import type { CategoryView, Game, SaveFilesState, SaveLayoutState, SaveSlotView, SnapshotView } from '../api'
+import type { CategoryView, Game, LocationView, SaveFilesState, SaveLayoutState, SaveSlotView, SnapshotView } from '../api'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 import FileViewPanel from './FileViewPanel.vue'
 import SaveSlotCard from './SaveSlotCard.vue'
@@ -17,7 +17,7 @@ const props = defineProps<{
   files: SaveFilesState
   slots: SaveLayoutState
   analyzing: Record<string, boolean>
-  storageRoot: string // 存档库的位置，用来拼出某份备份存档的文件夹
+  locations: LocationView[] // 所有存放位置，用来看这款游戏的位置现在打不打得开
 }>()
 
 const isRegistry = computed(() => !!props.game.registryKey)
@@ -50,6 +50,7 @@ const emit = defineEmits<{
   setInstallDir: []
   setLaunchExe: [] // 指定启动程序：记下以后点「启动」都运行哪个 exe
   setSaveDir: [] // 手动指定存档目录：嗅探按引擎猜的位置不对时，用户自己指一次
+  moveBackup: [] // 把这款游戏的备份存档挪到别的存放位置
   removeGame: []
   purgeGame: [] // 清空本地存档和备份，连同游戏记录一起删掉（不卸载游戏）
   clearKept: []
@@ -140,8 +141,8 @@ const current = computed(() => currentSnapshotIn(props.game) ?? null)
 // 旧备份存档：不在任何存档位里的备份（被新备份顶替的、恢复前自动留下的）。
 const kept = computed(() => props.game.snapshots.filter((s) => !s.slotId))
 
-// 备份存档存在存档库的 snapshots/<快照 id> 下（和后端 store 的布局一致），
-// 打开位置时由前端拼出这个文件夹，仍然走原来的 OpenPath。
+// 备份存档放在这款游戏自己的文件夹里（后端按它的存放位置算好了 backupDir），
+// 打开位置时由前端拼出某个文件或存档位所在的子目录，仍然走原来的 OpenPath。
 function joinPath(base: string, ...parts: string[]): string {
   const sep = base.includes('\\') ? '\\' : '/'
   let out = base.replace(/[\\/]+$/, '')
@@ -153,13 +154,8 @@ function joinPath(base: string, ...parts: string[]): string {
   return out
 }
 
-function snapshotsFolder(): string {
-  return props.storageRoot.trim() ? joinPath(props.storageRoot, 'snapshots') : ''
-}
-
 function snapshotFolder(snap: SnapshotView): string {
-  const parent = snapshotsFolder()
-  return parent && snap.id ? joinPath(parent, snap.id) : ''
+  return props.game.backupDir && snap.id ? joinPath(props.game.backupDir, snap.id) : ''
 }
 
 // 备份里的一个存档位或文件所在的文件夹：取它在快照里的相对路径，去掉文件名。
@@ -170,14 +166,13 @@ function snapshotItemFolder(snap: SnapshotView, relPath: string): string {
   return cut > 0 ? joinPath(base, relPath.slice(0, cut)) : base
 }
 
-const canOpenBackupsFolder = computed(() => !!props.storageRoot.trim())
+const canOpenBackupsFolder = computed(() => !!props.game.backupDir && props.game.snapshots.length > 0)
 const backupsOpenTitle = computed(() =>
-  canOpenBackupsFolder.value ? '打开备份存档存放目录（全部备份存档都在这里）' : '还不知道存档库放在哪里，打不开备份存档',
+  canOpenBackupsFolder.value ? '打开这款游戏的备份存档文件夹' : '这款游戏还没有备份存档',
 )
 
 function openBackupsFolder() {
-  const dir = snapshotsFolder()
-  if (dir) emit('openPath', dir)
+  if (canOpenBackupsFolder.value) emit('openPath', props.game.backupDir)
 }
 
 function openBackupFolder(snap: SnapshotView) {
@@ -197,18 +192,14 @@ function openCurrentSlotFolder(slot: SaveSlotView) {
   openCurrentItemFolder(slot.primary)
 }
 
-const canOpenCurrentBackup = computed(
-  () => !!current.value && !current.value.missing && !!props.storageRoot.trim(),
-)
+const canOpenCurrentBackup = computed(() => !!current.value && !current.value.missing && !!snapshotFolder(current.value))
 
 function backupOpenTitle(missing: boolean, name: string): string {
   if (missing) return '备份存档文件丢失，打不开位置'
-  if (!props.storageRoot.trim()) return '还不知道存档库放在哪里，打不开备份存档'
   return `打开${name}的位置`
 }
 
 function currentItemOpenTitle(name: string): string {
-  if (!props.storageRoot.trim()) return '还不知道存档库放在哪里，打不开备份存档'
   if (!current.value || current.value.missing) return '备份存档文件丢失，打不开位置'
   return `打开${name}的备份位置`
 }
@@ -216,6 +207,14 @@ function currentItemOpenTitle(name: string): string {
 function slotBackupTitle(slot: SaveSlotView): string {
   return currentItemOpenTitle(`「${slot.label}」`)
 }
+
+// 存放位置：这款游戏的备份存档放在哪儿。还没备份过的游戏显示的是下次备份默认去的地方。
+const locationMissing = computed(() => props.locations.some((loc) => loc.id === props.game.locationId && loc.missing))
+const moveTitle = computed(() =>
+  props.game.snapshots.length
+    ? '把这款游戏的备份存档挪到别的存放位置'
+    : '指定这款游戏以后的备份存档放到哪儿',
+)
 
 // 备份不了的情形：目录不在，或者超过单份上限。
 const cannotBackup = computed(() => !props.game.present || props.game.tooLarge)
@@ -522,6 +521,15 @@ async function copyName() {
             <UiIcon name="folder" />
           </button>
         </div>
+      </div>
+
+      <!-- 存放位置：像 Steam 的库文件夹，每款游戏的备份可以放在不同的地方。 -->
+      <div class="save-where">
+        <span class="save-where-label">备份存放位置</span>
+        <span class="save-path" :title="game.locationPath">{{ game.locationPath }}</span>
+        <span v-if="game.locationDefault && !locationMissing" class="badge">默认</span>
+        <span v-if="locationMissing" class="badge danger" title="这个存放位置现在打不开，可能盘没插上。放在这里的备份存档暂时用不了">位置打不开</span>
+        <button :disabled="busy" :title="moveTitle" @click="emit('moveBackup')">移动到…</button>
       </div>
 
       <!-- 当前备份存档：整套备份的概况。下面按游戏里的存档位列出来。 -->

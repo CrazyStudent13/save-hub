@@ -30,6 +30,7 @@ import type {
   FileView,
   Game,
   LaunchResult,
+  LocationView,
   SaveLayoutState,
   SaveFilesState,
   SaveSlotView,
@@ -53,6 +54,8 @@ const query = ref('')
 const busy = ref(false)
 const loadError = ref('')
 const storage = ref<StorageInfo | null>(null)
+// 所有存放位置，跟着 storage 一起取回来；游戏详情里的「移动到…」要用。
+const locations = computed<LocationView[]>(() => storage.value?.locations ?? [])
 const settingsOpen = ref(false)
 const settingsPage = ref<SettingsPage>('storage')
 const settings = ref<SettingsView | null>(null)
@@ -689,6 +692,48 @@ async function onSetSaveDir(game: Game) {
   })
 }
 
+// 把一款游戏的备份存档挪到别的存放位置。只有一个位置（或者别的都打不开）时，先引导去设置里添加。
+async function onMoveBackup(game: Game) {
+  const name = gameDisplayName(game)
+  const others = locations.value.filter((loc) => loc.id !== game.locationId && !loc.missing)
+  if (!others.length) {
+    const go = await ask({
+      title: '还没有别的存放位置',
+      message:
+        locations.value.length > 1
+          ? '别的存放位置现在都打不开，先到「设置 → 存储」里看看。'
+          : '现在只有一个存放位置。想把这款游戏的备份存档分开放，先添加一个存放位置。',
+      confirmText: '去设置',
+    })
+    if (go !== null) openSettings('storage')
+    return
+  }
+  const count = game.snapshots.length
+  const target = await ask({
+    title: `移动「${name}」的备份存档`,
+    message: '选一个要移动到的存放位置：',
+    inputLabel: '存放位置',
+    options: others.map((loc) => ({
+      value: loc.id,
+      label: loc.free >= 0 ? `${loc.path}（剩余 ${formatSize(loc.free)}）` : loc.path,
+    })),
+    value: others[0].id,
+    note: count
+      ? `会把 ${count} 份备份存档搬过去，逐份核对无误后才删原位置的文件。移动期间不要关掉 SaveHub。`
+      : '这款游戏还没有备份存档，只记下以后存到这里。',
+    confirmText: '移动',
+  })
+  if (target === null) return
+  const to = locations.value.find((loc) => loc.id === target)
+  await run(async () => {
+    const result = await Service.MoveGame(game.id, target)
+    const text = result.moved
+      ? `已经把「${name}」的 ${result.moved} 份备份存档搬到 ${to?.path ?? ''}`
+      : `「${name}」之后的备份存档会存到 ${to?.path ?? ''}`
+    return result.warning ? `${text}。${result.warning}` : `${text}。`
+  })
+}
+
 async function onRemoveGame(game: Game) {
   const count = game.snapshots.length
   const name = gameDisplayName(game)
@@ -1190,7 +1235,11 @@ async function onRestoreFile(file: string) {
   <div class="app">
     <header class="toolbar">
       <span class="brand">SaveHub</span>
-      <span v-if="storage?.count" class="toolbar-meta" :title="`备份存档存放位置：${storage.root}`">
+      <span
+        v-if="storage?.count"
+        class="toolbar-meta"
+        :title="`备份存档存放位置：${locations.map((loc) => loc.path).join('、') || storage.root}`"
+      >
         {{ storage.count }} 份备份存档 · {{ formatSize(storage.used) }}
       </span>
       <span class="toolbar-spacer" />
@@ -1307,7 +1356,7 @@ async function onRestoreFile(file: string) {
           :files="saveFiles"
           :slots="saveSlots"
           :analyzing="analyzing"
-          :storage-root="storage?.root ?? ''"
+          :locations="locations"
           @sync="selected && onSync(selected)"
           @restore="(snap) => selected && onRestore(selected, snap)"
           @restore-file="(file) => selected && onRestoreSaveFile(selected, file)"
@@ -1325,6 +1374,7 @@ async function onRestoreFile(file: string) {
           @set-install-dir="selected && onSetInstallDir(selected)"
           @set-launch-exe="selected && onSetLaunchExe(selected)"
           @set-save-dir="selected && onSetSaveDir(selected)"
+          @move-backup="selected && onMoveBackup(selected)"
           @remove-game="selected && onRemoveGame(selected)"
           @purge-game="selected && onPurgeGame(selected)"
           @clear-kept="selected && onClearKept(selected)"
