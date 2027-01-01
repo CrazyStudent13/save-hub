@@ -13,6 +13,7 @@ func TestKindFromInstallDir(t *testing.T) {
 	f.put("unrealEngine/Engine/Binaries/Win64/Game.exe")
 	f.put("rageRpf/common.rpf")
 	f.put("rageGta/GTA5.exe")
+	f.put("rageGtaEnhanced/GTA5_Enhanced.exe")
 	f.put("rageRdr2/RDR2.exe")
 	f.put("ai6winDriver/emotedriver.dll")
 	f.put("ai6winInfo/data.arc")
@@ -36,6 +37,7 @@ func TestKindFromInstallDir(t *testing.T) {
 		{"unrealEngine", "unreal"},
 		{"rageRpf", "rage"},
 		{"rageGta", "rage"},
+		{"rageGtaEnhanced", "rage"},
 		{"rageRdr2", "rage"},
 		{"ai6winDriver", "ai6win"},
 		{"ai6winInfo", "ai6win"},

@@ -11,8 +11,9 @@ import (
 )
 
 // SaveSlotLimit 尝试从游戏安装目录读出游戏内手动存档位上限；认不出返回 0。
-// 支持 RPG Maker（MV/MZ 读核心脚本和插件、XP/VX/VX Ace 读 Data 里的脚本、2000/2003 取固定值）
-// 和 AI6WIN。老存档库里可能还没记引擎标识，kind 为空时按安装目录补认。
+// 支持 RPG Maker（MV/MZ 读核心脚本和插件、XP/VX/VX Ace 读 Data 里的脚本、2000/2003 取固定值）、
+// AI6WIN 和 RAGE（GTA V / Red Dead Redemption 2）。
+// 老存档库里可能还没记引擎标识，kind 为空时按安装目录补认。
 func SaveSlotLimit(kind, installDir string) int {
 	if installDir == "" {
 		return 0
@@ -22,8 +23,13 @@ func SaveSlotLimit(kind, installDir string) int {
 		return rpgMakerSlotLimit(installDir)
 	case KindAI6Win:
 		return ai6WinSlotLimit(installDir)
+	case "rage":
+		return rageSlotLimit(installDir)
 	case "":
 		if limit := ai6WinSlotLimit(installDir); limit > 0 {
+			return limit
+		}
+		if limit := rageSlotLimit(installDir); limit > 0 {
 			return limit
 		}
 		if detectRPGMaker(installDir) != "" {

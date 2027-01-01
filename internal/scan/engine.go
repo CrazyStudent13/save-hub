@@ -59,7 +59,8 @@ func KindFromInstallDir(dir string) string {
 	}
 
 	// Rockstar RAGE：顶层有 .rpf 资源包，或者 GTA / 荒野大镖客的主程序。
-	if hasFile["gta5.exe"] || hasFile["playgta5.exe"] || hasFile["rdr2.exe"] || hasFile["playrdr2.exe"] ||
+	if hasFile["gta5.exe"] || hasFile["gta5_enhanced.exe"] || hasFile["playgta5.exe"] ||
+		hasFile["rdr2.exe"] || hasFile["playrdr2.exe"] ||
 		hasFile["gtaiv.exe"] || hasFile["maxpayne3.exe"] {
 		return "rage"
 	}
