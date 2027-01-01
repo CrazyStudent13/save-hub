@@ -108,18 +108,21 @@ Section "uninstall"
 
     RMDir /r "$AppData\${PRODUCT_EXECUTABLE}" # Remove the WebView2 DataPath
 
-    # 只删程序本体和卸载器。存档数据默认就在旁边的 data 文件夹（便携模式）：
-    # 卸载时询问要保留还是连数据一起清空，删哪里都把路径写明白，不让用户一卸载就莫名丢存档库。
+    # 只删程序本体和卸载器。安装目录里可能有备份存档（data）和搬进来的游戏本体（common），
+    # 卸载时问用户保留还是清空，文案按实际有什么来写，把会删掉什么说清楚。
     Delete "$INSTDIR\${PRODUCT_EXECUTABLE}"
     Delete "$INSTDIR\uninstall.exe"
+    StrCpy $R0 "检测到 SaveHub 的数据（备份存档）。"
+    IfFileExists "$INSTDIR\common\*.*" 0 +2
+    StrCpy $R0 "检测到 SaveHub 的数据（备份存档）和搬进来的游戏本体。"
     IfFileExists "$INSTDIR\data\*.*" askWipe removeEmptyDir
     askWipe:
-        MessageBox MB_YESNO "检测到存档数据（data 文件夹）。$\r$\n$\r$\n选「是」会清空整个目录：$INSTDIR（含存档数据，不可恢复）。$\r$\n选「否」只卸载程序，存档数据原样保留。" IDYES wipeAll IDNO keepData
+        MessageBox MB_YESNO "$R0$\r$\n$\r$\n选「是」会清空整个目录：$INSTDIR$\r$\n备份存档和游戏本体一起删除，不可恢复，搬进来的游戏之后要重新下载安装。$\r$\n选「否」只卸载 SaveHub 程序，备份和游戏都原样保留。" IDYES wipeAll IDNO keepData
     wipeAll:
         RMDir /r "$INSTDIR"
         Goto afterData
     keepData:
-        MessageBox MB_OK "你的存档数据保存在：$\r$\n$INSTDIR\data$\r$\n卸载后已原样保留；确认不再需要时，可手动删除这个文件夹。"
+        MessageBox MB_OK "数据和游戏都原样保留在安装目录里：$INSTDIR$\r$\n（备份存档在 data 文件夹，搬进来的游戏在 common 文件夹），以后随时可以重新安装 SaveHub 接着用。"
         RMDir "$INSTDIR"
         Goto afterData
     removeEmptyDir:
