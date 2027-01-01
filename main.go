@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -71,11 +72,12 @@ func main() {
 					}
 					name := strings.TrimPrefix(r.URL.Path, "/icons/")
 					// 只认「16 位十六进制 + .png」，别的一律 404，免得被拼出路径穿越。
-					if !isIconName(name) {
+					if !isIconName(name) || svc.IconsDir() == "" {
 						http.NotFound(w, r)
 						return
 					}
-					p := filepath.Join(dataDir, "icons", name)
+					// 每次都问当前存档库在哪：换了存放位置之后，图标要从新位置读。
+					p := filepath.Join(svc.IconsDir(), name)
 					if _, err := os.Stat(p); err != nil {
 						http.NotFound(w, r)
 						return
@@ -105,6 +107,37 @@ func main() {
 		MinHeight:        560,
 		URL:              "/",
 		BackgroundColour: background(svc.IsDark()),
+		// 允许把文件从资源管理器拖进窗口。只有拖到界面上标了投放目标的元素上才会被接收，
+		// 拖到别处的会被拦下，不会像浏览器那样把窗口导航到那个文件（见 views/src/App.vue）。
+		EnableFileDrop: true,
+	})
+
+	// 拖进来的文件路径先到 Go，再转给界面：拖的是文件夹就直接用；拖的是单个 exe（比如游戏主程序）
+	// 就换成它所在的文件夹；别的文件（txt、压缩包这类）丢掉，由界面提示只收文件夹或主程序。
+	// 读不到的丢掉，重复的只留一个。
+	// 拖到了哪个投放目标上一并带过去，值就是那个元素的 data-file-drop-target。
+	window.OnWindowEvent(events.Common.WindowFilesDropped, func(ev *application.WindowEvent) {
+		files := []string{}
+		for _, p := range ev.Context().DroppedFiles() {
+			info, err := os.Stat(p)
+			if err != nil {
+				continue
+			}
+			if !info.IsDir() {
+				if !strings.EqualFold(filepath.Ext(p), ".exe") {
+					continue
+				}
+				p = filepath.Dir(p)
+			}
+			if !slices.Contains(files, p) {
+				files = append(files, p)
+			}
+		}
+		target := ""
+		if d := ev.Context().DropTargetDetails(); d != nil {
+			target = d.Attributes["data-file-drop-target"]
+		}
+		app.Event.Emit("savehub:file-drop", droppedFiles{Files: files, Target: target})
 	})
 
 	svc.SetFolderPicker(func(title, startDir string) (string, error) {
@@ -117,9 +150,21 @@ func main() {
 		if startDir != "" {
 			picker.SetDirectory(startDir)
 		}
-		return picker.PromptForSingleSelection()
+		path, err := picker.PromptForSingleSelection()
+		// 用户点「取消」时它会报错，而这个错误值没有公开出来，只能看文字。按约定换成空串：
+		// 取消不是出错，界面照旧什么都不显示。
+		if path == "" && err != nil && strings.Contains(strings.ToLower(err.Error()), "cancel") {
+			return "", nil
+		}
+		return path, err
 	})
 	svc.SetURLOpener(app.Browser.OpenURL)
+	// 搬游戏本体这类长操作的进度：百分比发给界面，详情页上显示。
+	svc.SetProgressEmitter(func(name string, copied, total int64) {
+		if total > 0 {
+			app.Event.Emit(name, int(copied*100/total))
+		}
+	})
 
 	// 背景色跟着主题走，免得深色下窗口边缘和启动的一瞬间露出白底。
 	svc.SetThemeHooks(
@@ -130,14 +175,22 @@ func main() {
 		svc.SystemThemeChanged()
 	})
 
-	// 启动时先嗅探一遍，界面一出来看到的就是本机的游戏。
-	if _, err := svc.Refresh(); err != nil {
-		app.Logger.Error("嗅探存档目录失败", "error", err)
-	}
+	// 收拾上次残留的临时文件夹和缓存放到后台：上次可能留下很大的临时目录，窗口出来前同步清理会
+	// 让窗口迟迟出不来。CleanLeftovers 内部和服务操作互斥，不会和备份、恢复、清理或换位置同时进行。
+	go svc.CleanLeftovers()
+
+	// 启动时的嗅探不放在这儿：它要把各个盘的目录翻一遍，放这儿窗口会迟迟出不来。
+	// 界面出来以后由前端紧接着触发（views/src/App.vue 的 start），列表先按库里已有的显示。
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// droppedFiles 是转给界面的「刚才拖进来了什么」。
+type droppedFiles struct {
+	Files  []string `json:"files"`
+	Target string   `json:"target"` // 拖到了哪个投放目标上；没落在目标上时为空
 }
 
 // openStore 打开 dataDir 下的应用存储。打不开也不拦着应用启动：原因会经由服务报给界面。

@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,7 +15,30 @@ import (
 	"github.com/CrazyStudent13/save-hub/internal/steamstore"
 	"github.com/CrazyStudent13/save-hub/internal/store"
 	"github.com/CrazyStudent13/save-hub/internal/summary"
+	"github.com/CrazyStudent13/save-hub/internal/trash"
 )
+
+// fakeBin 是测试里的回收站：记下放进来的目录，然后照常删掉。真的回收站有自己的测试（internal/trash），
+// 这里不碰它，免得每跑一次测试就往回收站里丢东西。
+type fakeBin struct {
+	dirs        []string // 放进来的目录，按先后
+	unavailable bool     // 模拟「这个盘没有回收站」
+}
+
+func (b *fakeBin) Available(path string) error {
+	if b.unavailable {
+		return fmt.Errorf("%w（%s 这个盘）", trash.ErrUnavailable, filepath.VolumeName(path)+`\`)
+	}
+	return nil
+}
+
+func (b *fakeBin) Recycle(path string) error {
+	if err := b.Available(path); err != nil {
+		return err
+	}
+	b.dirs = append(b.dirs, path)
+	return os.RemoveAll(path)
+}
 
 // fakeProcs 是进程表的桩：里面是「正在运行」的进程名。
 // 桩里没有路径的概念：给了的进程名按名字算；安装目录里翻到的也按名字算，等价于路径拿不到。
@@ -39,10 +63,11 @@ type fixture struct {
 	home  string
 	roots scan.Roots
 	env   Env
+	bin   *fakeBin
 }
 
 // newFixture 在临时目录里搭一套假的系统目录和一个空的存储，设置文件也在临时目录里；
-// 进程表和文件占用都是「什么都没在运行」。
+// 进程表和文件占用都是「什么都没在运行」，回收站是只记录的桩。
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	home := t.TempDir()
@@ -70,7 +95,9 @@ func newFixture(t *testing.T) fixture {
 	svc.locked = func([]string) []string { return nil }
 	svc.guessDirs = func() []scan.DirGuess { return nil }
 	svc.steamMeta = func([]int) map[int]steamstore.Meta { return nil }
-	return fixture{t: t, svc: svc, home: home, roots: roots, env: env}
+	bin := &fakeBin{}
+	svc.recycleBin = bin
+	return fixture{t: t, svc: svc, home: home, roots: roots, env: env, bin: bin}
 }
 
 func (f fixture) write(path, content string) {
@@ -196,10 +223,28 @@ func (f fixture) get(gameID string) GameView {
 	return GameView{}
 }
 
+// owner 找到存着某份快照的游戏在库里的记录。快照放在游戏自己的文件夹下面，找位置要靠它。
+func (f fixture) owner(snapshotID string) store.Game {
+	f.t.Helper()
+	for _, g := range f.svc.store.Library().Games {
+		if _, ok := g.Snapshot(snapshotID); ok {
+			return g
+		}
+	}
+	f.t.Fatalf("snapshot %s does not belong to any game in the library", snapshotID)
+	return store.Game{}
+}
+
+// snapDir 返回一份快照在磁盘上的目录。
+func (f fixture) snapDir(snapshotID string) string {
+	f.t.Helper()
+	return f.svc.store.SnapshotDir(f.owner(snapshotID), snapshotID)
+}
+
 // snapshotContent 读出一份快照目录里每个文件的内容。
 func (f fixture) snapshotContent(id string) map[string]string {
 	f.t.Helper()
-	root := f.svc.store.SnapshotDir(id)
+	root := f.snapDir(id)
 	out := map[string]string{}
 	for _, rel := range tree(f.t, root) {
 		out[rel] = f.read(filepath.Join(root, filepath.FromSlash(rel)))
@@ -462,7 +507,7 @@ func TestRestoreRefusesBrokenSnapshot(t *testing.T) {
 	g := f.add(save)
 	backup := f.backup(g)
 	f.write(filepath.Join(save, "slot1.dat"), "v2")
-	dir := f.svc.store.SnapshotDir(backup.SnapshotID)
+	dir := f.snapDir(backup.SnapshotID)
 
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
@@ -548,7 +593,7 @@ func TestSnapshotFilesListsWhatIsInside(t *testing.T) {
 	if _, err := f.svc.SnapshotFiles(g.ID, "nope"); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("unknown snapshot: err = %v", err)
 	}
-	dir := f.svc.store.SnapshotDir(backup.SnapshotID)
+	dir := f.snapDir(backup.SnapshotID)
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -598,7 +643,7 @@ func TestSnapshotFileTextShowsReadableText(t *testing.T) {
 	if _, err := f.svc.SnapshotFileText(g.ID, backup.SnapshotID, "nope.dat"); err == nil || !strings.Contains(err.Error(), "没有") {
 		t.Errorf("unknown file: err = %v", err)
 	}
-	if err := os.RemoveAll(f.svc.store.SnapshotDir(backup.SnapshotID)); err != nil {
+	if err := os.RemoveAll(f.snapDir(backup.SnapshotID)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.svc.SnapshotFileText(g.ID, backup.SnapshotID, "slot1.dat"); err == nil || !strings.Contains(err.Error(), "不见了") {
@@ -653,7 +698,7 @@ func TestSnapshotFileSummaryReadsByFormat(t *testing.T) {
 	if _, err := f.svc.SnapshotFileSummary(g.ID, backup.SnapshotID, "nope.dat"); err == nil || !strings.Contains(err.Error(), "没有") {
 		t.Errorf("unknown file: err = %v", err)
 	}
-	if err := os.RemoveAll(f.svc.store.SnapshotDir(backup.SnapshotID)); err != nil {
+	if err := os.RemoveAll(f.snapDir(backup.SnapshotID)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.svc.SnapshotFileSummary(g.ID, backup.SnapshotID, "slot1.dat"); err == nil || !strings.Contains(err.Error(), "不见了") {
@@ -926,7 +971,7 @@ func TestRestoreFilesRefusesBrokenSnapshot(t *testing.T) {
 	g := f.add(save)
 	backup := f.backup(g)
 	f.write(filepath.Join(save, "slot1.dat"), "v2")
-	dir := f.svc.store.SnapshotDir(backup.SnapshotID)
+	dir := f.snapDir(backup.SnapshotID)
 
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
@@ -1243,6 +1288,7 @@ func TestRemoveGameWithSnapshotsNeedsExplicitConsent(t *testing.T) {
 	f := newFixture(t)
 	pikmin := f.newUnityGame("Pikmin", "v1")
 	backup := f.backup(pikmin)
+	owner := f.owner(backup.SnapshotID) // 游戏移出库之后就查不到它的文件夹了，先记下
 
 	if err := f.svc.RemoveGame(pikmin.ID, false); err == nil {
 		t.Fatal("removing a game that still has snapshots should fail without deleteSnapshots")
@@ -1253,7 +1299,7 @@ func TestRemoveGameWithSnapshotsNeedsExplicitConsent(t *testing.T) {
 	if err := f.svc.RemoveGame(pikmin.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(f.svc.store.SnapshotDir(backup.SnapshotID)); err == nil {
+	if _, err := os.Stat(f.svc.store.SnapshotDir(owner, backup.SnapshotID)); err == nil {
 		t.Error("the snapshots should be deleted along with the game")
 	}
 	res, err := f.svc.Refresh()
@@ -1375,7 +1421,7 @@ func TestStorageAndPickFolder(t *testing.T) {
 	if info.Root != f.svc.store.Root() || info.Count != 1 || info.Used <= 0 {
 		t.Errorf("storage = %+v, want one snapshot taking some space in %s", info, f.svc.store.Root())
 	}
-	if stats, err := archive.InspectDir(f.svc.store.SnapshotDir(backup.SnapshotID)); err != nil || stats.Size != info.Used {
+	if stats, err := archive.InspectDir(f.snapDir(backup.SnapshotID)); err != nil || stats.Size != info.Used {
 		t.Errorf("the snapshot files on disk should account for the whole usage: err %v stats %+v", err, stats)
 	}
 

@@ -1,10 +1,13 @@
 <script lang="ts">
 export type DialogItem = string | { label: string; path: string }
+// 下拉框的一个选项：value 是选中后交回去的值，label 是显示出来的字。
+export type DialogOption = { value: string; label: string }
 </script>
 
 <script setup lang="ts">
-// 通用的对话框：不带输入框时是确认框，带输入框时是填写框。
-// 值通过 v-model 传给父组件；点「确定」或按回车触发 confirm，点「取消」、按 Esc、点遮罩或叉触发 cancel。
+// 通用的对话框：不带输入框时是确认框，带输入框时是填写框，带下拉选项时是单选框。
+// 值通过 v-model 传给父组件，单选框交回的是选中选项的 value；点「确定」或按回车触发 confirm，
+// 点「取消」、按 Esc、点遮罩或叉触发 cancel。
 // inputLabel 加 required 时，输入为空就禁用「确定」。
 import { nextTick, onMounted, ref } from 'vue'
 import DialogFrame from './DialogFrame.vue'
@@ -20,20 +23,21 @@ withDefaults(
     inputLabel?: string
     placeholder?: string
     required?: boolean
+    options?: DialogOption[] // 给了选项就用下拉框代替输入框
   }>(),
-  { confirmText: '确定', danger: false, items: () => [], note: '' },
+  { confirmText: '确定', danger: false, items: () => [], note: '', options: () => [] },
 )
 
 const value = defineModel<string>({ default: '' })
 const emit = defineEmits<{ confirm: []; cancel: []; openPath: [path: string] }>()
 
-const input = ref<HTMLInputElement | null>(null)
+const field = ref<HTMLInputElement | HTMLSelectElement | null>(null)
 
-// 弹出来就把焦点放进输入框并全选，方便直接改。
+// 弹出来就把焦点放进输入框（下拉框）并全选，方便直接改。
 onMounted(async () => {
   await nextTick()
-  input.value?.focus()
-  input.value?.select()
+  field.value?.focus()
+  if (field.value instanceof HTMLInputElement) field.value.select()
 })
 </script>
 
@@ -59,7 +63,10 @@ onMounted(async () => {
       <form @submit.prevent="emit('confirm')">
         <label v-if="inputLabel" class="modal-field">
           <span>{{ inputLabel }}</span>
-          <input ref="input" v-model="value" :placeholder="placeholder" />
+          <select v-if="options.length" ref="field" v-model="value">
+            <option v-for="option in options" :key="option.value" :value="option.value">{{ option.label }}</option>
+          </select>
+          <input v-else ref="field" v-model="value" :placeholder="placeholder" />
         </label>
         <div class="modal-actions">
           <button type="button" @click="emit('cancel')">取消</button>

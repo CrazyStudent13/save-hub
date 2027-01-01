@@ -11,25 +11,26 @@ import (
 )
 
 // Version 是应用的版本号，和 build/config.yml 里的 info.version 保持一致。
-const Version = "1.2.0"
+const Version = "1.3.0"
 
 // SettingsView 是给前端看的设置：设置文件的内容，加上存储此刻的概况。
 type SettingsView struct {
-	DataDir          string      `json:"dataDir"`
-	DataDirFixed     bool        `json:"dataDirFixed"`     // 位置由环境变量写死，不能改
-	DataDirIsDefault bool        `json:"dataDirIsDefault"` // 还在默认位置上
-	SettingsWritable bool        `json:"settingsWritable"` // false 时改动只在本次运行内有效
-	SettingsError    string      `json:"settingsError"`    // 设置文件损坏时的原因，正常时为空
-	Theme            string      `json:"theme"`
-	AIBaseURL        string      `json:"aiBaseUrl"` // AI 接口地址（没配过时显示默认值）
-	AIAPIKey         string      `json:"aiApiKey"`  // AI 接口密钥（只在本机设置文件里，给设置页编辑用）
-	AIModel          string      `json:"aiModel"`
-	UploadSources    []string    `json:"uploadSources"` // 游戏信息同步允许的来源类别
-	Storage          StorageInfo `json:"storage"`
-	StorageError     string      `json:"storageError"` // 存储打不开时的原因，正常时为空
-	Version          string      `json:"version"`
-	Site             string      `json:"site"` // 站点和源码的网址，「关于」页用
-	Repo             string      `json:"repo"`
+	DataDir          string       `json:"dataDir"`
+	DataDirFixed     bool         `json:"dataDirFixed"`     // 位置由环境变量写死，不能改
+	DataDirIsDefault bool         `json:"dataDirIsDefault"` // 还在默认位置上
+	SettingsWritable bool         `json:"settingsWritable"` // false 时改动只在本次运行内有效
+	SettingsError    string       `json:"settingsError"`    // 设置文件损坏时的原因，正常时为空
+	Theme            string       `json:"theme"`
+	AIBaseURL        string       `json:"aiBaseUrl"` // AI 接口地址（没配过时显示默认值）
+	AIAPIKey         string       `json:"aiApiKey"`  // AI 接口密钥（只在本机设置文件里，给设置页编辑用）
+	AIModel          string       `json:"aiModel"`
+	UploadSources    []string     `json:"uploadSources"` // 游戏信息同步允许的来源类别
+	GamesDir         GamesDirView `json:"gamesDir"`      // 游戏位置：集中放游戏文件夹的地方
+	Storage          StorageInfo  `json:"storage"`
+	StorageError     string       `json:"storageError"` // 存储打不开时的原因，正常时为空
+	Version          string       `json:"version"`
+	Site             string       `json:"site"` // 站点和源码的网址，「关于」页用
+	Repo             string       `json:"repo"`
 }
 
 // GetSettings 返回当前的设置和存储的概况。设置文件读不了、存储打不开时也照常返回，
@@ -50,6 +51,7 @@ func (s *Service) GetSettings() SettingsView {
 		AIAPIKey:         ai.APIKey,
 		AIModel:          ai.Model,
 		UploadSources:    uploadSources,
+		GamesDir:         s.gamesDirView(),
 		Version:          Version,
 		Site:             links["site"],
 		Repo:             links["repo"],

@@ -68,7 +68,7 @@ func (s *Service) Restore(gameID string, snapshotID string) (RestoreResult, erro
 	}
 
 	// 2. 校验备份。
-	if err := s.checkSnapshot(snap); err != nil {
+	if err := s.checkSnapshot(g, snap); err != nil {
 		return res, err
 	}
 
@@ -100,7 +100,7 @@ func (s *Service) Restore(gameID string, snapshotID string) (RestoreResult, erro
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return res, fmt.Errorf("已中止，本地存档没有改动：%w", err)
 	}
-	if _, err := archive.CopyDir(s.store.SnapshotDir(snap.ID), staging, MaxSourceBytes); err != nil {
+	if _, err := archive.CopyDir(s.store.SnapshotDir(g, snap.ID), staging, MaxSourceBytes); err != nil {
 		os.RemoveAll(staging)
 		return res, fmt.Errorf("读取备份失败，已中止，本地存档没有改动：%w", err)
 	}
@@ -167,7 +167,7 @@ func (s *Service) snapshotRootMaps(g store.Game, snap store.Snapshot) ([]snapsho
 	if len(paths) == 0 {
 		return nil, errors.New("游戏没有存档目录")
 	}
-	snapDir := s.store.SnapshotDir(snap.ID)
+	snapDir := s.store.SnapshotDir(g, snap.ID)
 	if len(snap.Roots) == 0 {
 		return []snapshotRootMap{{source: snapDir, target: paths[0]}}, nil
 	}
@@ -340,8 +340,8 @@ func (s *Service) restoreMultiRoots(g store.Game, snap store.Snapshot, maps []sn
 
 // checkSnapshot 确认一份快照的目录还在、里面文件的内容和记录的校验值对得上。
 // 整份恢复和单独恢复都先过这一关。
-func (s *Service) checkSnapshot(snap store.Snapshot) error {
-	dir := s.store.SnapshotDir(snap.ID)
+func (s *Service) checkSnapshot(g store.Game, snap store.Snapshot) error {
+	dir := s.store.SnapshotDir(g, snap.ID)
 	stats, err := archive.InspectDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("备份文件不见了：%s", dir)
@@ -371,6 +371,8 @@ func (s *Service) keepCurrent(g store.Game) (string, error) {
 		os.RemoveAll(copied.dir)
 		return "", fmt.Errorf("恢复前留底失败：%w", err)
 	}
+	// 留底满了会淘汰最旧的，被淘汰那几份的 AI 解读缓存跟着走。
+	s.pruneAICache(g.ID)
 	return kept.ID, nil
 }
 

@@ -19,6 +19,7 @@ import (
 	"github.com/CrazyStudent13/save-hub/internal/scan"
 	"github.com/CrazyStudent13/save-hub/internal/steamstore"
 	"github.com/CrazyStudent13/save-hub/internal/store"
+	"github.com/CrazyStudent13/save-hub/internal/trash"
 	"github.com/CrazyStudent13/save-hub/internal/unityprefs"
 )
 
@@ -73,12 +74,17 @@ type Service struct {
 	rename       func(oldpath, newpath string) error
 	pickFolder   func(title, startDir string) (string, error)
 	openURL      func(url string) error
+	progress     func(name string, copied, total int64)     // 长时间操作的进度报给界面；测试里不接
 	startProc    func(exePath, dir string) error            // 拉起一个游戏的 exe；测试里换成只记录的桩
 	extractIcon  func(exePath, dest string, size int) error // 从 exe 里抠图标；测试里换成写假文件的桩
 	systemDark   func() bool                                // 系统此刻是不是深色
 	themeChanged func(dark bool)
 	guessDirs    func() []scan.DirGuess                     // 扫固定磁盘找安装目录；测试里换成空列表，免得扫到真机
 	steamMeta    func(appIDs []int) map[int]steamstore.Meta // 查 Steam 商店资料；测试里换成桩，免得联网
+
+	// 清理时把本地存档目录放进系统回收站（实现见 internal/trash）；测试里换成只记录的桩，
+	// 免得每跑一次测试就往回收站里丢东西。
+	recycleBin trash.Recycler
 }
 
 // New 建一个服务。roots 是嗅探要用的系统目录，env 说明设置和存档库的位置。
@@ -92,10 +98,13 @@ func New(st *store.Store, roots scan.Roots, env Env) *Service {
 	s.extractIcon = icon.Extract
 	s.guessDirs = scan.GuessDirs
 	s.steamMeta = steamstore.FetchMany
+	s.recycleBin = trash.Bin
 	if env.SettingsWritable {
 		s.settings, s.settingsEr = config.Load(env.SettingsPath)
 	}
 	s.initAuth()
+	// 游戏位置的默认文件夹（主位置旁边的 common）顺手建好，玩家第一次放游戏之前它就在。
+	s.ensureGamesDir()
 	return s
 }
 
@@ -116,6 +125,7 @@ type GameView struct {
 	SteamAppID        string            `json:"steamAppId"`  // 外部标识
 	Platform          string            `json:"platform"`    // 安装来源平台：steam、epic 等；没识别出来为空
 	InstallDir        string            `json:"installDir"`  // 安装目录：Steam 清单、注册表、按名字猜的，或者用户指定的
+	LaunchExe         string            `json:"launchExe"`   // 玩家指定的启动程序（安装目录下的文件名）；空表示自动判断
 	RegistryKey       string            `json:"registryKey"` // 非空：进度在 HKCU 的这个注册表键里（Unity PlayerPrefs）
 	Categories        []string          `json:"categories"`  // 挂着的分类名
 	IconURL           string            `json:"iconUrl"`     // 图标的地址，提取不到时为空，界面显示占位符
@@ -126,12 +136,17 @@ type GameView struct {
 	InstallState      string            `json:"installState"`      // InstallYes、InstallNo 或 InstallUnknown
 	CanLaunch         bool              `json:"canLaunch"`         // 知不知道怎么启动这款游戏
 	Uploadable        bool              `json:"uploadable"`        // 按同步规则（来源、已安装）能不能同步游戏资料到远端；资料完整性在推送时检查
+	InGamesDir        bool              `json:"inGamesDir"`        // 安装目录就在游戏位置里（默认 common），不用再搬
 	UploadBlockReason string            `json:"uploadBlockReason"` // 不能同步资料的原因；能同步时为空
 	LocalSize         int64             `json:"localSize"`
 	LocalFiles        int               `json:"localFiles"`
-	LocalTime         string            `json:"localTime"` // 最近一次改动的时间，目录里没有文件时为空
-	Running           []string          `json:"running"`   // 对得上的进程名；空表示没查到在运行
-	PlayMode          string            `json:"playMode"`  // gamemode 的判断：online=纯网游，hybrid=单机为主带在线模式，空=普通单机/未列入
+	LocalTime         string            `json:"localTime"`       // 最近一次改动的时间，目录里没有文件时为空
+	Running           []string          `json:"running"`         // 对得上的进程名；空表示没查到在运行
+	PlayMode          string            `json:"playMode"`        // gamemode 的判断：online=纯网游，hybrid=单机为主带在线模式，空=普通单机/未列入
+	LocationID        string            `json:"locationId"`      // 备份存放在哪个位置：空是主位置，否则是 Storage().Locations 里的 ID
+	LocationPath      string            `json:"locationPath"`    // 那个位置的路径；还没有备份的游戏显示的是下次备份默认去的位置
+	LocationDefault   bool              `json:"locationDefault"` // 这个位置是不是默认位置（新游戏的备份都先存到那儿）
+	BackupDir         string            `json:"backupDir"`       // 这款游戏的备份文件夹：<位置>\snapshots\<游戏文件夹>；还没备份过时为空
 }
 
 // SnapshotView 是给前端看的一份快照。
@@ -186,6 +201,10 @@ func (s *Service) ListGames() ([]GameView, error) {
 // Refresh 嗅探一遍本机，把新发现的目录加进库、把已有条目的信息补全。
 // 用户移除过的目录不会加回来。
 func (s *Service) Refresh() (RefreshResult, error) {
+	// 只读库不嗅探：扫完全盘才在写库时报错，白费一遍功夫还让人以为能写。
+	if err := s.store.ReadOnly(); err != nil {
+		return RefreshResult{}, err
+	}
 	// 磁盘上的目录名猜安装位置，装没装的判断、启动和图标都用它，一趟猜完共用。
 	guesses := s.guessDirs()
 	// guesses 也拿去认安装目录里的 RPG Maker 游戏（存档在 www\save / save 这类位置）。
@@ -269,6 +288,9 @@ func (s *Service) Refresh() (RefreshResult, error) {
 	if err != nil {
 		return RefreshResult{}, err
 	}
+	// 游戏位置里的游戏也认一遍（只认不搬）：玩家自己集中放游戏文件夹的地方，一个子文件夹
+	// 算一款游戏，规矩和「添加游戏」一致。放进去或者搬进来的游戏从这里进列表。
+	added += s.scanGamesDir()
 	// 图标是提取出来缓存住的，缺谁的补谁的，有缓存的不重复提。
 	// 列表前端随后会调 ListGames 另取，这里不重复算。
 	s.extractIcons(s.store.Library(), guesses)
@@ -501,43 +523,17 @@ func (s *Service) AddGame(path string) (GameView, error) {
 	if abs == "" || abs == "." || !filepath.IsAbs(abs) {
 		return GameView{}, errors.New("存档目录必须是一个完整的绝对路径")
 	}
-	info, err := os.Stat(abs)
-	if err != nil || !info.IsDir() {
+	if !dirExists(abs) {
 		return GameView{}, fmt.Errorf("不是一个存在的文件夹：%s", path)
 	}
 	if err := s.checkSaveDir(abs); err != nil {
 		return GameView{}, err
 	}
-	key := scan.NormPath(abs)
-	// 用户亲手加回来的游戏，之后嗅探到也要照常更新它的信息，所以从忽略列表里拿掉。
-	if slices.Contains(s.store.Library().Ignored, key) {
-		if err := s.store.Unignore(key); err != nil {
-			return GameView{}, err
-		}
-	}
-	games := s.store.Library().Games
-	if i := slices.IndexFunc(games, func(g store.Game) bool {
-		return slices.ContainsFunc(g.SavePaths(), func(p string) bool { return scan.NormPath(p) == key })
-	}); i >= 0 {
+	if existing, ok := s.gameWithSaveDir(abs); ok {
 		procs, _ := s.loadProcs()
-		return s.view(games[i], procs), nil
+		return s.view(existing, procs), nil
 	}
-	g, err := s.store.AddGame(store.Game{
-		ID:          store.NewID(),
-		Name:        filepath.Base(abs),
-		Path:        abs,
-		Source:      store.SourceManual,
-		Trusted:     true,
-		ExeNames:    []string{},
-		InstallExes: []string{},
-		Slots:       store.DefaultSlots(),
-		Snapshots:   []store.Snapshot{},
-	})
-	if err != nil {
-		return GameView{}, err
-	}
-	procs, _ := s.loadProcs()
-	return s.view(g, procs), nil
+	return s.addGameEntry(manualGame(abs, abs, ""))
 }
 
 // RemoveGame 把游戏移出库，之后嗅探到它的目录也不再自动加回来。
@@ -550,6 +546,8 @@ func (s *Service) RemoveGame(gameID string, deleteSnapshots bool) error {
 	if err := s.store.RemoveGame(gameID, deleteSnapshots); err != nil {
 		return err
 	}
+	// 图标和 AI 解读缓存跟着游戏一起走，不留孤儿文件。
+	s.removeGameArtifacts(gameID)
 	for _, p := range g.SavePaths() {
 		if err := s.store.Ignore(scan.NormPath(p)); err != nil {
 			return err
@@ -611,7 +609,11 @@ func (s *Service) PickInstallDir() (string, error) {
 	if s.pickFolder == nil {
 		return "", errors.New("没有接上文件夹选择对话框")
 	}
-	return s.pickFolder("选择游戏安装目录", s.roots.Home)
+	start := s.gamesDir()
+	if start == "" {
+		start = s.roots.Home
+	}
+	return s.pickFolder("选择游戏安装目录", start)
 }
 
 // SetGameSaveDir 手动指定游戏的存档目录。嗅探按引擎猜的位置不对时（比如 Unity 游戏把
@@ -655,15 +657,22 @@ func (s *Service) RemoveSlot(gameID string, slotID string) error {
 	return s.store.RemoveSlot(gameID, slotID)
 }
 
-// DeleteSnapshot 删除一份快照。插槽里的和留底的都可以删。
-func (s *Service) DeleteSnapshot(gameID string, snapshotID string) error {
-	return s.store.DeleteSnapshot(gameID, snapshotID)
+// DeleteSnapshot 删除一份快照。插槽里的和留底的都可以删。它的 AI 解读缓存一起删。
+func (s *Service) DeleteSnapshot(gameID, snapshotID string) error {
+	if err := s.store.DeleteSnapshot(gameID, snapshotID); err != nil {
+		return err
+	}
+	s.pruneAICache(gameID)
+	return nil
 }
 
-// ClearKept 清空一款游戏的留底。
+// ClearKept 清空一款游戏的留底，它们的 AI 解读缓存一起删。
 func (s *Service) ClearKept(gameID string) error {
-	_, err := s.store.ClearKept(gameID)
-	return err
+	if _, err := s.store.ClearKept(gameID); err != nil {
+		return err
+	}
+	s.pruneAICache(gameID)
+	return nil
 }
 
 // gameInfoSources 返回给界面的资料来源。旧库里没有记录时按现有数据补一个：
@@ -703,6 +712,7 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 		ExeNames:       g.ExeNames,
 		SteamAppID:     g.SteamAppID,
 		InstallDir:     g.InstallDir,
+		LaunchExe:      g.LaunchExe,
 		RegistryKey:    g.RegistryKey,
 		Slots:          g.Slots,
 		Snapshots:      []SnapshotView{},
@@ -743,17 +753,39 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 	v.UploadBlockReason = s.uploadBlockReason(g)
 	v.Uploadable = v.UploadBlockReason == ""
 	v.Running = s.running(g, procs)
+	v.LocationID, v.LocationPath, v.LocationDefault, v.BackupDir = s.gameLocation(g)
+	if games := s.gamesDir(); games != "" && g.InstallDir != "" {
+		v.InGamesDir = sameDir(g.InstallDir, games) || within(games, g.InstallDir)
+	}
 
 	snaps := slices.Clone(g.Snapshots)
 	slices.SortStableFunc(snaps, func(a, b store.Snapshot) int { return b.CreatedAt.Compare(a.CreatedAt) })
 	for _, snap := range snaps {
-		v.Snapshots = append(v.Snapshots, s.snapshotView(snap))
+		v.Snapshots = append(v.Snapshots, s.snapshotView(g, snap))
 	}
 	return v
 }
 
-func (s *Service) snapshotView(snap store.Snapshot) SnapshotView {
-	info, err := os.Stat(s.store.SnapshotDir(snap.ID))
+// gameLocation 说清一款游戏的备份放在哪儿：位置 ID、路径、是不是默认位置，以及它的备份文件夹。
+// 还没有备份的游戏按「下次备份会去的位置」（默认位置）说。
+func (s *Service) gameLocation(g store.Game) (id, path string, isDefault bool, backupDir string) {
+	lib := s.store.Library()
+	id = g.Location
+	if id == "" && len(g.Snapshots) == 0 {
+		id = lib.DefaultLocation
+	}
+	path, _ = s.store.LocationPath(id)
+	isDefault = id == lib.DefaultLocation
+	if g.DataFolder != "" {
+		if root, ok := s.store.LocationPath(g.Location); ok {
+			backupDir = filepath.Join(root, "snapshots", g.DataFolder)
+		}
+	}
+	return id, path, isDefault, backupDir
+}
+
+func (s *Service) snapshotView(g store.Game, snap store.Snapshot) SnapshotView {
+	info, err := os.Stat(s.store.SnapshotDir(g, snap.ID))
 	return SnapshotView{
 		ID:        snap.ID,
 		SlotID:    snap.SlotID,
@@ -829,6 +861,8 @@ func (s *Service) RunningGames() (map[string][]string, error) {
 
 // checkSaveDir 拒绝明显不能当存档目录的路径：盘符根目录、系统目录本身或它的上级、
 // 和应用自己的存储目录重叠的地方。恢复时会整个替换这个目录，选错了代价太大。
+// 唯一的例外是游戏位置（默认在主位置旁边的 common）里严格更深的子目录：备份放在
+// 旁边的 snapshots，不会把备份打进去，恢复时替换的也只是那款游戏自己的文件夹。
 func (s *Service) checkSaveDir(dir string) error {
 	dir = filepath.Clean(dir)
 	if !filepath.IsAbs(dir) {
@@ -837,8 +871,14 @@ func (s *Service) checkSaveDir(dir string) error {
 	if filepath.Dir(dir) == dir {
 		return errors.New("不能把整个盘当成一款游戏的存档目录")
 	}
-	if overlaps(s.store.Root(), dir) {
-		return errors.New("存档目录不能和 SaveHub 自己的存储目录重叠")
+	for _, root := range s.storageRoots() {
+		if overlaps(root, dir) {
+			// 严格待在游戏位置里面的目录放行；游戏位置本身（整个换掉会伤到别的游戏）不行。
+			if save := s.gamesDir(); save != "" && within(save, dir) {
+				continue
+			}
+			return errors.New("存档目录不能和 SaveHub 自己的存放位置重叠")
+		}
 	}
 	for _, root := range s.systemRoots() {
 		if root != "" && (scan.NormPath(dir) == scan.NormPath(root) || within(dir, root)) {

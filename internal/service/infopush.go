@@ -72,8 +72,11 @@ const (
 	infoPushMinBaseFields = 4 // 基础资料 6 项里至少填 4 项
 )
 
-// pushAuth 取出当前登录会话；未登录时按固定规则拒绝上传。
+// pushAuth 取出当前登录会话；未登录时按固定规则拒绝上传。库只读时也拒绝：推送结果要记进库里。
 func (s *Service) pushAuth() (base, token string, err error) {
+	if err := s.store.ReadOnly(); err != nil {
+		return "", "", err
+	}
 	s.authMu.Lock()
 	base, token = s.authBaseURL, s.authToken
 	s.authMu.Unlock()

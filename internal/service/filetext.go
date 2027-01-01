@@ -78,7 +78,7 @@ func (s *Service) snapshotDir(gameID string, snapshotID string) (string, error) 
 	if !ok {
 		return "", fmt.Errorf("%w：快照 %s", store.ErrNotFound, snapshotID)
 	}
-	dir := s.store.SnapshotDir(snap.ID)
+	dir := s.store.SnapshotDir(g, snap.ID)
 	info, err := os.Stat(dir)
 	if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.IsDir()) {
 		return "", errors.New("备份文件不见了，看不了里面有什么")

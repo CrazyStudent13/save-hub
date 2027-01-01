@@ -53,6 +53,34 @@ export interface AIProgress {
     "time"?: string;
 }
 
+/**
+ * AddGameResult 是添加游戏的结果：加进去（或者本来就在库里）的那条、它是不是本来就在，
+ * 这次给它的存档目录是按哪条规矩来的，以及补全时具体补上了什么。
+ */
+export interface AddGameResult {
+    "game": GameView;
+
+    /**
+     * 这个存档目录本来就在库里：没有新建，只把缺的安装目录和启动程序补上
+     */
+    "existed": boolean;
+
+    /**
+     * 存档目录按哪条规矩来的：install、user 或 folder（见 InspectGameFolder）；Existed 时为空
+     */
+    "saveDirFrom": string;
+
+    /**
+     * 本来就在库里，这次补上了安装目录
+     */
+    "filledInstallDir": boolean;
+
+    /**
+     * 本来就在库里，这次补上了启动程序
+     */
+    "filledLaunchExe": boolean;
+}
+
 export interface AuthActionResult {
     "error": AuthFailure | null;
 }
@@ -231,6 +259,56 @@ export interface DataDirCheck {
 }
 
 /**
+ * GameFolderInfo 是选好一个游戏文件夹后，弹窗里要显示的东西。
+ */
+export interface GameFolderInfo {
+    /**
+     * 游戏文件夹
+     */
+    "dir": string;
+
+    /**
+     * 顶层能当主程序运行的程序，最像的在前；一个都没有时为空
+     */
+    "exes": string[] | null;
+
+    /**
+     * 默认选中的启动程序
+     */
+    "launchExe": string;
+
+    /**
+     * LaunchExe 是按「顶层最大的」猜的，名字和游戏对不上
+     */
+    "guess": boolean;
+
+    /**
+     * 按引擎的通用规矩找到的存档目录，最可能的在前
+     */
+    "saveDirs": SaveDirOption[] | null;
+
+    /**
+     * 建议的存档目录：找到了就是找到的第一个，没找到就是游戏文件夹本身
+     */
+    "saveDir": string;
+
+    /**
+     * SaveDir 是按哪条规矩来的：install、user 或 folder
+     */
+    "saveDirFrom": string;
+
+    /**
+     * 存档目录现在的大小；SaveDirFrom 是 folder 时没去数整个游戏目录，为 0
+     */
+    "saveDirBytes": number;
+
+    /**
+     * 真实候选存档目录超过了单份上限，这样加进来备份不了；folder 时恒为 false
+     */
+    "tooLarge": boolean;
+}
+
+/**
  * GameView 是给前端看的一款游戏：库里的条目加上此刻的本地状态。
  */
 export interface GameView {
@@ -299,6 +377,11 @@ export interface GameView {
     "installDir": string;
 
     /**
+     * 玩家指定的启动程序（安装目录下的文件名）；空表示自动判断
+     */
+    "launchExe": string;
+
+    /**
      * 非空：进度在 HKCU 的这个注册表键里（Unity PlayerPrefs）
      */
     "registryKey": string;
@@ -345,6 +428,11 @@ export interface GameView {
     "uploadable": boolean;
 
     /**
+     * 安装目录就在游戏位置里（默认 common），不用再搬
+     */
+    "inGamesDir": boolean;
+
+    /**
      * 不能同步资料的原因；能同步时为空
      */
     "uploadBlockReason": string;
@@ -365,6 +453,53 @@ export interface GameView {
      * gamemode 的判断：online=纯网游，hybrid=单机为主带在线模式，空=普通单机/未列入
      */
     "playMode": string;
+
+    /**
+     * 备份存放在哪个位置：空是主位置，否则是 Storage().Locations 里的 ID
+     */
+    "locationId": string;
+
+    /**
+     * 那个位置的路径；还没有备份的游戏显示的是下次备份默认去的位置
+     */
+    "locationPath": string;
+
+    /**
+     * 这个位置是不是默认位置（新游戏的备份都先存到那儿）
+     */
+    "locationDefault": boolean;
+
+    /**
+     * 这款游戏的备份文件夹：<位置>\snapshots\<游戏文件夹>；还没备份过时为空
+     */
+    "backupDir": string;
+}
+
+/**
+ * GamesDirView 是游戏位置此刻的情况：还在不在、里面认出了几款游戏、占了多少、盘上还剩多少。
+ */
+export interface GamesDirView {
+    "path": string;
+
+    /**
+     * 文件夹现在打不开（盘没插上、删掉了）
+     */
+    "missing": boolean;
+
+    /**
+     * 安装目录就在这里的游戏数
+     */
+    "games": number;
+
+    /**
+     * 游戏文件夹总共占的字节数
+     */
+    "used": number;
+
+    /**
+     * 所在磁盘的剩余字节数，查不到时为 -1
+     */
+    "free": number;
 }
 
 /**
@@ -396,11 +531,124 @@ export interface InfoPushView {
 }
 
 /**
+ * LaunchResult 是一次「启动」的结果：要么已经启动，要么在等玩家选程序。
+ */
+export interface LaunchResult {
+    /**
+     * 这次有没有真的启动
+     */
+    "launched": boolean;
+
+    /**
+     * Steam 游戏：交给 Steam 启动，这时 Exe 为空
+     */
+    "viaSteam": boolean;
+
+    /**
+     * 已经启动或将要启动的程序，安装目录下的文件名
+     */
+    "exe": string;
+
+    /**
+     * 没有启动：名字没对上，Exe 是按「顶层最大的 exe」猜的，等玩家确认
+     */
+    "guess": boolean;
+
+    /**
+     * Exe 是玩家以前指定过的
+     */
+    "picked": boolean;
+
+    /**
+     * 安装目录顶层能选的程序，最像主程序的在前，给玩家挑
+     */
+    "exes": string[] | null;
+}
+
+/**
+ * LocationView 是一个存放位置的概况。
+ */
+export interface LocationView {
+    /**
+     * 空：主位置（存档库所在的地方）
+     */
+    "id": string;
+    "path": string;
+
+    /**
+     * 是不是主位置
+     */
+    "main": boolean;
+
+    /**
+     * 新游戏的备份默认存到这儿
+     */
+    "default": boolean;
+
+    /**
+     * 这个位置现在打不开（盘没插上之类），放在那儿的备份暂时用不了
+     */
+    "missing": boolean;
+
+    /**
+     * 把备份放在这里的游戏数
+     */
+    "games": number;
+
+    /**
+     * 备份份数
+     */
+    "count": number;
+
+    /**
+     * 备份文件占的字节
+     */
+    "used": number;
+
+    /**
+     * 所在磁盘的剩余字节数，查不到时为 -1
+     */
+    "free": number;
+}
+
+/**
+ * MoveInstallResult 是把一款游戏的本体搬进游戏位置之后的样子。
+ */
+export interface MoveInstallResult {
+    /**
+     * 搬过去之后的安装目录
+     */
+    "path": string;
+
+    /**
+     * 搬成功了，但旧文件夹没删干净之类的事
+     */
+    "warning": string;
+    "game": GameView;
+}
+
+/**
+ * MoveResult 是把一款游戏的备份存档挪到别的存放位置之后的样子。
+ */
+export interface MoveResult {
+    /**
+     * 搬过去的备份份数；还没有备份的游戏是 0
+     */
+    "moved": number;
+
+    /**
+     * 挪成功了，但有旧位置的文件没删干净之类的事
+     */
+    "warning": string;
+    "storage": StorageInfo;
+}
+
+/**
  * PurgeGameResult 是彻底删除一款游戏后的结果。
  */
 export interface PurgeGameResult {
     /**
-     * 删掉的本地存档目录（存在过的）
+     * 放进回收站的本地存档目录（存在过的）
      */
     "deletedDirs": string[] | null;
 
@@ -443,6 +691,18 @@ export interface RestoreResult {
      * 恢复成功了，但有事要告诉用户
      */
     "warning": string;
+}
+
+/**
+ * SaveDirOption 是找到的一个存档目录和它的来历。
+ */
+export interface SaveDirOption {
+    "path": string;
+
+    /**
+     * install 或 user，见上面的说明
+     */
+    "from": string;
 }
 
 /**
@@ -518,6 +778,11 @@ export interface SettingsView {
      * 游戏信息同步允许的来源类别
      */
     "uploadSources": string[] | null;
+
+    /**
+     * 游戏位置：集中放游戏文件夹的地方
+     */
+    "gamesDir": GamesDirView;
     "storage": StorageInfo;
 
     /**
@@ -652,23 +917,46 @@ export interface SteamLibraryPushResult {
 }
 
 /**
- * StorageInfo 是应用自己的存储目录的概况。
+ * StorageInfo 是应用自己的存储目录的概况。Count 和 Used 是所有存放位置加起来的；
+ * Root 和 Free 说的是主位置（索引所在的地方），每个位置各自的情况在 Locations 里。
+ * Games 是库里的游戏总数；BaseUsed 是基础数据自己的大小（索引、图标、AI 缓存），
+ * 不含存档和游戏本体。
  */
 export interface StorageInfo {
     "root": string;
 
     /**
-     * 快照份数
+     * 快照份数，所有位置加起来
      */
     "count": number;
 
     /**
-     * 快照文件总共占的字节
+     * 快照文件总共占的字节，所有位置加起来
      */
     "used": number;
 
     /**
-     * 所在磁盘的剩余字节数，查不到时为 -1
+     * 主位置所在磁盘的剩余字节数，查不到时为 -1
      */
     "free": number;
+
+    /**
+     * 要一直挂着的提醒，比如库是更新版本建的、这次只能看；正常时为空
+     */
+    "notice": string;
+
+    /**
+     * 库里的游戏总数
+     */
+    "games": number;
+
+    /**
+     * 基础数据自己的字节数，不含存档和游戏本体
+     */
+    "baseUsed": number;
+
+    /**
+     * 所有存放位置，主位置排第一个
+     */
+    "locations": LocationView[] | null;
 }

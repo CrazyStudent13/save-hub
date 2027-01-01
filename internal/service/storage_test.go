@@ -97,7 +97,7 @@ func TestCheckDataDirDescribesWhatIsThere(t *testing.T) {
 	if _, err := other.AddGame(store.Game{Name: "Sample Puzzle", Path: filepath.Join(f.home, "saves", "puzzle")}); err != nil {
 		t.Fatal(err)
 	}
-	snapDir, err := other.TempDir()
+	snapDir, err := other.TempDirFor(racing)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,11 +217,12 @@ func TestChangeDataDirMigrateMovesEverySnapshot(t *testing.T) {
 		t.Errorf("data dir = %q, want %q", f.svc.store.Root(), target)
 	}
 
-	// 每一份快照的文件夹和元数据都成对到了新位置，索引也在。
+	// 每一份快照的文件夹和元数据都成对到了新位置（在各自游戏的文件夹里），索引也在。
 	for _, id := range []string{first.SnapshotID, second.SnapshotID, third.SnapshotID} {
-		for _, name := range []string{id, id + ".json"} {
-			if _, err := os.Stat(filepath.Join(store.SnapshotsPath(target), name)); err != nil {
-				t.Errorf("%s should have been moved: %v", name, err)
+		owner := f.owner(id)
+		for _, p := range []string{store.SnapshotPath(target, owner, id), store.MetaPath(target, owner, id)} {
+			if _, err := os.Stat(p); err != nil {
+				t.Errorf("%s should have been moved: %v", p, err)
 			}
 		}
 	}

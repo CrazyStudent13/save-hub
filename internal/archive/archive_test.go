@@ -471,3 +471,58 @@ func TestFormatSize(t *testing.T) {
 		}
 	}
 }
+
+// CopyTree 补建空文件夹、按文件报进度；CopyDir 的老行为（不建空文件夹）保持不变。
+func TestCopyTreeKeepsEmptyDirsAndReportsProgress(t *testing.T) {
+	src := t.TempDir()
+	writeFile(t, filepath.Join(src, "game.exe"), "exe", 0o644)
+	writeFile(t, filepath.Join(src, "save", "slot1.dat"), "v1", 0o644)
+	if err := os.MkdirAll(filepath.Join(src, "mods", "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	dst := filepath.Join(t.TempDir(), "copy")
+	var calls int
+	var lastCopied, lastTotal int64
+	stats, err := CopyTree(src, dst, 0, func(copied, total int64) {
+		calls++
+		lastCopied, lastTotal = copied, total
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Size != int64(len("exe")+len("v1")) || stats.FileCount != 2 {
+		t.Errorf("stats = %+v", stats)
+	}
+	if got := readTree(t, dst); got["game.exe"] != "exe" || got["save/slot1.dat"] != "v1" {
+		t.Errorf("files = %v", got)
+	}
+	// 空文件夹也建出来了。
+	if info, err := os.Stat(filepath.Join(dst, "mods", "empty")); err != nil || !info.IsDir() {
+		t.Errorf("the empty folder must be recreated: %v", err)
+	}
+	// 每个文件报一次，最后一次是全部字节。
+	if calls != 2 || lastCopied != stats.Size || lastTotal != stats.Size {
+		t.Errorf("progress calls = %d last = %d/%d, want 2 calls ending at %d", calls, lastCopied, lastTotal, stats.Size)
+	}
+	if stats.Hash == "" {
+		t.Error("stats.Hash is empty")
+	}
+	if same, err := InspectDir(dst); err != nil || same.Hash != stats.Hash {
+		t.Errorf("InspectDir(dst) hash = %v %v, want it to match", same.Hash, err)
+	}
+
+	// CopyDir 不带进度，其余行为和 CopyTree 一致（备份里的空文件夹也照原样补上，
+	// 哈希不含文件夹，校验值不变）。
+	dst2 := filepath.Join(t.TempDir(), "copy2")
+	old, err := CopyDir(src, dst2, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old.Hash != stats.Hash || old.FileCount != 2 || old.Size != stats.Size {
+		t.Errorf("CopyDir stats = %+v", old)
+	}
+	if info, err := os.Stat(filepath.Join(dst2, "mods", "empty")); err != nil || !info.IsDir() {
+		t.Errorf("CopyDir must recreate empty dirs too: %v", err)
+	}
+}

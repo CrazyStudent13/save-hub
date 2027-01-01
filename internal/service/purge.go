@@ -10,19 +10,20 @@ import (
 
 	"github.com/CrazyStudent13/save-hub/internal/scan"
 	"github.com/CrazyStudent13/save-hub/internal/store"
+	"github.com/CrazyStudent13/save-hub/internal/trash"
 	"github.com/CrazyStudent13/save-hub/internal/unityprefs"
 )
 
 // PurgeGameResult 是彻底删除一款游戏后的结果。
 type PurgeGameResult struct {
-	DeletedDirs      []string `json:"deletedDirs"`      // 删掉的本地存档目录（存在过的）
+	DeletedDirs      []string `json:"deletedDirs"`      // 放进回收站的本地存档目录（存在过的）
 	CleanedParents   []string `json:"cleanedParents"`   // 顺带删掉的空上级目录
 	RemovedSnapshots int      `json:"removedSnapshots"` // 一并删掉的备份存档数
 	RemovedRegistry  bool     `json:"removedRegistry"`  // 是否删掉了注册表存档
 }
 
-// PurgeGame 彻底删除一款游戏：清空它的本地存档目录、额外目录和注册表存档，
-// 再删掉 SaveHub 里的备份存档、图标、AI 缓存和游戏记录。不删除游戏安装目录。
+// PurgeGame 彻底删除一款游戏：本地存档目录和额外目录放进回收站（删错了能还原），注册表存档
+// 没有回收站、直接删；再删掉 SaveHub 里的备份存档、图标、AI 缓存和游戏记录。不删除游戏安装目录。
 // 删本地文件前先拦住正在运行的游戏；中途失败时保留游戏记录，方便用户处理后再试。
 func (s *Service) PurgeGame(gameID string) (PurgeGameResult, error) {
 	var res PurgeGameResult
@@ -65,9 +66,25 @@ func (s *Service) PurgeGame(gameID string) (PurgeGameResult, error) {
 		targets = append(targets, p)
 	}
 
+	// 本地存档目录放进回收站，删错了还能还原；SaveHub 自己的备份才是直接删。
+	// 先确认每个目录都放得进回收站再动手：放到一半才发现哪个盘没有回收站，就只剩一半了。
 	for _, p := range targets {
-		if err := os.RemoveAll(p); err != nil {
-			return PurgeGameResult{}, fmt.Errorf("删除本地存档目录 %s 失败：%w", p, err)
+		if err := s.recycleBin.Available(p); err != nil {
+			if errors.Is(err, trash.ErrUnavailable) {
+				return PurgeGameResult{}, fmt.Errorf(
+					"%w，为了安全什么都没删。要清理的话，请在资源管理器里手动删除：%s", err, strings.Join(targets, "、"))
+			}
+			return PurgeGameResult{}, err
+		}
+	}
+
+	for _, p := range targets {
+		if err := s.recycleBin.Recycle(p); err != nil {
+			if len(res.DeletedDirs) > 0 {
+				return res, fmt.Errorf("本地存档目录 %s 没有放进回收站：%w；这次已经放进回收站的还有：%s",
+					p, err, strings.Join(res.DeletedDirs, "、"))
+			}
+			return res, fmt.Errorf("本地存档目录 %s 没有放进回收站：%w", p, err)
 		}
 		res.DeletedDirs = append(res.DeletedDirs, p)
 		res.CleanedParents = append(res.CleanedParents, s.cleanEmptyParents(p, g.InstallDir)...)

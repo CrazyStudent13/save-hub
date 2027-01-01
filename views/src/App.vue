@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { Events } from '@wailsio/runtime'
+import AddGameDialog from './components/AddGameDialog.vue'
 import GameDetail from './components/GameDetail.vue'
 import GameList from './components/GameList.vue'
-import ModalDialog, { type DialogItem } from './components/ModalDialog.vue'
+import ModalDialog, { type DialogItem, type DialogOption } from './components/ModalDialog.vue'
 import SettingsDialog, { type SettingsPage } from './components/SettingsDialog.vue'
 import CategoryManager from './components/CategoryManager.vue'
 import CategoryMenu from './components/CategoryMenu.vue'
@@ -27,6 +29,8 @@ import type {
   CategoryView,
   FileView,
   Game,
+  LaunchResult,
+  LocationView,
   SaveLayoutState,
   SaveFilesState,
   SaveSlotView,
@@ -50,6 +54,8 @@ const query = ref('')
 const busy = ref(false)
 const loadError = ref('')
 const storage = ref<StorageInfo | null>(null)
+// 所有存放位置，跟着 storage 一起取回来；游戏详情里的「移动到…」要用。
+const locations = computed<LocationView[]>(() => storage.value?.locations ?? [])
 const settingsOpen = ref(false)
 const settingsPage = ref<SettingsPage>('storage')
 const settings = ref<SettingsView | null>(null)
@@ -159,8 +165,8 @@ function notify(text: string, kind: 'info' | 'error' = 'info') {
   clearTimeout(toast.timer)
   toast.text = text
   toast.kind = kind
-  // 出错的原因要用户读懂，多留一会儿。
-  toast.timer = setTimeout(() => (toast.text = ''), kind === 'error' ? 8000 : 4000)
+  // 出错的原因要用户读懂，多留一会儿；带后续操作提示的句子也长，同样多留一会儿。
+  toast.timer = setTimeout(() => (toast.text = ''), kind === 'error' ? 8000 : text.length > 24 ? 6500 : 4000)
 }
 
 // ---- 对话框 ----
@@ -175,6 +181,7 @@ type AskOptions = {
   value?: string
   placeholder?: string
   required?: boolean
+  options?: DialogOption[] // 给了就用下拉框让用户从里面选一个，拿到的是选中项的 value
 }
 
 const dialog = reactive({
@@ -189,6 +196,7 @@ const dialog = reactive({
   placeholder: '',
   value: '',
   required: false,
+  options: [] as DialogOption[],
 })
 let answerDialog: ((value: string | null) => void) | null = null
 
@@ -206,6 +214,7 @@ function ask(options: AskOptions): Promise<string | null> {
       placeholder: '',
       value: '',
       required: false,
+      options: [],
     },
     options,
     { open: true },
@@ -232,6 +241,8 @@ async function load() {
   storage.value = await Service.Storage()
 }
 
+// 启动：先把库里已有的游戏列出来，窗口和列表不用等嗅探。随后紧接着嗅探一遍，新发现的
+// 游戏等嗅探完了再补进列表——嗅探要把各个盘的目录翻一遍，放在列表前面会拖慢启动。
 async function start() {
   busy.value = true
   try {
@@ -239,9 +250,16 @@ async function start() {
     loadError.value = ''
   } catch (err) {
     loadError.value = errText(err)
+    return
   } finally {
     busy.value = false
   }
+  // 存档库打不开或者是只读的就不嗅探了，它要往库里写；只读的原因已经挂在顶上，不用再报一次错。
+  if (loadError.value || storage.value?.notice) return
+  await run(async () => {
+    const result = await Service.Refresh()
+    return result.added ? `嗅探到 ${result.added} 款新游戏` : ''
+  })
 }
 
 // run 包住每一个要动数据的操作：进行中禁用按钮，做完刷新列表；失败时把 Go 那边写的原因告诉用户。
@@ -257,6 +275,8 @@ async function run(action: () => Promise<unknown>): Promise<boolean> {
     return true
   } catch (err) {
     notify(errText(err), 'error')
+    // 失败也要把列表和存储状态拉回来：清理做到一半失败这类场景，界面上得跟磁盘对得上。
+    await load().catch(() => {})
     return false
   } finally {
     busy.value = false
@@ -350,8 +370,19 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 // 键盘监听挂在 window 上：点过的列表行不是可聚焦的元素，焦点还在 body 上，事件不会经过 .app。
+let offFileDrop: (() => void) | undefined
+let offInstallMove: (() => void) | undefined
+// 把游戏本体搬进游戏位置的进度百分比；不搬时为 null，详情页据此显示或隐藏。
+const moveProgress = ref<number | null>(null)
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
+  window.addEventListener('dragenter', onDragEnter)
+  window.addEventListener('dragleave', onDragLeave)
+  window.addEventListener('drop', onFileDragEnd)
+  offFileDrop = Events.On('savehub:file-drop', onFileDrop)
+  offInstallMove = Events.On('savehub:install-move', (ev: { data?: unknown }) => {
+    moveProgress.value = typeof ev.data === 'number' ? ev.data : null
+  })
   initTheme()
   start()
   void initAuth()
@@ -362,6 +393,11 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('dragenter', onDragEnter)
+  window.removeEventListener('dragleave', onDragLeave)
+  window.removeEventListener('drop', onFileDragEnd)
+  offFileDrop?.()
+  offInstallMove?.()
   clearInterval(runningTimer)
 })
 
@@ -389,14 +425,77 @@ async function onRefresh() {
   })
 }
 
-async function onAddGame() {
+// ---- 添加游戏 ----
+// 「添加游戏」弹窗：把游戏文件夹拖进虚线框（或者选一个），确认启动程序，点「添加」才真正写库。
+// 存档目录不用玩家填：Go 侧按引擎的通用规矩先挑一个，挑不到先按游戏目录算，所以加完要提醒一句。
+const addOpen = ref(false)
+const addInitial = ref('') // 打开时就带着的游戏文件夹（从主窗口拖进来的）
+const addDialog = ref<InstanceType<typeof AddGameDialog> | null>(null)
+
+function onAddGame() {
+  addInitial.value = ''
+  addOpen.value = true
+}
+
+async function onAddGameConfirm(choice: { folder: string; launchExe: string; saveDir: string }) {
   await run(async () => {
-    const path = await Service.PickFolder()
-    if (!path) return
-    const game = normalizeGame(await Service.AddGame(path))
+    const res = await Service.AddGameFromFolder(choice.folder, choice.launchExe, choice.saveDir)
+    const game = normalizeGame(res.game)
+    const name = gameDisplayName(game)
     selectedId.value = game.id
-    return `已添加「${gameDisplayName(game)}」`
+    addOpen.value = false
+    if (res.existed) {
+      const filled: string[] = []
+      if (res.filledInstallDir) filled.push('安装目录')
+      if (res.filledLaunchExe) filled.push('启动程序')
+      return filled.length
+        ? `「${name}」本来就在列表里，补上了${filled.join('和')}`
+        : `「${name}」本来就在列表里，没有改动`
+    }
+    if (res.saveDirFrom === 'folder') {
+      return `已添加「${name}」。没找到它的存档目录，先按游戏目录算，不对就在详情页点「改位置…」`
+    }
+    return `已添加「${name}」`
   })
+}
+
+// ---- 拖放 ----
+// 从资源管理器拖文件进来：路径先由 Wails 的运行时交给 Go，Go 只留下文件夹和主程序 exe
+// （换成它所在的文件夹）再转回来，其他文件会被丢掉（见 main.go）。
+// 弹窗开着就交给弹窗填上；没开着就打开弹窗。拖到主区域上时盖一层提示，真正接文件的还是 main。
+const fileDrag = ref(false)
+let dragDepth = 0
+
+function onFileDrop(ev: { data?: unknown }) {
+  const files = (ev.data as { files?: string[] | null } | null | undefined)?.files
+  const path = files?.[0]
+  if (!path) {
+    // 拖进来的全是 exe 以外的文件，Go 那边已经把它们丢掉了。
+    notify('请拖游戏文件夹进来，或者游戏的主程序 exe', 'error')
+    return
+  }
+  if (addOpen.value) addDialog.value?.setFolder(path)
+  else {
+    addInitial.value = path
+    addOpen.value = true
+  }
+}
+
+function onDragEnter(e: DragEvent) {
+  if (!e.dataTransfer?.types.includes('Files')) return
+  dragDepth++
+  fileDrag.value = true
+}
+
+function onDragLeave() {
+  // 非文件拖拽（拖选文字之类）也会冒出 dragleave：计数别减成负数，减到 0 才收起遮罩。
+  if (dragDepth > 0) dragDepth--
+  if (dragDepth === 0) fileDrag.value = false
+}
+
+function onFileDragEnd() {
+  dragDepth = 0
+  fileDrag.value = false
 }
 
 // ---- 设置 ----
@@ -446,11 +545,40 @@ async function onStorageChanged() {
 }
 
 // ---- 游戏级操作 ----
-// 启动游戏只是把进程拉起来，不动库里的数据；拉起来之后再刷新一遍，运行状态的小红点就能亮。
+// 启动游戏。Steam 游戏和名字对得上的直接启动。名字对不上、安装目录里又有好几个 exe 时，Go 侧
+// 不启动，先把猜的那个交上来：弹框让玩家选，选中的记下来以后都用它。启动可能把游戏标成「已确认」，
+// 所以启动过就刷新一遍列表。
 async function onLaunch(game: Game) {
+  const name = gameDisplayName(game)
+  const started = `已尝试启动「${name}」，游戏窗口可能要等几秒才出来`
+  let result: LaunchResult
+  busy.value = true
+  try {
+    result = await Service.LaunchGame(game.id)
+  } catch (err) {
+    notify(errText(err), 'error')
+    return
+  } finally {
+    busy.value = false
+  }
+  if (!result.guess) {
+    await run(async () => started)
+    return
+  }
+  const choice = await ask({
+    title: '启动哪个程序',
+    message: `没找到名字和「${name}」对得上的程序，SaveHub 本来会启动「${result.exe}」。确认要运行哪一个：`,
+    inputLabel: '启动程序',
+    options: (result.exes ?? []).map((exe) => ({ value: exe, label: exe })),
+    value: result.exe,
+    note: '选中的程序会被记住，以后点「启动」都运行它。要改用「更多操作 → 指定启动程序…」。',
+    confirmText: '启动',
+  })
+  if (choice === null) return
   await run(async () => {
+    await Service.SetLaunchExe(game.id, choice)
     await Service.LaunchGame(game.id)
-    return `已尝试启动「${gameDisplayName(game)}」，游戏窗口可能要等几秒才出来`
+    return `已尝试启动「${name}」（${choice}），游戏窗口可能要等几秒才出来`
   })
 }
 
@@ -525,6 +653,41 @@ async function onSetInstallDir(game: Game) {
   })
 }
 
+// 指定启动程序：列出安装目录顶层能选的程序让玩家挑，挑中的记下来；选「自动判断」就清掉。
+async function onSetLaunchExe(game: Game) {
+  const name = gameDisplayName(game)
+  let plan: LaunchResult
+  busy.value = true
+  try {
+    plan = await Service.LaunchChoices(game.id)
+  } catch (err) {
+    notify(errText(err), 'error')
+    return
+  } finally {
+    busy.value = false
+  }
+  const answer = await ask({
+    title: '指定启动程序',
+    message: plan.guess
+      ? `没找到名字和「${name}」对得上的程序，现在点「启动」会先问你。`
+      : `自动判断会选「${plan.exe}」。`,
+    inputLabel: '启动程序',
+    options: [
+      { value: '', label: '自动判断（名字对得上的优先，其次最大的）' },
+      ...(plan.exes ?? []).map((exe) => ({ value: exe, label: exe })),
+    ],
+    value: plan.picked ? plan.exe : '',
+    note: '以后点「启动」都运行选中的程序。',
+  })
+  if (answer === null) return
+  await run(async () => {
+    await Service.SetLaunchExe(game.id, answer)
+    return answer
+      ? `已把「${name}」的启动程序设为 ${answer}`
+      : `「${name}」回到自动判断启动程序`
+  })
+}
+
 // 手动指定存档目录：嗅探按引擎猜的位置不对时（比如存档其实在游戏安装目录里），
 // 用户自己指一次，之后的备份和恢复都以它为准。
 async function onSetSaveDir(game: Game) {
@@ -533,6 +696,73 @@ async function onSetSaveDir(game: Game) {
     if (!path) return
     await Service.SetGameSaveDir(game.id, path)
     return `已把「${gameDisplayName(game)}」的存档目录设为 ${path}`
+  })
+}
+
+// 把游戏本体一键搬进游戏位置（common）：复制、逐文件校验、记录改好之后才删旧文件夹。
+// 搬动期间这款游戏不能备份、恢复；进度百分比由 Go 侧经事件推过来，详情页上显示。
+async function onMoveInstall(game: Game) {
+  const name = gameDisplayName(game)
+  if (!settings.value) settings.value = await Service.GetSettings().catch(() => null)
+  const target = settings.value?.gamesDir?.path || '游戏位置'
+  const answer = await ask({
+    title: `把「${name}」搬到游戏位置`,
+    message: `整个游戏文件夹会搬进游戏位置（${target}）：先复制、逐文件校验，记录改好之后才删旧文件夹。`,
+    note: '搬动期间这款游戏不能备份、恢复，不要关掉 SaveHub。桌面快捷方式会失效；个别游戏把安装路径写死在配置里，搬完可能要重装或修配置。大游戏可能要几分钟。',
+    confirmText: '搬过去',
+  })
+  if (answer === null) return
+  moveProgress.value = 0
+  try {
+    await run(async () => {
+      const result = await Service.MoveInstallToGamesDir(game.id)
+      const text = `已经把「${name}」搬到 ${result.path}`
+      return result.warning ? `${text}。${result.warning}` : `${text}。`
+    })
+  } finally {
+    moveProgress.value = null
+  }
+}
+
+// 把一款游戏的备份存档挪到别的存放位置。只有一个位置（或者别的都打不开）时，先引导去设置里添加。
+async function onMoveBackup(game: Game) {
+  const name = gameDisplayName(game)
+  const others = locations.value.filter((loc) => loc.id !== game.locationId && !loc.missing)
+  if (!others.length) {
+    const go = await ask({
+      title: '还没有别的存放位置',
+      message:
+        locations.value.length > 1
+          ? '别的存放位置现在都打不开，先到「设置 → 存储」里看看。'
+          : '现在只有一个存放位置。想把这款游戏的备份存档分开放，先添加一个存放位置。',
+      confirmText: '去设置',
+    })
+    if (go !== null) openSettings('storage')
+    return
+  }
+  const count = game.snapshots.length
+  const target = await ask({
+    title: `移动「${name}」的备份存档`,
+    message: '选一个要移动到的存放位置：',
+    inputLabel: '存放位置',
+    options: others.map((loc) => ({
+      value: loc.id,
+      label: loc.free >= 0 ? `${loc.path}（剩余 ${formatSize(loc.free)}）` : loc.path,
+    })),
+    value: others[0].id,
+    note: count
+      ? `会把 ${count} 份备份存档搬过去，逐份核对无误后才删原位置的文件。移动期间不要关掉 SaveHub。`
+      : '这款游戏还没有备份存档，只记下以后存到这里。',
+    confirmText: '移动',
+  })
+  if (target === null) return
+  const to = locations.value.find((loc) => loc.id === target)
+  await run(async () => {
+    const result = await Service.MoveGame(game.id, target)
+    const text = result.moved
+      ? `已经把「${name}」的 ${result.moved} 份备份存档搬到 ${to?.path ?? ''}`
+      : `「${name}」之后的备份存档会存到 ${to?.path ?? ''}`
+    return result.warning ? `${text}。${result.warning}` : `${text}。`
   })
 }
 
@@ -559,7 +789,7 @@ async function onPurgeGame(game: Game) {
   const installed = game.installState === 'installed'
   const items: DialogItem[] = []
   if (game.registryKey) {
-    items.push(`注册表存档：HKCU\\${game.registryKey}`)
+    items.push(`注册表存档：HKCU\\${game.registryKey}（注册表没有回收站，直接删除）`)
     if (game.path) items.push({ label: '日志目录：', path: game.path })
   } else {
     if (game.path) items.push({ label: '存档目录：', path: game.path })
@@ -567,16 +797,16 @@ async function onPurgeGame(game: Game) {
   }
   items.push(
     game.snapshots.length
-      ? `SaveHub 的 ${game.snapshots.length} 份备份、记录与缓存`
-      : 'SaveHub 的记录与缓存',
+      ? `SaveHub 的 ${game.snapshots.length} 份备份、记录与缓存（直接删除）`
+      : 'SaveHub 的记录与缓存（直接删除）',
   )
   const answer = await ask({
     title: installed ? '删除存档与备份' : '清理残留数据',
     message: installed ? `删除「${name}」的存档和备份：` : `清理「${name}」的残留数据：`,
     items,
     note: installed
-      ? '只删除存档和备份，不卸载游戏；卸载请到 Steam 等平台。删除后无法恢复。'
-      : '只清理残留数据，不删除安装目录；删除后无法恢复。',
+      ? '存档目录放进回收站，删错了可以还原；SaveHub 的备份直接删除。只删除存档和备份，不卸载游戏；卸载请到 Steam 等平台。'
+      : '只清理残留数据，不删除安装目录。存档目录放进回收站，删错了可以还原；SaveHub 的备份直接删除。',
     confirmText: installed ? '删除存档与备份' : '清理残留',
     danger: true,
   })
@@ -584,7 +814,7 @@ async function onPurgeGame(game: Game) {
   await run(async () => {
     const res = await Service.PurgeGame(game.id)
     const parts: string[] = []
-    if (res.deletedDirs?.length) parts.push(`清空 ${res.deletedDirs.length} 个本地目录`)
+    if (res.deletedDirs?.length) parts.push(`${res.deletedDirs.length} 个存档目录放进回收站`)
     if (res.removedRegistry) parts.push('删除注册表存档')
     if (res.removedSnapshots) parts.push(`删除 ${res.removedSnapshots} 份备份存档`)
     if (!parts.length) parts.push('删除游戏记录')
@@ -1037,7 +1267,11 @@ async function onRestoreFile(file: string) {
   <div class="app">
     <header class="toolbar">
       <span class="brand">SaveHub</span>
-      <span v-if="storage?.count" class="toolbar-meta" :title="`备份存档存放位置：${storage.root}`">
+      <span
+        v-if="storage?.count"
+        class="toolbar-meta"
+        :title="`备份存档存放位置：${locations.map((loc) => loc.path).join('、') || storage.root}`"
+      >
         {{ storage.count }} 份备份存档 · {{ formatSize(storage.used) }}
       </span>
       <span class="toolbar-spacer" />
@@ -1050,8 +1284,8 @@ async function onRestoreFile(file: string) {
           aria-label="切换游戏名称的显示语言"
         />
       </div>
-      <button :disabled="busy" title="重新在本机找一遍存档目录" @click="onRefresh">重新嗅探</button>
-      <button :disabled="busy" @click="onAddGame">添加游戏</button>
+      <button :disabled="busy || !!storage?.notice" title="重新在本机找一遍存档目录" @click="onRefresh">重新嗅探</button>
+      <button :disabled="busy" title="把没扫到的游戏加进来：拖进游戏文件夹，确认启动程序" @click="onAddGame">添加游戏</button>
       <button
         class="icon"
         :disabled="busy"
@@ -1094,7 +1328,13 @@ async function onRestoreFile(file: string) {
       </button>
     </header>
 
-    <main class="body" :class="{ resizing: dragging }" :style="{ '--sidebar-width': sidebarWidth + 'px' }">
+    <!-- 库只能看不能改的时候（比如它是更新版本的 SaveHub 建的），把原因一直挂在顶上。 -->
+    <div v-if="storage?.notice" class="banner app-notice" role="alert">{{ storage.notice }}</div>
+
+    <!-- data-file-drop-target：拖到主区域上的游戏文件夹会打开「添加游戏」弹窗（路径由 main.go 转回来）。 -->
+    <main class="body" :class="{ resizing: dragging }" :style="{ '--sidebar-width': sidebarWidth + 'px' }" data-file-drop-target="library">
+      <!-- 有文件拖在窗口上时的提示。它不接鼠标，运行时找投放目标时看到的还是下面的内容。 -->
+      <div v-if="fileDrag" class="drop-overlay" aria-hidden="true">松开，把这个游戏加进列表</div>
       <GameList
         v-model:query="query"
         v-model:filter="catFilter"
@@ -1148,7 +1388,9 @@ async function onRestoreFile(file: string) {
           :files="saveFiles"
           :slots="saveSlots"
           :analyzing="analyzing"
-          :storage-root="storage?.root ?? ''"
+          :locations="locations"
+          :move-progress="moveProgress"
+          @move-install="selected && onMoveInstall(selected)"
           @sync="selected && onSync(selected)"
           @restore="(snap) => selected && onRestore(selected, snap)"
           @restore-file="(file) => selected && onRestoreSaveFile(selected, file)"
@@ -1164,7 +1406,9 @@ async function onRestoreFile(file: string) {
           @push-info="selected && onPushGameInfo(selected)"
           @set-exe="selected && onSetExe(selected)"
           @set-install-dir="selected && onSetInstallDir(selected)"
+          @set-launch-exe="selected && onSetLaunchExe(selected)"
           @set-save-dir="selected && onSetSaveDir(selected)"
+          @move-backup="selected && onMoveBackup(selected)"
           @remove-game="selected && onRemoveGame(selected)"
           @purge-game="selected && onPurgeGame(selected)"
           @clear-kept="selected && onClearKept(selected)"
@@ -1176,10 +1420,10 @@ async function onRestoreFile(file: string) {
         <div v-else class="page-message">
           <h2>{{ busy ? '正在整理…' : games.length ? '没有匹配的游戏' : '还没有游戏' }}</h2>
           <p v-if="!busy && !games.length">
-            没有在本机找到存档目录。可以重新找一遍，或者手动指定存档所在的文件夹。
+            没有在本机找到存档目录。可以重新找一遍，或者点「添加游戏」把游戏文件夹拖进来。
           </p>
           <div v-if="!busy && !games.length" class="page-actions">
-            <button class="primary" @click="onRefresh">重新嗅探</button>
+            <button class="primary" :disabled="!!storage?.notice" @click="onRefresh">重新嗅探</button>
             <button @click="onAddGame">添加游戏</button>
           </div>
         </div>
@@ -1203,10 +1447,20 @@ async function onRestoreFile(file: string) {
       :danger="dialog.danger"
       :input-label="dialog.inputLabel"
       :placeholder="dialog.placeholder"
+      :options="dialog.options"
       :required="dialog.required"
       @open-path="(path) => run(() => Service.OpenPath(path))"
       @confirm="closeDialog(dialog.value)"
       @cancel="closeDialog(null)"
+    />
+
+    <AddGameDialog
+      v-if="addOpen"
+      ref="addDialog"
+      :initial="addInitial"
+      :busy="busy"
+      @close="addOpen = false"
+      @confirm="onAddGameConfirm"
     />
 
     <SettingsDialog

@@ -18,6 +18,25 @@ export function AddGame(path: string): $CancellablePromise<$models.GameView> {
 }
 
 /**
+ * AddGameFromFolder 是「添加游戏」弹窗点「添加」时做的。folder 是游戏自己的文件夹，启动程序从这里找；
+ * launchExe 是选定的启动程序，空串让它每次自动判断。
+ * saveDir 是选定的存档目录：空串时按引擎的通用规矩自动挑一个（见 findSaveDirs），找不到就先拿
+ * 游戏文件夹本身；非空时必须是找到的候选存档目录之一，或者就是游戏文件夹本身，否则报错。
+ * 这个存档目录已经在库里时不另建一条，只把缺的安装目录和启动程序补上（已有的启动程序不覆盖）。
+ */
+export function AddGameFromFolder(folder: string, launchExe: string, saveDir: string): $CancellablePromise<$models.AddGameResult> {
+    return $Call.ByID(2457612354, folder, launchExe, saveDir);
+}
+
+/**
+ * AddLocation 把 path 添加成一个新的存放位置。只记进名单，不在那儿建任何东西，
+ * 第一次有游戏的备份放进去时才建 snapshots 文件夹。返回加了之后所有位置的概况。
+ */
+export function AddLocation(path: string): $CancellablePromise<$models.StorageInfo> {
+    return $Call.ByID(1090947875, path);
+}
+
+/**
  * AddSlot 给游戏加一个空插槽。
  */
 export function AddSlot(gameID: string): $CancellablePromise<void> {
@@ -101,7 +120,17 @@ export function ChangeDataDir(path: string, mode: string): $CancellablePromise<$
 }
 
 /**
- * CheckDataDir 检查 path 能不能当存放位置，顺带把它此刻的情况报给界面：
+ * ChangeSavesDir 把所有游戏的备份集中到 path：path 成为默认的存档位置，其他位置搬空之后
+ * 从名单里去掉，顺手删掉空掉的 snapshots 文件夹。目标文件夹是基础数据自己或者已添加的
+ * 存放位置就直接用，否则新加一个。每款游戏单独搬（复制、校验、改记录，然后才删旧文件），
+ * 中途失败就停：已经搬过去的照常可用，再试一次接着搬。
+ */
+export function ChangeSavesDir(path: string): $CancellablePromise<$models.ChangeResult> {
+    return $Call.ByID(1557296152, path);
+}
+
+/**
+ * CheckDataDir 检查 path 能不能当主位置（「更改位置…」用），顺带把它此刻的情况报给界面：
  * 那里是不是已经有一个库、是不是空的、还剩多少空间。problems 里是拒绝的理由，界面照着提示就行。
  */
 export function CheckDataDir(path: string): $CancellablePromise<$models.DataDirCheck> {
@@ -109,7 +138,24 @@ export function CheckDataDir(path: string): $CancellablePromise<$models.DataDirC
 }
 
 /**
- * ClearKept 清空一款游戏的留底。
+ * CheckLocation 检查 path 能不能添加成一个新的存放位置，顺带报上是否为空和剩余空间。
+ * problems 里是拒绝的理由，界面照着提示就行。
+ */
+export function CheckLocation(path: string): $CancellablePromise<$models.DataDirCheck> {
+    return $Call.ByID(1691858512, path);
+}
+
+/**
+ * CheckSavesDir 检查 path 能不能当「存档位置」：所有游戏的备份集中放到这一个文件夹里。
+ * 通用检查和添加存放位置一致；基础数据自己的文件夹和已经添加过的存放位置也可以选，
+ * 选了就是把散在各处的备份集中过去。备份已经都集中在这一个位置时提示不用改。
+ */
+export function CheckSavesDir(path: string): $CancellablePromise<$models.DataDirCheck> {
+    return $Call.ByID(1635819314, path);
+}
+
+/**
+ * ClearKept 清空一款游戏的留底，它们的 AI 解读缓存一起删。
  */
 export function ClearKept(gameID: string): $CancellablePromise<void> {
     return $Call.ByID(2224844078, gameID);
@@ -130,7 +176,7 @@ export function DeleteCategory(name: string): $CancellablePromise<void> {
 }
 
 /**
- * DeleteSnapshot 删除一份快照。插槽里的和留底的都可以删。
+ * DeleteSnapshot 删除一份快照。插槽里的和留底的都可以删。它的 AI 解读缓存一起删。
  */
 export function DeleteSnapshot(gameID: string, snapshotID: string): $CancellablePromise<void> {
     return $Call.ByID(530308422, gameID, snapshotID);
@@ -152,12 +198,30 @@ export function GetSettings(): $CancellablePromise<$models.SettingsView> {
 }
 
 /**
- * LaunchGame 启动一款游戏。Steam 游戏走 steam:// 协议，让 Steam 自己处理 DRM 和更新；
- * 其他游戏在安装目录里挑一个最像主程序的 exe 直接运行。
- * 启动成功后把游戏标成已确认：能从自己的安装目录启动起来，就说明这确实是装着的游戏，
- * 界面不用再拿「未确认」提醒。启动失败时什么都不会改。
+ * InspectGameFolder 看一个游戏文件夹里有什么：能启动的程序在哪、存档可能放在哪。只读，不改任何东西。
  */
-export function LaunchGame(gameID: string): $CancellablePromise<void> {
+export function InspectGameFolder(path: string): $CancellablePromise<$models.GameFolderInfo> {
+    return $Call.ByID(4127943893, path);
+}
+
+/**
+ * LaunchChoices 告诉界面这款游戏现在点「启动」会运行哪个程序、有哪些可选的。不启动，也不改任何东西。
+ */
+export function LaunchChoices(gameID: string): $CancellablePromise<$models.LaunchResult> {
+    return $Call.ByID(4037013778, gameID);
+}
+
+/**
+ * LaunchGame 启动一款游戏。Steam 游戏走 steam:// 协议，让 Steam 自己处理 DRM 和更新；
+ * 其他游戏运行安装目录里的一个 exe，挑法见 chooseLauncher：玩家指定过的优先，其次名字和
+ * 游戏名对得上的，最后才是顶层最大的那个。
+ * 
+ * 轮到「最大的那个」、而可选的程序又不止一个时，这次不启动：那是猜的，先把猜的那个和清单
+ * 交给界面，让玩家确认（见 SetLaunchExe）。只有一个可选的程序时不用问。
+ * 启动成功后把游戏标成已确认：能从自己的安装目录启动起来，就说明这确实是装着的游戏，
+ * 界面不用再拿「未确认」提醒。没启动或启动失败时什么都不会改。
+ */
+export function LaunchGame(gameID: string): $CancellablePromise<$models.LaunchResult> {
     return $Call.ByID(2416804620, gameID);
 }
 
@@ -180,6 +244,37 @@ export function ListGames(): $CancellablePromise<$models.GameView[] | null> {
  */
 export function MoveCategory(name: string, up: boolean): $CancellablePromise<void> {
     return $Call.ByID(2331396172, name, up);
+}
+
+/**
+ * MoveGame 把游戏 gameID 的备份存档挪到存放位置 locationID（空串是主位置）。顺序固定，
+ * 任何一步失败，原来的备份都照常可用：
+ * 
+ *  1. 挪的期间不接备份、恢复和别的挪动。
+ *  2. 目标位置要能用：盘没插上就在这一步报出来。
+ *  3. 每一份备份复制过去并校验。
+ *  4. 记录改成新位置。记录写成功之后，才删旧位置里的文件。
+ * 
+ * 还没有备份的游戏只记下以后存到哪儿。
+ */
+export function MoveGame(gameID: string, locationID: string): $CancellablePromise<$models.MoveResult> {
+    return $Call.ByID(1799265022, gameID, locationID);
+}
+
+/**
+ * MoveInstallToGamesDir 把游戏 gameID 的本体文件夹搬进游戏位置。顺序固定，任何一步
+ * 失败原来的游戏都原封不动：
+ * 
+ *  1. 搬的期间不接备份、恢复和别的搬动（存档可能就在搬的文件夹里）。
+ *  2. 按规矩拒绝：没有安装目录、Steam 游戏、游戏在运行、已经在游戏位置里、安装目录
+ *     和游戏位置或任何存放位置互相包含、安装目录已经不在、目标盘放不下。
+ *  3. 复制到 <游戏位置>\<游戏名>，逐文件校验。
+ *  4. 记录改成新位置：安装目录、启动程序清单，装在旧安装目录里的存档路径一并改到新
+ *     前缀（槽位顺序不动，老备份照常恢复），旧路径记进 PrevPaths。
+ *  5. 记录写成功之后才删旧文件夹；删不干净只提醒。
+ */
+export function MoveInstallToGamesDir(gameID: string): $CancellablePromise<$models.MoveInstallResult> {
+    return $Call.ByID(198672400, gameID);
 }
 
 /**
@@ -211,6 +306,22 @@ export function PickFolder(): $CancellablePromise<string> {
 }
 
 /**
+ * PickGameFolder 弹出系统的「选择文件夹」对话框，让用户挑游戏自己的文件夹（「添加游戏」用）。
+ * startDir 是打开时所在的目录，空串就从游戏位置开始（没设置游戏位置时从用户目录开始）。
+ * 用户取消时返回空串。
+ */
+export function PickGameFolder(startDir: string): $CancellablePromise<string> {
+    return $Call.ByID(1109606770, startDir);
+}
+
+/**
+ * PickGamesDir 弹出系统的「选择文件夹」对话框，让用户挑游戏位置。用户取消时返回空串。
+ */
+export function PickGamesDir(): $CancellablePromise<string> {
+    return $Call.ByID(4256255386);
+}
+
+/**
  * PickInstallDir 弹出系统的「选择文件夹」对话框，让用户指定一款游戏的安装目录。取消时返回空串。
  */
 export function PickInstallDir(): $CancellablePromise<string> {
@@ -218,8 +329,8 @@ export function PickInstallDir(): $CancellablePromise<string> {
 }
 
 /**
- * PurgeGame 彻底删除一款游戏：清空它的本地存档目录、额外目录和注册表存档，
- * 再删掉 SaveHub 里的备份存档、图标、AI 缓存和游戏记录。不删除游戏安装目录。
+ * PurgeGame 彻底删除一款游戏：本地存档目录和额外目录放进回收站（删错了能还原），注册表存档
+ * 没有回收站、直接删；再删掉 SaveHub 里的备份存档、图标、AI 缓存和游戏记录。不删除游戏安装目录。
  * 删本地文件前先拦住正在运行的游戏；中途失败时保留游戏记录，方便用户处理后再试。
  */
 export function PurgeGame(gameID: string): $CancellablePromise<$models.PurgeGameResult> {
@@ -255,6 +366,14 @@ export function Refresh(): $CancellablePromise<$models.RefreshResult> {
  */
 export function RemoveGame(gameID: string, deleteSnapshots: boolean): $CancellablePromise<void> {
     return $Call.ByID(3478118799, gameID, deleteSnapshots);
+}
+
+/**
+ * RemoveLocation 把一个存放位置从名单里去掉。不删那儿的任何文件，以后还能再添回来；
+ * 还有游戏的备份放在里面时不让移除。
+ */
+export function RemoveLocation(id: string): $CancellablePromise<$models.StorageInfo> {
+    return $Call.ByID(2198448782, id);
 }
 
 /**
@@ -349,6 +468,13 @@ export function SetAuthBaseURL(raw: string): $CancellablePromise<void> {
 }
 
 /**
+ * SetDefaultLocation 让新游戏的备份以后默认存到 id（空串是主位置）。已经存好的备份不动。
+ */
+export function SetDefaultLocation(id: string): $CancellablePromise<$models.StorageInfo> {
+    return $Call.ByID(2717002371, id);
+}
+
+/**
  * SetExeNames 设置用来判断游戏是否在运行的进程名。exeNames 是用户输入的一串，
  * 用逗号、分号或换行分开——不能按空格切，Stardew Valley.exe 这样的进程名自己就带空格。
  * 没写扩展名的按 .exe 补上。传空串就清空。
@@ -374,11 +500,28 @@ export function SetGameSaveDir(gameID: string, dir: string): $CancellablePromise
 }
 
 /**
+ * SetGamesDir 设置游戏位置，空串是恢复默认（主位置旁边的 common 文件夹）。
+ * 文件夹不存在不要紧：放进去游戏之后下次嗅探就认出来。设置不能落盘时只在本次运行内
+ * 有效（和主题一样）。
+ */
+export function SetGamesDir(path: string): $CancellablePromise<$models.GamesDirView> {
+    return $Call.ByID(614584669, path);
+}
+
+/**
  * SetInstallDir 手动指定游戏的安装目录，装没装的判断和「启动」都以它为准。
  * 传空串清掉。传了路径就必须是一个已经存在的文件夹——指定的意义就是「它在这儿」。
  */
 export function SetInstallDir(gameID: string, dir: string): $CancellablePromise<void> {
     return $Call.ByID(2535119001, gameID, dir);
+}
+
+/**
+ * SetLaunchExe 记下玩家给这款游戏指定的启动程序：之后点「启动」都运行它。exe 是安装目录下的
+ * 文件名，得是顶层一个能选的程序（安装器、卸载器这些不行）。传空串清掉，回到自动判断。
+ */
+export function SetLaunchExe(gameID: string, exe: string): $CancellablePromise<void> {
+    return $Call.ByID(2848931876, gameID, exe);
 }
 
 /**
@@ -430,7 +573,8 @@ export function SnapshotSaves(gameID: string, snapshotID: string): $CancellableP
 }
 
 /**
- * Storage 返回存储目录的位置、占用和所在磁盘的剩余空间。
+ * Storage 返回所有存放位置的概况：每个位置各占多少、还剩多少，主位置排在第一个；
+ * 总数和总占用是所有位置加起来的。别的位置打不开（盘没插上）只标出来，不报错。
  */
 export function Storage(): $CancellablePromise<$models.StorageInfo> {
     return $Call.ByID(2203897126);

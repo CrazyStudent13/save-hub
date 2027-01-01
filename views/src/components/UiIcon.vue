@@ -9,7 +9,9 @@ defineProps<{
     | 'copy'
     | 'globe'
     | 'folder'
+    | 'folder-plus'
     | 'more'
+    | 'pencil'
     | 'restore'
     | 'restore-file'
     | 'sparkle'
@@ -48,11 +50,16 @@ defineProps<{
       v-else-if="name === 'folder'"
       d="M2 4.6c0-.6.5-1.1 1.1-1.1h3.1l1.3 1.4h5.4c.6 0 1.1.5 1.1 1.1v5.4c0 .6-.5 1.1-1.1 1.1H3.1c-.6 0-1.1-.5-1.1-1.1z"
     />
+    <template v-else-if="name === 'folder-plus'">
+      <path d="M2 4.6c0-.6.5-1.1 1.1-1.1h3.1l1.3 1.4h5.4c.6 0 1.1.5 1.1 1.1v5.4c0 .6-.5 1.1-1.1 1.1H3.1c-.6 0-1.1-.5-1.1-1.1z" />
+      <path d="M8 6.9v3.6M6.2 8.7h3.6" />
+    </template>
     <template v-else-if="name === 'more'">
       <circle cx="3.4" cy="8" r="1" fill="currentColor" stroke="none" />
       <circle cx="8" cy="8" r="1" fill="currentColor" stroke="none" />
       <circle cx="12.6" cy="8" r="1" fill="currentColor" stroke="none" />
     </template>
+    <path v-else-if="name === 'pencil'" d="M11.3 2.6a2 2 0 0 1 2.8 2.8L5.6 13.9l-3.8 1 1-3.8z" />
     <template v-else-if="name === 'restore'">
       <path d="M2.8 6.6h6.6a3.3 3.3 0 0 1 0 6.6H6.4" />
       <path d="M5 4 2.6 6.6 5 9.2" />

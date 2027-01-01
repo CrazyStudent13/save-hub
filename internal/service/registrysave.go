@@ -43,7 +43,7 @@ func (s *Service) restoreRegistry(g store.Game, snap store.Snapshot) (RestoreRes
 	if hits := s.running(g, procs); len(hits) > 0 {
 		return res, fmt.Errorf("%w：%s。请先退出游戏再恢复", ErrGameRunning, strings.Join(hits, "、"))
 	}
-	if err := s.checkSnapshot(snap); err != nil {
+	if err := s.checkSnapshot(g, snap); err != nil {
 		return res, err
 	}
 	info, err := unityprefs.Inspect(g.RegistryKey)
@@ -57,7 +57,7 @@ func (s *Service) restoreRegistry(g store.Game, snap store.Snapshot) (RestoreRes
 		}
 		res.KeptID = keptID
 	}
-	if err := unityprefs.RestoreSnapshot(g.RegistryKey, s.store.SnapshotDir(snap.ID)); err != nil {
+	if err := unityprefs.RestoreSnapshot(g.RegistryKey, s.store.SnapshotDir(g, snap.ID)); err != nil {
 		return res, fmt.Errorf("恢复注册表存档失败：%w", err)
 	}
 	return res, nil

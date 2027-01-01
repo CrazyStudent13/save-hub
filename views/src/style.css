@@ -161,7 +161,8 @@ button:hover:not(:disabled) {
 }
 
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -225,7 +226,8 @@ button.icon {
   flex: none;
 }
 
-input {
+input,
+select {
   font: inherit;
   height: 28px;
   padding: 0 8px;
@@ -802,9 +804,10 @@ input::placeholder {
 }
 
 /* ---- 右侧详情 ---- */
+/* 详情跟着窗口撑满：内容不满一行时右边留一大块空白很扎眼，路径和列表也能多显示一些。
+   右边距为 0：.content 预留的滚动条槽位（约 15px）就是它到窗口边的距离，正好和顶栏图标对齐。 */
 .detail {
-  max-width: 920px;
-  padding: 16px 20px 28px;
+  padding: 16px 0 28px 20px;
 }
 
 .detail-head {
@@ -1285,6 +1288,12 @@ button.sum-row:hover:not(:disabled) {
   user-select: text;
 }
 
+/* 挂在工具栏下面的常驻提醒，比如存档库是更新版本建的、这次只能看。 */
+.app-notice {
+  flex: none;
+  margin: 8px 12px 12px;
+}
+
 .section {
   margin-top: 16px;
 }
@@ -1555,6 +1564,11 @@ button.row-title {
   color: var(--warn-text);
 }
 
+/* 说明行里的长路径：折行，不撑破弹窗。 */
+.modal-note-path {
+  overflow-wrap: anywhere;
+}
+
 
 .modal-field {
   display: block;
@@ -1567,7 +1581,8 @@ button.row-title {
   color: var(--muted);
 }
 
-.modal-field input {
+.modal-field input,
+.modal-field select {
   width: 100%;
 }
 
@@ -1575,6 +1590,82 @@ button.row-title {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* ---- 添加游戏（外框用公用的 DialogFrame）---- */
+/* 投放目标：一个虚线框，图标、一句话、一个按钮从上到下居中排。整个框都能点，点哪都是选文件夹。
+   拖到上面时 Wails 的运行时会给它加上 file-drop-target-active。 */
+.drop-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 20px 16px 16px;
+  border: 1.5px dashed var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.12s, background-color 0.12s;
+}
+
+.drop-zone:hover,
+.drop-zone.file-drop-target-active {
+  border-color: var(--accent);
+  background: var(--panel-hover);
+}
+
+/* 框本身能聚焦（键盘 Tab 到它按回车就选文件夹）：聚焦时用主题色描一圈。 */
+.drop-zone:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.drop-zone-icon {
+  width: 30px;
+  height: 30px;
+  margin-bottom: 2px;
+  stroke-width: 1.1;
+  color: var(--muted);
+}
+
+.drop-zone:hover .drop-zone-icon,
+.drop-zone.file-drop-target-active .drop-zone-icon {
+  color: var(--accent);
+}
+
+.drop-zone-text {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.drop-zone-main {
+  color: var(--text);
+  font-size: 13.5px;
+}
+
+/* 选好的游戏文件夹的路径：太长就折行，不撑破弹窗。 */
+.drop-zone-path {
+  max-width: 100%;
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* 有文件拖在主区域上时盖一层的提示。不接鼠标，投放目标还是它下面的 main。 */
+.drop-overlay {
+  position: absolute;
+  inset: 8px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  color: var(--accent);
+  font-size: 16px;
+  pointer-events: none;
 }
 
 /* ---- 单独恢复（外框用公用的 DialogFrame）---- */
@@ -1729,8 +1820,9 @@ button.row-title {
   min-height: 0;
 }
 
-/* 同步页用折叠板，高度跟着展开的面板走，但至少保持和其它设置页一样高。 */
-.settings-body.sync-page {
+/* 同步页用折叠板、存储页列出多个存放位置：高度跟着内容走，但至少保持和其它设置页一样高。 */
+.settings-body.sync-page,
+.settings-body.storage-page {
   height: auto;
   min-height: 380px;
   max-height: 560px;
@@ -1809,6 +1901,21 @@ button.row-title {
   overflow-wrap: anywhere;
 }
 
+.setting-path.missing {
+  color: var(--danger);
+}
+
+/* 路径和它自己的小动作（比如打开文件夹的图标）排一行；路径长了换行，图标跟着整块居中。 */
+.path-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.path-line .setting-path {
+  min-width: 0;
+}
+
 .setting-hint {
   color: var(--muted);
 }
@@ -1818,12 +1925,53 @@ button.row-title {
   white-space: pre-line;
 }
 
-/* 同步页：扁平折叠分组，和设置页其它地方共用同一套标签列、间距和提示样式。 */
-.sync-fold + .sync-fold {
+/* 存储页的存放位置列表：每个位置一段（路径、概况、按钮），不加框，和上面的设置项一个样子。 */
+.storage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.storage-row > * + * {
+  margin-top: 4px;
+}
+
+.storage-row .setting-actions {
+  margin-top: 6px;
+}
+
+.storage-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* 路径再长也不挤「默认」标记，让它自己换行。 */
+.storage-head > .badge {
+  flex: none;
+  white-space: nowrap;
+}
+
+.setting-actions.storage-add {
+  margin-top: 14px;
+}
+
+.storage-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.storage-path.missing {
+  color: var(--danger);
+}
+
+/* 设置页的折叠板（FoldPanel，同步页和存储页共用）：扁平分组，里面沿用同一套标签列、间距和提示样式。 */
+.settings-fold + .settings-fold {
   border-top: 1px solid var(--border);
 }
 
-.sync-fold-head {
+.settings-fold-head {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1839,26 +1987,60 @@ button.row-title {
   text-align: left;
 }
 
-.sync-fold-head:hover:not(:disabled) {
+.settings-fold-head:hover:not(:disabled) {
   background: var(--panel-hover);
 }
 
-.sync-fold-arrow {
+/* 标题旁的问号：鼠标放上去显示说明，不占页面空间。 */
+.settings-fold-hint {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: help;
+}
+
+.settings-fold-hint:hover {
+  border-color: var(--text);
+  color: var(--text);
+}
+
+/* 标题右边的灰色小字：放这一段的关键信息（款数、占用），收起时也看得到。 */
+.settings-fold-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.settings-fold-arrow {
   flex: none;
   margin-left: auto;
   color: var(--muted);
   transition: transform 0.15s;
 }
 
-.sync-fold-head[aria-expanded='true'] .sync-fold-arrow {
+.settings-fold-head[aria-expanded='true'] .settings-fold-arrow {
   transform: rotate(180deg);
 }
 
-.sync-fold-body {
+.settings-fold-body {
   padding: 2px 0 14px;
 }
 
-.sync-section-desc {
+.settings-section-desc {
   margin-bottom: 10px;
   color: var(--muted);
 }

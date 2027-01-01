@@ -38,7 +38,7 @@ func TestExtraPathsAndSnapshotRootsPersist(t *testing.T) {
 	if want := []string{saveB, saveC}; !slices.Equal(g.ExtraPaths, want) {
 		t.Fatalf("cleaned ExtraPaths = %v, want %v", g.ExtraPaths, want)
 	}
-	stage, err := s.TempDir()
+	stage, err := s.TempDirFor(g)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -136,17 +136,37 @@ func InspectDir(dir string) (Stats, error) {
 }
 
 // CopyDir 把 src 里的全部文件（保持相对路径和修改时间）原样复制到 dst。
-// 符号链接和目录联接一律跳过。文件总字节数超过 limit 就中止并返回 ErrTooLarge。
+// 符号链接和目录联接一律跳过。文件总字节数超过 limit 就在动手之前中止并返回 ErrTooLarge。
 // 返回的哈希和 InspectDir 对 dst 算出来的一样。
 func CopyDir(src, dst string, limit int64) (Stats, error) {
+	return CopyTree(src, dst, limit, nil)
+}
+
+// CopyTree 把 src 里的全部内容原样复制到 dst：文件保持相对路径、权限和修改时间，
+// 空文件夹也照原样建出来（游戏经常有空的存档、mods 文件夹，丢了会出乱子）。
+// 符号链接和目录联接一律跳过。limit > 0 时文件总字节数超过 limit 就在动手之前中止
+// 并返回 ErrTooLarge。onProgress 不为空时，每复制完一个文件报一次已复制和总字节数。
+// 返回的哈希和 InspectDir 对 dst 算出来的一样。复制到一半出错时 dst 会留下搬了一半的
+// 东西，清理由调用方负责。
+func CopyTree(src, dst string, limit int64, onProgress func(copied, total int64)) (Stats, error) {
 	items, total, err := collectFiles(src, limit)
+	if err != nil {
+		return Stats{}, err
+	}
+	dirs, err := collectDirs(src)
 	if err != nil {
 		return Stats{}, err
 	}
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return Stats{}, err
 	}
+	for _, d := range dirs {
+		if err := os.MkdirAll(filepath.Join(dst, filepath.FromSlash(d)), 0o755); err != nil {
+			return Stats{}, err
+		}
+	}
 	h := sha256.New()
+	var copied int64
 	for _, it := range items {
 		out := filepath.Join(dst, filepath.FromSlash(it.rel))
 		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
@@ -178,8 +198,47 @@ func CopyDir(src, dst string, limit int64) (Stats, error) {
 		if err := os.Chtimes(out, mt, mt); err != nil {
 			return Stats{}, err
 		}
+		copied += it.info.Size()
+		if onProgress != nil {
+			onProgress(copied, total)
+		}
 	}
 	return Stats{Size: total, FileCount: len(items), Hash: hex.EncodeToString(h.Sum(nil))}, nil
+}
+
+// collectDirs 按名字顺序列出 dir 里的全部子文件夹（含空文件夹）的相对路径，斜杠分隔。
+// 符号链接和目录联接不跟。
+func collectDirs(dir string) ([]string, error) {
+	var dirs []string
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		// 链接和联接不跟：既防止绕出目录，也防止成环。
+		if d.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return nil
+		}
+		dirs = append(dirs, filepath.ToSlash(rel))
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(dirs, strings.Compare)
+	return dirs, nil
 }
 
 // List 列出 dir 里的全部文件，按名字排序。目录本身不占条目。

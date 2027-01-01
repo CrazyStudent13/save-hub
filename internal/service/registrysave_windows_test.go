@@ -123,7 +123,7 @@ func TestRegistrySaveBackupAndRestore(t *testing.T) {
 	if first.Status != StatusSaved || first.SnapshotID == "" {
 		t.Fatalf("first sync = %+v", first)
 	}
-	snapDir := f.svc.store.SnapshotDir(first.SnapshotID)
+	snapDir := f.snapDir(first.SnapshotID)
 	if got := prefsInDir(t, snapDir); !reflect.DeepEqual(got, before) {
 		t.Errorf("the snapshot should hold every registry value unchanged:\n got %+v\nwant %+v", got, before)
 	}
@@ -164,7 +164,7 @@ func TestRegistrySaveBackupAndRestore(t *testing.T) {
 	if got := readPrefs(t, key); !reflect.DeepEqual(got, before) {
 		t.Errorf("registry after restore:\n got %+v\nwant %+v", got, before)
 	}
-	if got := prefsInDir(t, f.svc.store.SnapshotDir(res.KeptID)); !reflect.DeepEqual(got, played) {
+	if got := prefsInDir(t, f.snapDir(res.KeptID)); !reflect.DeepEqual(got, played) {
 		t.Errorf("the kept copy should hold the registry as it was right before restoring:\n got %+v\nwant %+v", got, played)
 	}
 
@@ -233,6 +233,7 @@ func TestPurgeRegistryGameDeletesKeyLocalLogsAndSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	owner := f.owner(backup.SnapshotID) // 游戏清掉之后就查不到它的文件夹了，先记下
 
 	res, err := f.svc.PurgeGame(g.ID)
 	if err != nil {
@@ -250,7 +251,7 @@ func TestPurgeRegistryGameDeletesKeyLocalLogsAndSnapshots(t *testing.T) {
 	if _, err := registry.OpenKey(registry.CURRENT_USER, key, registry.QUERY_VALUE); !errors.Is(err, registry.ErrNotExist) {
 		t.Errorf("the registry save key should be gone, open err = %v", err)
 	}
-	for _, p := range []string{g.Path, filepath.Dir(g.Path), f.svc.store.SnapshotDir(backup.SnapshotID)} {
+	for _, p := range []string{g.Path, filepath.Dir(g.Path), f.svc.store.SnapshotDir(owner, backup.SnapshotID)} {
 		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s should be deleted, stat err = %v", p, err)
 		}

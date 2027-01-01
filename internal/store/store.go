@@ -1,10 +1,15 @@
 // Package store 管理应用自己的存储：存档库索引和快照。
 //
-// 存储根目录下是一个索引加一堆快照：
+// 存储根目录下是一个索引和按游戏分好的快照：
 //
-//	<root>/library.json          游戏、存档位、留底记录、忽略列表
-//	<root>/snapshots/<id>/       一份快照：当时存档目录里的文件原样放在里面
-//	<root>/snapshots/<id>.json   这份快照的元数据，和快照目录成对
+//	<root>/library.json                      游戏、存档位、留底记录、忽略列表
+//	<root>/snapshots/<游戏文件夹>/<id>/       一份快照：当时存档目录里的文件原样放在里面
+//	<root>/snapshots/<游戏文件夹>/<id>.json   这份快照的元数据，和快照目录成对
+//
+// 游戏文件夹的名字来自游戏名，记在 Game.DataFolder。v5 及以前快照直接平铺在 snapshots 下，
+// 打开旧库时自动归进游戏文件夹（见 migrate.go）；没挪动的照样能读。
+// 主位置之外还能添加别的存放位置（Library.Locations），每款游戏的备份放在其中一个里，
+// 见 locations.go。
 //
 // 索引先写临时文件再改名；每次修改都在副本上做，写盘成功才生效。
 package store
@@ -46,10 +51,11 @@ const (
 	snapshotsDir = "snapshots"
 	defaultSlots = 1 // 每款游戏留一个存档位放当前备份，界面上不显示这个存档位
 	maxNameLen   = 40
+	tempPrefix   = "tmp-" // 快照目录里临时文件夹的开头：TempDir 建的 tmp-* 和迁移旧库时的 tmp-migrate-*
 )
 
 // libraryVersion 是索引的格式版本。升版本时在 migrate.go 里写怎么迁。
-const libraryVersion = 4
+const libraryVersion = 6
 
 // ErrNotFound 表示要找的游戏、存档位或快照不在库里。
 var ErrNotFound = errors.New("记录不存在")
@@ -98,10 +104,13 @@ type Game struct {
 	ExeNames       []string          `json:"exeNames"`             // 预设或用户给的进程名，全小写：名字对上就算游戏在运行；通用名不算，见 gameproc.Running
 	InstallDir     string            `json:"installDir"`           // 游戏安装目录，按路径判断是否在运行
 	InstallExes    []string          `json:"installExes"`          // 安装目录里翻到的全部 exe 名，全小写。只在拿不到进程路径时才按名字认，见 gameproc.Running
+	LaunchExe      string            `json:"launchExe,omitempty"`  // 玩家指定的启动程序（安装目录下的文件名）；空表示自动判断，见 service.chooseLauncher
 	SteamAppID     string            `json:"steamAppId"`           // 外部标识，日后对服务端的游戏列表用
 	Platform       string            `json:"platform"`             // 安装来源平台：steam、epic 等；没识别出来为空
 	RegistryKey    string            `json:"registryKey"`          // 非空：进度在 HKCU 的这个注册表键里（Unity PlayerPrefs），不在文件里
 	Categories     []string          `json:"categories"`           // 挂着的分类名，按总名单的顺序排
+	Location       string            `json:"location,omitempty"`   // 备份存放在哪个位置：空是主位置，否则是 Library.Locations 里的 ID
+	DataFolder     string            `json:"dataFolder,omitempty"` // 在存放位置的 snapshots 下放这款游戏快照的文件夹名，来自游戏名；还没存过备份时为空
 	Slots          []Slot            `json:"slots"`
 	Snapshots      []Snapshot        `json:"snapshots"`
 	InfoPush       *InfoPushState    `json:"infoPush,omitempty"` // 最近一次向远端推送资料的结果与本地原版
@@ -128,10 +137,12 @@ type InfoPushState struct {
 
 // Library 是整个索引。
 type Library struct {
-	Version    int      `json:"version"`
-	Games      []Game   `json:"games"`
-	Categories []string `json:"categories"` // 分类的总名单，名字就是身份，顺序是界面显示的顺序
-	Ignored    []string `json:"ignored"`    // 用户移除过的存档目录（规范路径），嗅探时跳过
+	Version         int        `json:"version"`
+	Games           []Game     `json:"games"`
+	Categories      []string   `json:"categories"`                // 分类的总名单，名字就是身份，顺序是界面显示的顺序
+	Ignored         []string   `json:"ignored"`                   // 用户移除过的存档目录（规范路径），嗅探时跳过
+	Locations       []Location `json:"locations,omitempty"`       // 主位置之外添加的存放位置，只放游戏的备份文件夹
+	DefaultLocation string     `json:"defaultLocation,omitempty"` // 新游戏的备份默认存到哪个位置；空是主位置
 }
 
 // 资料字段的来源。按可信度排优先级：Steam 和官方渠道最可信，个人库（catalog）只在字段
@@ -291,11 +302,16 @@ func upgrade(l *Library) {
 
 // Store 是打开了的应用存储。
 type Store struct {
-	mu   sync.Mutex
-	root string
-	lib  Library
-	err  error // 不为零表示存储没打开，所有操作都直接报这个错
+	mu       sync.Mutex
+	root     string
+	lib      Library
+	err      error // 不为零表示存储没打开，所有操作都直接报这个错
+	readOnly error // 不为零表示库是更新版本的 SaveHub 建的：读照常，写一律报这个错
 }
+
+// ErrNewerLibrary 表示存档库是更新版本的 SaveHub 创建的。旧版本写下去会把它不认识的字段丢掉，
+// 所以遇到这种库整个只读，让用户先升级。
+var ErrNewerLibrary = errors.New("存档库是更新版本的 SaveHub 创建的")
 
 // Broken 返回一个没打开的存储。应用照常启动，只是每个操作都会把 err 报给界面，
 // 界面据此提示用户，而不是一启动就崩掉或者悄悄拿一个空库当没事。
@@ -310,9 +326,6 @@ func (s *Store) Err() error {
 
 // Open 打开（必要时创建）root 下的存储。
 func Open(root string) (*Store, error) {
-	if err := os.MkdirAll(filepath.Join(root, snapshotsDir), 0o755); err != nil {
-		return nil, fmt.Errorf("创建存储目录失败：%w", err)
-	}
 	index := filepath.Join(root, indexName)
 	lib := Library{Version: libraryVersion}
 	onDiskVersion := libraryVersion
@@ -331,11 +344,27 @@ func Open(root string) (*Store, error) {
 	upgrade(&lib)
 	normalize(&lib)
 	st := &Store{root: root, lib: lib}
+	if onDiskVersion > libraryVersion {
+		st.readOnly = fmt.Errorf("%w（格式版本 %d，这个版本只认到 %d）。为了不弄坏它，这次只能查看，不能改动；请升级 SaveHub",
+			ErrNewerLibrary, onDiskVersion, libraryVersion)
+	}
+	// 只读库一个字节都不写：连快照目录也不建，留着原样。
+	if st.readOnly == nil {
+		if err := os.MkdirAll(filepath.Join(root, snapshotsDir), 0o755); err != nil {
+			return nil, fmt.Errorf("创建存储目录失败：%w", err)
+		}
+	}
 	// 旧版把一份备份存成一个 zip 包、界面摆很多存档位；打开时把这些旧格式搬到现在这个样子。
 	if err := st.migrate(onDiskVersion); err != nil {
 		return nil, err
 	}
 	return st, nil
+}
+
+// ReadOnly 返回库只读的原因；可以正常读写时为 nil。只读时列游戏、看备份都照常，
+// 所有会改动库的操作都报这个错。
+func (s *Store) ReadOnly() error {
+	return s.readOnly
 }
 
 // ReadIndex 读 root 下的索引，不创建、不写入任何东西。没有索引时返回的错误满足 os.ErrNotExist。
@@ -369,7 +398,7 @@ func IconsPath(root string) string { return filepath.Join(root, "icons") }
 func (s *Store) Adopt(other *Store) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.root, s.lib, s.err = other.root, other.lib, other.err
+	s.root, s.lib, s.err, s.readOnly = other.root, other.lib, other.err, other.readOnly
 }
 
 // Root 返回存储根目录。
@@ -394,6 +423,9 @@ func (s *Store) Update(fn func(*Library) error) error {
 	if s.err != nil {
 		return s.err
 	}
+	if s.readOnly != nil {
+		return s.readOnly
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next, err := cloneLibrary(s.lib)
@@ -412,17 +444,48 @@ func (s *Store) Update(fn func(*Library) error) error {
 	return nil
 }
 
-// TempDir 在快照目录里新建一个临时文件夹，用来接复制出来的存档。调用方负责删掉它。
-func (s *Store) TempDir() (string, error) {
+// CleanTempDirs 删掉快照目录里上次没来得及收拾的临时文件夹，返回删掉的个数。
+// 程序在备份、恢复前留底或迁移旧库做到一半时被杀掉，复制到一半的文件夹会留在那儿；
+// 它们只是存档的副本，删掉不丢东西。调用方保证此刻没有备份、恢复或迁移在进行。
+func (s *Store) CleanTempDirs() int {
 	if s.err != nil {
-		return "", s.err
+		return 0
 	}
-	return os.MkdirTemp(s.SnapshotsDir(), "tmp-*")
+	s.mu.Lock()
+	dirs := []string{filepath.Join(s.root, snapshotsDir)}
+	for _, loc := range s.lib.Locations {
+		dirs = append(dirs, filepath.Join(loc.Path, snapshotsDir))
+	}
+	s.mu.Unlock()
+	n := 0
+	for _, dir := range dirs {
+		n += cleanTempIn(dir)
+	}
+	return n
+}
+
+// cleanTempIn 删掉一个 snapshots 目录里的临时文件夹，返回删掉的个数。读不到就当没有。
+func cleanTempIn(dir string) int {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, e := range entries {
+		// 只认真正的文件夹，链接和联接不碰。
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), tempPrefix) {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err == nil {
+			n++
+		}
+	}
+	return n
 }
 
 // AddSnapshot 把已经复制到 tmpDir 的快照目录存进游戏 gameID 的存档位 slotID；
 // slotID 为空表示直接进留底。返回带上了 ID 和时间的快照。
-// 存档位里原有的快照不删，转为留底。
+// 存档位里原有的快照不删，转为留底。游戏第一次存备份时顺手定下它的快照文件夹。
 func (s *Store) AddSnapshot(gameID, slotID string, snap Snapshot, tmpDir string) (Snapshot, error) {
 	if snap.ID == "" {
 		snap.ID = NewID()
@@ -435,6 +498,7 @@ func (s *Store) AddSnapshot(gameID, slotID string, snap Snapshot, tmpDir string)
 
 	var (
 		out     Snapshot
+		owner   Game // 快照存进去之后游戏的样子，之后删文件要靠它找位置
 		victims []string
 		staged  bool
 	)
@@ -453,14 +517,29 @@ func (s *Store) AddSnapshot(gameID, slotID string, snap Snapshot, tmpDir string)
 				g.Snapshots[i].Origin = OriginReplaced
 			}
 		}
+		// 第一次给这款游戏存备份：定下它放在哪个位置（没定过就是默认位置）、文件夹叫什么。
+		if g.Location == "" && g.DataFolder == "" {
+			g.Location = l.DefaultLocation
+		}
+		root, err := locationRoot(l, s.root, *g)
+		if err != nil {
+			return err
+		}
+		if g.DataFolder == "" {
+			g.DataFolder = dataFolderName(*g, takenFoldersIn(l, g.Location, g.ID))
+		}
 		g.Snapshots = append(g.Snapshots, snap)
 		victims = pruneKept(g)
+		owner = *g
 
-		if err := os.Rename(tmpDir, s.SnapshotDir(snap.ID)); err != nil {
+		if err := os.MkdirAll(filepath.Join(root, snapshotsDir, g.DataFolder), 0o755); err != nil {
+			return fmt.Errorf("存入快照失败：%w", err)
+		}
+		if err := os.Rename(tmpDir, SnapshotPath(root, *g, snap.ID)); err != nil {
 			return fmt.Errorf("存入快照失败：%w", err)
 		}
 		staged = true
-		if err := writeJSON(s.metaPath(snap.ID), newSidecar(g, slot, ok, snap)); err != nil {
+		if err := writeJSON(MetaPath(root, *g, snap.ID), newSidecar(g, slot, ok, snap)); err != nil {
 			return err
 		}
 		out = snap
@@ -469,18 +548,19 @@ func (s *Store) AddSnapshot(gameID, slotID string, snap Snapshot, tmpDir string)
 	if err != nil {
 		if staged {
 			// 回调做完了但索引没写成：这份快照没生效，把文件收走。
-			s.removeFiles(snap.ID)
+			s.removeFiles(owner, snap.ID)
 		}
 		return Snapshot{}, err
 	}
 	for _, id := range victims {
-		s.removeFiles(id)
+		s.removeFiles(owner, id)
 	}
 	return out, nil
 }
 
 // DeleteSnapshot 删除一份快照（连同它的文件）。插槽里的和留底的都可以删。
 func (s *Store) DeleteSnapshot(gameID, snapshotID string) error {
+	var owner Game
 	if err := s.Update(func(l *Library) error {
 		g := l.game(gameID)
 		if g == nil {
@@ -488,6 +568,7 @@ func (s *Store) DeleteSnapshot(gameID, snapshotID string) error {
 		}
 		for i := range g.Snapshots {
 			if g.Snapshots[i].ID == snapshotID {
+				owner = *g
 				g.Snapshots = append(g.Snapshots[:i], g.Snapshots[i+1:]...)
 				return nil
 			}
@@ -496,13 +577,16 @@ func (s *Store) DeleteSnapshot(gameID, snapshotID string) error {
 	}); err != nil {
 		return err
 	}
-	s.removeFiles(snapshotID)
+	s.removeFiles(owner, snapshotID)
 	return nil
 }
 
 // ClearKept 删掉一款游戏的全部留底，返回删掉的份数。
 func (s *Store) ClearKept(gameID string) (int, error) {
-	var files []string
+	var (
+		owner Game
+		files []string
+	)
 	err := s.Update(func(l *Library) error {
 		g := l.game(gameID)
 		if g == nil {
@@ -513,6 +597,7 @@ func (s *Store) ClearKept(gameID string) (int, error) {
 				files = append(files, snap.ID)
 			}
 		}
+		owner = *g
 		g.Snapshots = slices.DeleteFunc(g.Snapshots, func(snap Snapshot) bool { return snap.SlotID == "" })
 		return nil
 	})
@@ -520,7 +605,7 @@ func (s *Store) ClearKept(gameID string) (int, error) {
 		return 0, err
 	}
 	for _, id := range files {
-		s.removeFiles(id)
+		s.removeFiles(owner, id)
 	}
 	return len(files), nil
 }
@@ -559,22 +644,44 @@ func (s *Store) AddGame(g Game) (Game, error) {
 	return g, err
 }
 
-// RenameGame 改游戏名。
+// RenameGame 改游戏名。放它快照的文件夹跟着名字改；改不动（被别的程序占着）就算了，
+// 文件夹名落后一点不影响使用。
 func (s *Store) RenameGame(gameID, name string) error {
 	name, err := CleanName(name)
 	if err != nil {
 		return err
 	}
-	return s.Update(func(l *Library) error {
+	var moved [2]string // 改名前后游戏文件夹的路径；索引没写成时要改回去
+	err = s.Update(func(l *Library) error {
 		g := l.game(gameID)
 		if g == nil {
 			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
+		}
+		if g.DataFolder != "" {
+			next := dataFolderName(Game{ID: g.ID, Name: name}, takenFoldersIn(l, g.Location, g.ID))
+			if next != g.DataFolder {
+				root, err := locationRoot(l, s.root, *g)
+				if err != nil {
+					return err
+				}
+				from, to := filepath.Join(root, snapshotsDir, g.DataFolder), filepath.Join(root, snapshotsDir, next)
+				if !isDir(from) {
+					g.DataFolder = next // 磁盘上还没有这个文件夹，只改记录
+				} else if renameErr := os.Rename(from, to); renameErr == nil {
+					moved = [2]string{from, to}
+					g.DataFolder = next
+				}
+			}
 		}
 		g.Name = name
 		g.NameEdited = true
 		g.SetInfoSource(InfoFieldName, InfoSourceManual)
 		return nil
 	})
+	if err != nil && moved[0] != "" {
+		os.Rename(moved[1], moved[0])
+	}
+	return err
 }
 
 // SetExeNames 设置用来判断游戏是否在运行的进程名。
@@ -599,6 +706,19 @@ func (s *Store) SetInstallDir(gameID, dir string, installExes []string) error {
 		}
 		g.InstallDir = dir
 		g.InstallExes = filled(installExes)
+		return nil
+	})
+}
+
+// SetLaunchExe 记下玩家指定的启动程序（安装目录下的文件名）；传空串清掉，回到自动判断。
+// 只存名字不存完整路径：安装目录换了位置以后，新目录里还有同名程序就照常用，没有就回到自动判断。
+func (s *Store) SetLaunchExe(gameID, exe string) error {
+	return s.Update(func(l *Library) error {
+		g := l.game(gameID)
+		if g == nil {
+			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
+		}
+		g.LaunchExe = exe
 		return nil
 	})
 }
@@ -737,7 +857,7 @@ func (s *Store) SetGameCategories(gameID string, names []string) error {
 // RemoveGame 把游戏移出库，并把它的存档目录记入忽略列表。
 // 游戏还有快照时必须令 deleteSnapshots 为 true 一并删掉。
 func (s *Store) RemoveGame(gameID string, deleteSnapshots bool) error {
-	var files []string
+	var owner Game
 	err := s.Update(func(l *Library) error {
 		for i := range l.Games {
 			if l.Games[i].ID != gameID {
@@ -748,9 +868,7 @@ func (s *Store) RemoveGame(gameID string, deleteSnapshots bool) error {
 				if !deleteSnapshots {
 					return fmt.Errorf("游戏还有 %d 份存档", len(g.Snapshots))
 				}
-				for _, snap := range g.Snapshots {
-					files = append(files, snap.ID)
-				}
+				owner = *g
 			}
 			l.Games = slices.Delete(l.Games, i, i+1)
 			return nil
@@ -760,8 +878,8 @@ func (s *Store) RemoveGame(gameID string, deleteSnapshots bool) error {
 	if err != nil {
 		return err
 	}
-	for _, id := range files {
-		s.removeFiles(id)
+	for _, snap := range owner.Snapshots {
+		s.removeFiles(owner, snap.ID)
 	}
 	return nil
 }
@@ -935,25 +1053,6 @@ func byAge(snaps []Snapshot) {
 	})
 }
 
-// SnapshotDir 返回一份快照的目录：里面的文件就是当时存档目录里的文件。
-func (s *Store) SnapshotDir(id string) string {
-	return filepath.Join(s.SnapshotsDir(), id)
-}
-
-func (s *Store) metaPath(id string) string { return filepath.Join(s.SnapshotsDir(), id+".json") }
-
-// legacyZipPath 是旧版快照的 zip 包位置，只给迁移旧库和清理用。
-func (s *Store) legacyZipPath(id string) string {
-	return filepath.Join(s.SnapshotsDir(), id+".zip")
-}
-
-// removeFiles 删掉一份快照的目录、元数据和旧版留下的 zip 包；删不掉的留着当孤儿文件，不影响索引。
-func (s *Store) removeFiles(id string) {
-	os.RemoveAll(s.SnapshotDir(id))
-	os.Remove(s.metaPath(id))
-	os.Remove(s.legacyZipPath(id))
-}
-
 type ref struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -986,6 +1085,7 @@ func normalize(l *Library) {
 	l.Games = filled(l.Games)
 	l.Categories = filled(l.Categories)
 	l.Ignored = filled(l.Ignored)
+	l.Locations = filled(l.Locations)
 	for i := range l.Games {
 		g := &l.Games[i]
 		g.Slots = filled(g.Slots)

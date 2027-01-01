@@ -3,6 +3,7 @@ package service
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/CrazyStudent13/save-hub/internal/icon"
@@ -12,6 +13,17 @@ import (
 
 // iconSize 是想要的图标边长（像素）。列表里显示的是缩略图，存大图是为了以后看着清楚。
 const iconSize = 256
+
+// IconsDir 返回游戏图标缓存现在所在的目录，给 main.go 的图标路由读文件用。
+// 每次都问一遍：换了存放位置之后，图标要从新位置读，而不是启动时的那个目录。库打不开时返回空串。
+//
+//wails:ignore
+func (s *Service) IconsDir() string {
+	if s.store.Err() != nil {
+		return ""
+	}
+	return s.store.IconsDir()
+}
 
 // hasIcon 返回一款游戏有没有提取好的图标缓存。
 func (s *Service) hasIcon(gameID string) bool {
@@ -115,14 +127,24 @@ func (s *Service) extractIcons(lib store.Library, guesses []scan.DirGuess) {
 	}
 }
 
-// fillInstallDirs 给还没有安装目录线索的游戏按名字在各磁盘里猜一个，记进库。
+// fillInstallDirs 给还没有安装目录线索的游戏补上安装目录，记进库。
 // 安装目录是「装没装」的判断和「启动」的依据：存档目录卸载后还会留着，
-// 安装目录没了才是真的卸了。猜的规矩和图标一样保守——全名相等，或者唯一
+// 安装目录没了才是真的卸了。存档目录自己就是游戏文件夹的不用猜，它就是安装目录
+// （见 isGameFolder）；其余的按名字在各磁盘里猜，规矩和图标一样保守——全名相等，或者唯一
 // 一个名字里包含它的目录；对不上或者对上好几个都不猜，宁可没有也不给错。
 func fillInstallDirs(games []store.Game, guesses []scan.DirGuess) {
 	for i := range games {
 		g := &games[i]
 		if g.InstallDir != "" {
+			continue
+		}
+		if dir := gameFolderAmong(g.SavePaths()); dir != "" {
+			g.InstallDir = dir
+			for _, exe := range scan.ExesIn(dir) {
+				if !slices.Contains(g.InstallExes, exe) {
+					g.InstallExes = append(g.InstallExes, exe)
+				}
+			}
 			continue
 		}
 		dir := guessInstallDirFull(g.Name, guesses)
