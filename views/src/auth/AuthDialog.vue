@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import DialogFrame from '../components/DialogFrame.vue'
 import CaptchaField from './CaptchaField.vue'
+import { useActionLock } from '../actionLock'
 import {
   auth,
   authServiceConfigVisible,
@@ -60,7 +61,7 @@ const touched = reactive<Record<FormField, boolean>>({
   emailCode: false,
 })
 const blocked = ref<{ time: string; reason: string } | null>(null)
-const submitting = ref(false)
+const { locked: submitting, run: runSubmit } = useActionLock()
 const remember = ref(false)
 const emailInput = ref<HTMLInputElement | null>(null)
 const passwordInput = ref<HTMLInputElement | null>(null)
@@ -71,8 +72,8 @@ const captcha = reactive({
   uuid: '',
   code: '',
   codeTouched: false,
-  loading: false,
 })
+const { locked: captchaLoading, run: runCaptchaRefresh } = useActionLock()
 
 const registerConfig = reactive({
   ready: false,
@@ -81,16 +82,17 @@ const registerConfig = reactive({
   message: '',
 })
 const configLoading = ref(false)
+let registerConfigTask: Promise<boolean> | null = null
 
 const registerCaptcha = reactive({
   image: '',
   uuid: '',
   code: '',
   codeTouched: false,
-  loading: false,
 })
+const { locked: registerCaptchaLoading, run: runRegisterCaptchaRefresh } = useActionLock()
 
-const sendingCode = ref(false)
+const { locked: sendingCode, run: runSendEmailCode } = useActionLock()
 const cooldown = ref(0)
 let cooldownTimer: ReturnType<typeof setInterval> | null = null
 
@@ -169,8 +171,7 @@ function resetCaptcha() {
 }
 
 async function refreshCaptcha(keepVisibleOnError = false) {
-  captcha.loading = true
-  try {
+  await runCaptchaRefresh(async () => {
     const info = await fetchCaptcha(form.email.trim(), false)
     if (info.failed) {
       if (keepVisibleOnError || captcha.enabled) {
@@ -185,47 +186,48 @@ async function refreshCaptcha(keepVisibleOnError = false) {
     captcha.image = info.image
     captcha.uuid = info.uuid
     resetCaptcha()
-  } finally {
-    captcha.loading = false
-  }
+  })
 }
 
 async function refreshRegisterCaptcha() {
-  registerCaptcha.loading = true
-  try {
+  await runRegisterCaptchaRefresh(async () => {
     const info = await fetchCaptcha(form.email.trim(), true)
     registerCaptcha.image = info.image
     registerCaptcha.uuid = info.uuid
     registerCaptcha.code = ''
     registerCaptcha.codeTouched = false
-  } finally {
-    registerCaptcha.loading = false
-  }
+  })
 }
 
-async function refreshRegisterConfig(reportError = false): Promise<boolean> {
+// 正在读取时复用同一次请求，避免重复发接口或并发调用被当成失败。
+function refreshRegisterConfig(reportError = false): Promise<boolean> {
+  if (registerConfigTask) return registerConfigTask
   configLoading.value = true
-  try {
-    const config = await fetchRegisterConfig()
-    if (config.failed) {
-      registerConfig.ready = false
-      registerConfig.emailRegisterEnabled = false
-      registerConfig.failed = true
-      registerConfig.message = config.message || '注册方式加载失败，请稍后重试'
-      if (reportError) emit('error', registerConfig.message)
-      return false
+  registerConfigTask = (async () => {
+    try {
+      const config = await fetchRegisterConfig()
+      if (config.failed) {
+        registerConfig.ready = false
+        registerConfig.emailRegisterEnabled = false
+        registerConfig.failed = true
+        registerConfig.message = config.message || '注册方式加载失败，请稍后重试'
+        if (reportError) emit('error', registerConfig.message)
+        return false
+      }
+      registerConfig.emailRegisterEnabled = config.emailRegisterEnabled
+      registerConfig.failed = false
+      registerConfig.message = ''
+      registerConfig.ready = true
+      if (!registerConfig.emailRegisterEnabled) {
+        await refreshRegisterCaptcha()
+      }
+      return true
+    } finally {
+      configLoading.value = false
+      registerConfigTask = null
     }
-    registerConfig.emailRegisterEnabled = config.emailRegisterEnabled
-    registerConfig.failed = false
-    registerConfig.message = ''
-    registerConfig.ready = true
-    if (!registerConfig.emailRegisterEnabled) {
-      await refreshRegisterCaptcha()
-    }
-    return true
-  } finally {
-    configLoading.value = false
-  }
+  })()
+  return registerConfigTask
 }
 
 function stopCooldown() {
@@ -245,14 +247,13 @@ function startCooldown(seconds: number) {
   }, 1000)
 }
 
-async function handleSendEmailCode() {
-  touched.email = true
-  if (errors.value.email) {
-    emit('error', errors.value.email)
-    return
-  }
-  sendingCode.value = true
-  try {
+function handleSendEmailCode() {
+  return runSendEmailCode(async () => {
+    touched.email = true
+    if (errors.value.email) {
+      emit('error', errors.value.email)
+      return
+    }
     const failure = await sendEmailCode(form.email.trim())
     if (failure) {
       emit('error', failure.message || '验证码发送失败，请稍后重试')
@@ -260,9 +261,7 @@ async function handleSendEmailCode() {
     }
     emit('notice', '验证码已发送，请查收邮件')
     startCooldown(60)
-  } finally {
-    sendingCode.value = false
-  }
+  })
 }
 
 function resetForm() {
@@ -279,10 +278,8 @@ function resetForm() {
   captcha.enabled = false
   captcha.image = ''
   captcha.uuid = ''
-  captcha.loading = false
   resetCaptcha()
   stopCooldown()
-  sendingCode.value = false
   registerConfig.ready = false
   registerConfig.emailRegisterEnabled = false
   registerConfig.failed = false
@@ -291,7 +288,6 @@ function resetForm() {
   registerCaptcha.uuid = ''
   registerCaptcha.code = ''
   registerCaptcha.codeTouched = false
-  registerCaptcha.loading = false
 }
 
 function applyRemembered() {
@@ -413,14 +409,8 @@ async function doSubmit() {
   await refreshCaptcha(errMsg.includes('验证码'))
 }
 
-async function handleSubmit() {
-  if (submitting.value) return
-  submitting.value = true
-  try {
-    await doSubmit()
-  } finally {
-    submitting.value = false
-  }
+function handleSubmit() {
+  return runSubmit(doSubmit)
 }
 
 onMounted(() => {
@@ -516,7 +506,7 @@ onBeforeUnmount(() => {
         v-model="captcha.code"
         v-model:touched="captcha.codeTouched"
         :image="captcha.image"
-        :loading="captcha.loading"
+        :loading="captchaLoading"
         @refresh="refreshCaptcha()"
       />
 
@@ -557,7 +547,7 @@ onBeforeUnmount(() => {
         v-model="registerCaptcha.code"
         v-model:touched="registerCaptcha.codeTouched"
         :image="registerCaptcha.image"
-        :loading="registerCaptcha.loading"
+        :loading="registerCaptchaLoading"
         @refresh="refreshRegisterCaptcha()"
       />
 

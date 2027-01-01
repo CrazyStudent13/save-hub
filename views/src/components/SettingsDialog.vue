@@ -4,6 +4,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import icon from '../../../build/appicon.svg'
 import { MODE_MIGRATE, MODE_SWITCH, Service, errText, formatSize } from '../api'
+import { useActionLock, useActionLockGroup } from '../actionLock'
 import type { DataDirCheck, LocationView, SettingsView } from '../api'
 import { setTheme, THEME_OPTIONS, type ThemePref } from '../theme'
 import { nameLanguage, setNameLanguage } from '../displayLanguage'
@@ -38,8 +39,12 @@ const emit = defineEmits<{
   error: [message: string]
 }>()
 
+const { run: guardDialogAction } = useActionLockGroup(1000)
+
 function openLink(key: 'site' | 'repo') {
-  Service.OpenLink(key).catch((err: unknown) => emit('error', errText(err)))
+  void guardDialogAction(`open-link:${key}`, () =>
+    withWorking(() => Service.OpenLink(key).catch((err: unknown) => emit('error', errText(err)))),
+  )
 }
 
 // ---- AI 页 ----
@@ -47,7 +52,7 @@ function openLink(key: 'site' | 'repo') {
 const aiBaseUrl = ref('')
 const aiApiKey = ref('')
 const aiModel = ref('')
-const aiSaving = ref(false)
+const { locked: aiSaving, run: runSaveAI } = useActionLock()
 const aiNotice = ref('')
 watch(
   () => props.settings,
@@ -59,24 +64,23 @@ watch(
   { immediate: true },
 )
 async function saveAI() {
-  aiSaving.value = true
-  aiNotice.value = ''
-  try {
-    await Service.SetAISettings(aiBaseUrl.value, aiApiKey.value, aiModel.value)
-    aiNotice.value = '已保存'
-    emit('saved')
-  } catch (err) {
-    emit('error', errText(err))
-  } finally {
-    aiSaving.value = false
-  }
+  await runSaveAI(async () => {
+    aiNotice.value = ''
+    try {
+      await Service.SetAISettings(aiBaseUrl.value, aiApiKey.value, aiModel.value)
+      aiNotice.value = '已保存'
+      emit('saved')
+    } catch (err) {
+      emit('error', errText(err))
+    }
+  })
 }
 
 // ---- 同步页 ----
 // 分两段折叠板：游戏信息同步（现有规则，列出同步规则和可勾选的平台信息来源）和存档同步（未来功能，先留位置）。
 // 同步规则（登录、只同步本机已安装的游戏、资料完整性）固定生效，不能在这里关闭。
 const uploadSources = ref<string[]>([])
-const uploadSaving = ref(false)
+const { locked: uploadSaving, run: runSaveUploadRules } = useActionLock()
 const uploadNotice = ref('')
 // 目前只支持 Steam，以后接入其他官方平台时往这里加。
 const sourceOptions: { value: string; label: string }[] = [{ value: 'steam', label: 'Steam' }]
@@ -90,17 +94,16 @@ watch(
   { immediate: true },
 )
 async function saveUploadRules() {
-  uploadSaving.value = true
-  uploadNotice.value = ''
-  try {
-    await Service.SetUploadRules(uploadSources.value)
-    uploadNotice.value = '已保存'
-    emit('syncChanged')
-  } catch (err) {
-    emit('error', errText(err))
-  } finally {
-    uploadSaving.value = false
-  }
+  await runSaveUploadRules(async () => {
+    uploadNotice.value = ''
+    try {
+      await Service.SetUploadRules(uploadSources.value)
+      uploadNotice.value = '已保存'
+      emit('syncChanged')
+    } catch (err) {
+      emit('error', errText(err))
+    }
+  })
 }
 
 // ---- 存储页 ----
@@ -159,7 +162,7 @@ const canChangeDir = computed(() => !!props.settings && !props.settings.dataDirF
 // 现在的库打不开时搬不了，只能直接换到新位置。
 const canMigrate = computed(() => !!storage.value)
 
-const working = ref(false)
+const { locked: working, run: withWorking } = useActionLock()
 // 用户选了、还没确认的位置：换主位置（main）、添加新位置（add）或集中存档位置（saves）。
 const picked = ref<{ kind: 'main' | 'add' | 'saves'; check: DataDirCheck } | null>(null)
 const removing = ref<LocationView | null>(null) // 要移除、还没确认的位置
@@ -195,74 +198,70 @@ function resetChoice() {
 
 // 换主位置：选文件夹，接着检查那个位置。合不合格由 Go 那边判断，这里只管把结果摆出来。
 async function pickDir() {
-  resetChoice()
-  notice.value = ''
-  statusFold.value = 'library'
-  working.value = true
-  try {
-    const path = await Service.PickDataDir()
-    if (!path) return
-    const check = await Service.CheckDataDir(path)
-    picked.value = { kind: 'main', check }
-    // 有存档可搬时默认搬过去，否则默认从空开始。
-    choice.value = canMigrate.value && storage.value?.count ? MODE_MIGRATE : MODE_SWITCH
-  } catch (err) {
-    failure.value = errText(err)
-  } finally {
-    working.value = false
-  }
+  await withWorking(async () => {
+    resetChoice()
+    notice.value = ''
+    statusFold.value = 'library'
+    try {
+      const path = await Service.PickDataDir()
+      if (!path) return
+      const check = await Service.CheckDataDir(path)
+      picked.value = { kind: 'main', check }
+      // 有存档可搬时默认搬过去，否则默认从空开始。
+      choice.value = canMigrate.value && storage.value?.count ? MODE_MIGRATE : MODE_SWITCH
+    } catch (err) {
+      failure.value = errText(err)
+    }
+  })
 }
 
 // 添加位置：同样选文件夹、检查，只是检查的是「能不能当别的存放位置」。
 async function pickLocation() {
-  resetChoice()
-  notice.value = ''
-  statusFold.value = 'locations'
-  working.value = true
-  try {
-    const path = await Service.PickDataDir()
-    if (!path) return
-    picked.value = { kind: 'add', check: await Service.CheckLocation(path) }
-  } catch (err) {
-    failure.value = errText(err)
-  } finally {
-    working.value = false
-  }
+  await withWorking(async () => {
+    resetChoice()
+    notice.value = ''
+    statusFold.value = 'locations'
+    try {
+      const path = await Service.PickDataDir()
+      if (!path) return
+      picked.value = { kind: 'add', check: await Service.CheckLocation(path) }
+    } catch (err) {
+      failure.value = errText(err)
+    }
+  })
 }
 
 async function confirmChange() {
-  const p = picked.value
-  if (!p) return
-  working.value = true
-  failure.value = ''
-  try {
-    const result = await Service.ChangeDataDir(p.check.path, choice.value)
-    notice.value = result.moved ? '备份已经搬到新位置。' : '已经换到新的位置。'
-    if (result.warning) notice.value += result.warning
-    picked.value = null
-    emit('changed')
-  } catch (err) {
-    failure.value = errText(err)
-  } finally {
-    working.value = false
-  }
+  await withWorking(async () => {
+    const p = picked.value
+    if (!p) return
+    failure.value = ''
+    try {
+      const result = await Service.ChangeDataDir(p.check.path, choice.value)
+      notice.value = result.moved ? '备份已经搬到新位置。' : '已经换到新的位置。'
+      if (result.warning) notice.value += result.warning
+      picked.value = null
+      emit('changed')
+    } catch (err) {
+      failure.value = errText(err)
+    }
+  })
 }
 
 async function confirmAdd() {
-  const p = picked.value
-  if (!p) return
-  working.value = true
-  failure.value = ''
-  try {
-    await Service.AddLocation(p.check.path)
-    notice.value = '已添加。在游戏详情的「备份存档」里点「移动到…」，就能把它的备份存档挪过去。'
-    picked.value = null
-    emit('changed')
-  } catch (err) {
-    failure.value = errText(err)
-  } finally {
-    working.value = false
-  }
+  await withWorking(async () => {
+    const p = picked.value
+    if (!p) return
+    failure.value = ''
+    try {
+      await Service.AddLocation(p.check.path)
+      notice.value = '已添加。在游戏详情的「备份存档」里点「移动到…」，就能把它的备份存档挪过去。'
+      picked.value = null
+      emit('changed')
+    } catch (err) {
+      failure.value = errText(err)
+    }
+  })
 }
 
 function startRemove(loc: LocationView) {
@@ -273,109 +272,110 @@ function startRemove(loc: LocationView) {
 }
 
 async function confirmRemove() {
-  const loc = removing.value
-  if (!loc) return
-  working.value = true
-  failure.value = ''
-  try {
-    await Service.RemoveLocation(loc.id)
-    notice.value = '已从列表里移除，那儿的文件没有动。'
-    removing.value = null
-    emit('changed')
-  } catch (err) {
-    failure.value = errText(err)
-  } finally {
-    working.value = false
-  }
+  await withWorking(async () => {
+    const loc = removing.value
+    if (!loc) return
+    failure.value = ''
+    try {
+      await Service.RemoveLocation(loc.id)
+      notice.value = '已从列表里移除，那儿的文件没有动。'
+      removing.value = null
+      emit('changed')
+    } catch (err) {
+      failure.value = errText(err)
+    }
+  })
 }
 
 async function makeDefault(loc: LocationView) {
-  working.value = true
-  failure.value = ''
-  notice.value = ''
-  statusFold.value = 'locations'
-  try {
-    await Service.SetDefaultLocation(loc.id)
-    notice.value = `之后新游戏的备份默认存到 ${loc.path}，已经存好的不动。`
-    emit('changed')
-  } catch (err) {
-    failure.value = errText(err)
-  } finally {
-    working.value = false
-  }
+  await withWorking(async () => {
+    failure.value = ''
+    notice.value = ''
+    statusFold.value = 'locations'
+    try {
+      await Service.SetDefaultLocation(loc.id)
+      notice.value = `之后新游戏的备份默认存到 ${loc.path}，已经存好的不动。`
+      emit('changed')
+    } catch (err) {
+      failure.value = errText(err)
+    }
+  })
+}
+
+function openPath(path: string) {
+  if (!path) return
+  void guardDialogAction(`open-path:${path}`, () =>
+    withWorking(() =>
+      Service.OpenPath(path).catch((err: unknown) => emit('error', errText(err))),
+    ),
+  )
 }
 
 function openLocation(loc: LocationView) {
-  if (loc.path) Service.OpenPath(loc.path).catch((err: unknown) => emit('error', errText(err)))
+  openPath(loc.path)
 }
 
 function openLibrary() {
-  if (storage.value?.root) {
-    Service.OpenPath(storage.value.root).catch((err: unknown) => emit('error', errText(err)))
-  }
+  openPath(storage.value?.root ?? '')
 }
 
 // 设游戏位置：选文件夹，合格就直接记下（Go 侧检查，不合格报原因）。
 // 设好之后 emit('changed')，App 会照新位置嗅探一遍，认出的游戏马上出现在列表里。
 async function pickGamesDir() {
-  resetChoice()
-  notice.value = ''
-  statusFold.value = 'games'
-  working.value = true
-  try {
-    const path = await Service.PickGamesDir()
-    if (!path) return
-    await Service.SetGamesDir(path)
-    notice.value = '游戏位置设好了，放进去的游戏马上会出现在列表里。'
-    emit('changed')
-  } catch (err) {
-    failure.value = errText(err)
-  } finally {
-    working.value = false
-  }
+  await withWorking(async () => {
+    resetChoice()
+    notice.value = ''
+    statusFold.value = 'games'
+    try {
+      const path = await Service.PickGamesDir()
+      if (!path) return
+      await Service.SetGamesDir(path)
+      notice.value = '游戏位置设好了，放进去的游戏马上会出现在列表里。'
+      emit('changed')
+    } catch (err) {
+      failure.value = errText(err)
+    }
+  })
 }
 
 function openGamesDir() {
-  const dir = gamesDir.value?.path
-  if (dir) Service.OpenPath(dir).catch((err: unknown) => emit('error', errText(err)))
+  openPath(gamesDir.value?.path ?? '')
 }
 
 // 集中存档位置：选文件夹，接着检查那个位置，确认了才把所有备份搬过去。
 async function pickSavesDir() {
-  resetChoice()
-  notice.value = ''
-  statusFold.value = 'locations'
-  working.value = true
-  try {
-    const path = await Service.PickDataDir()
-    if (!path) return
-    picked.value = { kind: 'saves', check: await Service.CheckSavesDir(path) }
-  } catch (err) {
-    failure.value = errText(err)
-  } finally {
-    working.value = false
-  }
+  await withWorking(async () => {
+    resetChoice()
+    notice.value = ''
+    statusFold.value = 'locations'
+    try {
+      const path = await Service.PickDataDir()
+      if (!path) return
+      picked.value = { kind: 'saves', check: await Service.CheckSavesDir(path) }
+    } catch (err) {
+      failure.value = errText(err)
+    }
+  })
 }
 
 async function confirmSaves() {
-  const p = picked.value
-  if (!p) return
-  working.value = true
-  failure.value = ''
-  try {
-    const result = await Service.ChangeSavesDir(p.check.path)
-    notice.value = result.moved ? `备份已经集中到 ${p.check.path}。` : '存档位置没有变化。'
-    if (result.warning) notice.value += result.warning
-    picked.value = null
-    emit('changed')
-  } catch (err) {
-    // 中途停下时已经搬过去的部分也是新状态，界面照常刷新，原因摆在这一段里。
-    failure.value = errText(err)
-    picked.value = null
-    emit('changed')
-  } finally {
-    working.value = false
-  }
+  await withWorking(async () => {
+    const p = picked.value
+    if (!p) return
+    failure.value = ''
+    try {
+      const result = await Service.ChangeSavesDir(p.check.path)
+      notice.value = result.moved ? `备份已经集中到 ${p.check.path}。` : '存档位置没有变化。'
+      if (result.warning) notice.value += result.warning
+      picked.value = null
+      emit('changed')
+    } catch (err) {
+      // 中途停下时已经搬过去的部分也是新状态，界面照常刷新，原因摆在这一段里。
+      failure.value = errText(err)
+      picked.value = null
+      emit('changed')
+    }
+  })
 }
 
 // ---- 外观页 ----
@@ -389,15 +389,19 @@ watch(
   { immediate: true },
 )
 
+const { run: runThemePick } = useActionLock()
+
 async function onThemePick(value: ThemePref) {
   if (value === themePref.value) return
-  themePref.value = value
-  try {
-    await setTheme(value)
-    emit('saved')
-  } catch (err) {
-    emit('error', errText(err))
-  }
+  await runThemePick(async () => {
+    themePref.value = value
+    try {
+      await setTheme(value)
+      emit('saved')
+    } catch (err) {
+      emit('error', errText(err))
+    }
+  })
 }
 
 const themeOptions = THEME_OPTIONS.map((option) => ({ value: option.value as string, label: option.label }))
@@ -750,15 +754,34 @@ const siteHost = computed(() => {
                   </p>
                   <label class="ai-field">
                     接口地址
-                    <input v-model="aiBaseUrl" type="text" placeholder="https://api.deepseek.com/v1" spellcheck="false" />
+                    <input
+                      v-model="aiBaseUrl"
+                      type="text"
+                      placeholder="https://api.deepseek.com/v1"
+                      spellcheck="false"
+                      @input="aiNotice = ''"
+                    />
                   </label>
                   <label class="ai-field">
                     API Key
-                    <input v-model="aiApiKey" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false" />
+                    <input
+                      v-model="aiApiKey"
+                      type="password"
+                      placeholder="sk-…"
+                      autocomplete="off"
+                      spellcheck="false"
+                      @input="aiNotice = ''"
+                    />
                   </label>
                   <label class="ai-field">
                     模型
-                    <input v-model="aiModel" type="text" placeholder="deepseek-chat" spellcheck="false" />
+                    <input
+                      v-model="aiModel"
+                      type="text"
+                      placeholder="deepseek-chat"
+                      spellcheck="false"
+                      @input="aiNotice = ''"
+                    />
                   </label>
                   <p class="setting-hint">
                     接口地址和模型留空就用 DeepSeek 默认值；API Key 只保存在本机设置文件里。点「AI 解读」时，会把当前存档位整理出的内容发给这个接口。
@@ -793,7 +816,12 @@ const siteHost = computed(() => {
                   <div class="setting-value">
                     <div class="sync-sources">
                       <label v-for="option in sourceOptions" :key="option.value" class="sync-source">
-                        <input v-model="uploadSources" type="checkbox" :value="option.value" />
+                        <input
+                          v-model="uploadSources"
+                          type="checkbox"
+                          :value="option.value"
+                          @change="uploadNotice = ''"
+                        />
                         <span>{{ option.label }}</span>
                       </label>
                     </div>

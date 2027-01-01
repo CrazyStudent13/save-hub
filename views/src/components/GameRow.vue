@@ -85,6 +85,8 @@ function rowTitle(game: Game): string {
       missing: game.installState !== 'installed',
       running: game.running.length > 0,
     }"
+    :data-game-id="game.id"
+    :aria-current="game.id === selectedId ? 'true' : undefined"
     :title="rowTitle(game)"
     @click="$emit('select', game.id)"
     @contextmenu.prevent="$emit('menu', game, $event.clientX, $event.clientY)"

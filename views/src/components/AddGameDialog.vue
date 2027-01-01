@@ -9,6 +9,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import DialogFrame from './DialogFrame.vue'
 import UiIcon from './UiIcon.vue'
 import { Service, errText, formatSize, type GameFolderInfo } from '../api'
+import { useActionLock } from '../actionLock'
 
 const props = defineProps<{
   initial: string // 打开时就带着的游戏文件夹（从主窗口拖进来的）
@@ -73,11 +74,15 @@ function parentFolder(path: string): string {
   return head
 }
 
+const { locked: browsing, run: withBrowseLock } = useActionLock()
+
 async function browseFolder() {
-  // 已经选过一个文件夹时，从它的上一级开始找，换起来方便。
-  const start = folder.value ? parentFolder(folder.value) : ''
-  const path = await Service.PickGameFolder(start)
-  if (path) await setFolder(path)
+  await withBrowseLock(async () => {
+    // 已经选过一个文件夹时，从它的上一级开始找，换起来方便。
+    const start = folder.value ? parentFolder(folder.value) : ''
+    const path = await Service.PickGameFolder(start)
+    if (path) await setFolder(path)
+  })
 }
 
 const exes = computed(() => info.value?.exes ?? [])
@@ -92,6 +97,7 @@ function originLabel(from: string): string {
 }
 
 function submit() {
+  if (props.busy) return
   const i = info.value
   if (!i) return
   emit('confirm', { folder: i.dir, launchExe: launchExe.value, saveDir: saveDir.value || i.saveDir || '' })
@@ -108,6 +114,7 @@ function submit() {
         role="button"
         tabindex="0"
         aria-label="选择游戏文件夹"
+        :aria-disabled="browsing"
         data-file-drop-target="add-game"
         @click="browseFolder"
         @keydown.enter.prevent="browseFolder"

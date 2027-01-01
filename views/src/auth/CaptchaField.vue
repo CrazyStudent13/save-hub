@@ -2,7 +2,7 @@
 const code = defineModel<string>({ required: true })
 const touched = defineModel<boolean>('touched', { required: true })
 
-defineProps<{
+const props = defineProps<{
   image: string
   loading: boolean
 }>()
@@ -10,6 +10,11 @@ defineProps<{
 const emit = defineEmits<{
   refresh: []
 }>()
+
+function refresh() {
+  if (props.loading) return
+  emit('refresh')
+}
 </script>
 
 <template>
@@ -31,13 +36,13 @@ const emit = defineEmits<{
         :src="image"
         alt="验证码"
         title="看不清？点击刷新"
-        @click="emit('refresh')"
+        @click="refresh"
       />
       <div
         v-else
         class="auth-captcha-img auth-captcha-retry"
         :title="loading ? '验证码加载中' : '验证码加载失败，点击重试'"
-        @click="emit('refresh')"
+        @click="refresh"
       >
         {{ loading ? '加载中…' : '加载失败，点击重试' }}
       </div>

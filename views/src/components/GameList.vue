@@ -2,14 +2,14 @@
 import { computed, ref } from 'vue'
 import FilterDropdown from './FilterDropdown.vue'
 import GameRow from './GameRow.vue'
-import { infoSourceLabel, type CategoryView, type Game } from '../api'
+import { platformLabel, platformShortLabel, type CategoryView, type Game } from '../api'
 
-// games 是已经按状态、联机方式、分类和搜索条件筛过的列表，筛选在 App.vue 里做，选中哪一款也以它为准。
+// games 是已经按状态、联机方式、分类、来源和搜索条件筛过的列表，筛选在 App.vue 里做，选中哪一款也以它为准。
 // total 是库里全部游戏数，用来区分「一个游戏都没有」和「筛不出东西来」。
 // uncategorized 是没挂任何分类的游戏数（按全库算，不是按筛过的）。
 // onlineCount / hybridCount / singleCount 是三种联机方式的计数，按全库算，给联机方式下拉用。
 // installedCount / uninstalledCount / unknownCount 是按全库算的三种安装状态数，给状态下拉用。
-// infoSourceCounts 是按全库算的各信息来源游戏数，键和 api.ts 的 infoSourceLabel 对应。
+// platformCounts 是按全库算的各安装平台游戏数，键和 api.ts 的 platformLabel 对应，空串是未识别平台。
 // categories 是分类总名单，筛选下拉和分类树都用它定顺序。
 const props = defineProps<{
   games: Game[]
@@ -22,8 +22,9 @@ const props = defineProps<{
   installedCount: number
   uninstalledCount: number
   unknownCount: number
-  infoSourceCounts: Record<string, number>
+  platformCounts: Record<string, number>
   selectedId: string | null
+  canClear: boolean
 }>()
 const query = defineModel<string>('query', { default: '' })
 // null 是全部分类；空串是未分类（分类名不可能是空串）；其他值是分类名。
@@ -32,12 +33,13 @@ const filter = defineModel<string | null>('filter', { default: null })
 const status = defineModel<string | null>('status', { default: null })
 // null 是全部联机方式；online、hybrid、single 是三种值，独立于玩家自定义分类。
 const mode = defineModel<string | null>('mode', { default: null })
-// null 是全部信息来源；其他值是资料字段的来源键，选项跟 api.ts 的 infoSourceLabel 走。
+// null 是全部安装平台；其他值是平台键（api.ts 的 platformLabel），空串是未识别平台。
 const source = defineModel<string | null>('source', { default: null })
 defineEmits<{
   select: [id: string]
   manageCategories: []
   menu: [game: Game, x: number, y: number]
+  clearFilters: []
 }>()
 
 // ---- 安装状态的选项。侧栏窄，按钮上只放得下简短的说法，带计数的全名在下拉里。 ----
@@ -56,16 +58,19 @@ const modeOptions = computed(() => [
   { value: 'single' as string | null, label: `纯单机（${props.singleCount}）`, short: '纯单机' },
 ])
 
-// ---- 信息来源筛选：只列本地登记过且有游戏的来源，顺序跟 infoSourceLabel 一致 ----
+// ---- 来源平台筛选：只列本地登记过且有游戏的平台，顺序跟 platformLabel 一致，未识别平台放最后 ----
 const sourceOptions = computed(() => [
-  { value: null as string | null, label: '全部信息来源', short: '来源' },
-  ...Object.entries(props.infoSourceCounts)
-    .filter(([, count]) => count > 0)
+  { value: null as string | null, label: '全部来源', short: '来源' },
+  ...Object.entries(props.platformCounts)
+    .filter(([key, count]) => key !== '' && count > 0)
     .map(([key, count]) => ({
       value: key as string | null,
-      label: `${infoSourceLabel[key] ?? key}（${count}）`,
-      short: infoSourceLabel[key] ?? key,
+      label: `${platformLabel[key] ?? key}（${count}）`,
+      short: platformShortLabel[key] ?? platformLabel[key] ?? key,
     })),
+  ...(props.platformCounts[''] > 0
+    ? [{ value: '' as string | null, label: `未识别（${props.platformCounts['']}）`, short: '未识别' }]
+    : []),
 ])
 
 // ---- 自定义分类筛选的选项：联机方式不在这里面，另有一条下拉 ----
@@ -151,13 +156,14 @@ const groups = computed(() => {
     </div>
     <!-- 四个筛选条件保持一行；管理分类收在分类下拉底部。 -->
     <div class="sidebar-filter">
-      <FilterDropdown v-model="status" :options="statusOptions" />
-      <FilterDropdown v-model="mode" :options="modeOptions" />
-      <FilterDropdown v-model="source" :options="sourceOptions" />
+      <FilterDropdown v-model="status" :options="statusOptions" mark-active />
+      <FilterDropdown v-model="mode" :options="modeOptions" mark-active />
+      <FilterDropdown v-model="source" :options="sourceOptions" mark-active />
       <FilterDropdown
         v-model="filter"
         :options="filterOptions"
         action-label="管理分类…"
+        mark-active
         @action="$emit('manageCategories')"
       />
     </div>
@@ -172,7 +178,8 @@ const groups = computed(() => {
         @menu="(game, x, y) => $emit('menu', game, x, y)"
       />
       <li v-if="!games.length" class="game-list-empty">
-        {{ total ? '没有匹配的游戏' : '还没有游戏' }}
+        <span>{{ total ? '没有匹配的游戏' : '还没有游戏' }}</span>
+        <button v-if="total && canClear" class="game-list-clear" @click="$emit('clearFilters')">清除筛选</button>
       </li>
     </ul>
 
@@ -195,7 +202,8 @@ const groups = computed(() => {
         </ul>
       </section>
       <div v-if="!groups.length" class="game-list-empty">
-        {{ total ? '没有匹配的游戏' : '还没有游戏' }}
+        <span>{{ total ? '没有匹配的游戏' : '还没有游戏' }}</span>
+        <button v-if="total && canClear" class="game-list-clear" @click="$emit('clearFilters')">清除筛选</button>
       </div>
     </div>
   </aside>

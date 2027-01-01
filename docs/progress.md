@@ -13,7 +13,7 @@
 - 存档摘要：支持 JSON、INI、纯文本、.NET BinaryFormatter、GVAS、KSD/TJS 和 RPG Maker MV/MZ 存档。
 - 联机方式与自定义分类：网游 / 含联机 / 纯单机独立筛选；自定义分类可多选挂载、筛选和管理。
 - 游戏名称语言：支持简体中文、繁體中文、日本語、English 切换，优先读取本机 Steam 多语言标题和游戏自带 readme。
-- 信息来源标识与筛选：记录 Steam、官方渠道、个人库和手动来源；详情页显示来源标签，列表显示 Steam 徽标，支持按来源筛选。
+- 信息来源标识与来源筛选：记录 Steam、官方渠道、个人库和手动来源；详情页显示来源标签，列表显示 Steam 徽标；左侧「来源」下拉按安装平台（Steam、Epic、WeGame、Ubisoft、EA、GOG、Xbox、战网、Rockstar、HoYoPlay 等）筛选，认不出平台的归到「未识别」。
 
 ### 备份、恢复与清理
 

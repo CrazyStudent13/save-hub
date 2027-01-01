@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { errText } from '../api'
+import { useActionLock } from '../actionLock'
 import { copyText } from '../clipboard'
 import UiIcon from '../components/UiIcon.vue'
 import { auth, authDisplayName, authServiceConfigVisible, logout, setBaseUrl } from './useAuth'
@@ -11,18 +12,21 @@ const emit = defineEmits<{
 }>()
 
 const baseInput = ref(auth.baseUrl)
-const saving = ref(false)
-const loggingOut = ref(false)
+const { locked: saving, run: runSaveBase } = useActionLock()
+const { locked: loggingOut, run: runLogout } = useActionLock()
+const { run: runCopyEmail } = useActionLock({ minIntervalMs: 400 })
 
 const email = computed(() => (auth.user?.email ?? '').trim())
 
 async function copyEmail() {
   if (!email.value) return
-  if (await copyText(email.value)) {
-    emit('notice', '已复制邮箱')
-  } else {
-    emit('error', '复制邮箱失败，请手动选中邮箱复制')
-  }
+  await runCopyEmail(async () => {
+    if (await copyText(email.value)) {
+      emit('notice', '已复制邮箱')
+    } else {
+      emit('error', '复制邮箱失败，请手动选中邮箱复制')
+    }
+  })
 }
 
 watch(
@@ -34,23 +38,21 @@ watch(
 )
 
 async function saveBase() {
-  if (saving.value) return
-  saving.value = true
-  const wasSignedIn = auth.signedIn
-  try {
-    await setBaseUrl(baseInput.value)
-    baseInput.value = auth.baseUrl
-    emit(
-      'notice',
-      wasSignedIn && !auth.signedIn
-        ? '登录服务地址已保存，原登录状态已清除，请重新登录'
-        : '登录服务地址已保存',
-    )
-  } catch (err) {
-    emit('error', errText(err))
-  } finally {
-    saving.value = false
-  }
+  await runSaveBase(async () => {
+    const wasSignedIn = auth.signedIn
+    try {
+      await setBaseUrl(baseInput.value)
+      baseInput.value = auth.baseUrl
+      emit(
+        'notice',
+        wasSignedIn && !auth.signedIn
+          ? '登录服务地址已保存，原登录状态已清除，请重新登录'
+          : '登录服务地址已保存',
+      )
+    } catch (err) {
+      emit('error', errText(err))
+    }
+  })
 }
 
 function fillDefault() {
@@ -58,16 +60,14 @@ function fillDefault() {
 }
 
 async function onLogout() {
-  if (loggingOut.value) return
-  loggingOut.value = true
-  try {
-    await logout()
-    emit('notice', '已退出登录')
-  } catch (err) {
-    emit('error', errText(err))
-  } finally {
-    loggingOut.value = false
-  }
+  await runLogout(async () => {
+    try {
+      await logout()
+      emit('notice', '已退出登录')
+    } catch (err) {
+      emit('error', errText(err))
+    }
+  })
 }
 </script>
 

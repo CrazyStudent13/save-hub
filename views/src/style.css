@@ -413,12 +413,18 @@ input::placeholder {
   color: var(--muted);
 }
 
-/* 四个下拉等分这一行；文案用 short（状态/联机/来源/分类），完整选项在弹出面板里。 */
+/* 四个下拉等分这一行；文案用 short（状态/联机/来源/分类），完整选项在弹出面板里。
+   间距收紧一点，选中后的三个字短名（未找到、已安装）在最窄宽度下也放得下。 */
 .sidebar-filter .filter-btn {
   flex: 1 1 0;
   min-width: 0;
-  gap: 4px;
-  padding: 0 6px;
+  gap: 2px;
+  padding: 0 4px;
+}
+
+.sidebar-filter .filter-btn svg {
+  width: 9px;
+  height: 9px;
 }
 
 /* 自定义下拉：按钮和弹出的选项都是同一套圆角。 */
@@ -432,11 +438,23 @@ input::placeholder {
   height: 28px;
   padding: 0 8px;
   color: var(--text);
+  transition: border-color 0.12s ease, color 0.12s ease;
 }
 
 .filter-btn svg {
   flex: none;
   color: var(--muted);
+  transition: transform 0.12s ease;
+}
+
+.filter-btn[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+/* 筛选栏里选了非默认项时高亮，一眼看得出哪条筛选项在生效。 */
+.filter-btn.active {
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
 .filter-label {
@@ -446,9 +464,14 @@ input::placeholder {
   white-space: nowrap;
 }
 
+/* 面板宽度按内容撑开，完整显示带计数的选项；窗口太窄时封顶，不超出屏幕。 */
 .filter-pop {
   display: flex;
   flex-direction: column;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
 }
 
 .filter-item {
@@ -466,6 +489,11 @@ input::placeholder {
 
 .filter-item:hover {
   background: var(--panel-hover);
+}
+
+.filter-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .filter-item.active {
@@ -682,8 +710,26 @@ input::placeholder {
 }
 
 .game-list-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
   padding: 12px 10px;
   color: var(--muted);
+}
+
+.game-list-clear {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.game-list-clear:hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
 }
 
 .badge {
@@ -1449,6 +1495,7 @@ button.row-title {
   box-shadow: var(--shadow);
   color: var(--text);
   white-space: pre-line;
+  overflow-wrap: anywhere;
   user-select: text;
 }
 
@@ -1468,6 +1515,26 @@ button.row-title {
   transform: translate(-50%, 6px);
 }
 
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+
 /* ---- 对话框 ---- */
 .modal-mask {
   position: fixed;
@@ -1477,6 +1544,7 @@ button.row-title {
   align-items: center;
   justify-content: center;
   background: rgba(0, 0, 0, 0.35);
+  animation: overlay-in 0.12s ease-out;
 }
 
 .modal {
@@ -1489,6 +1557,7 @@ button.row-title {
   border-radius: var(--radius);
   background: var(--panel);
   box-shadow: var(--shadow);
+  animation: modal-in 0.12s ease-out;
 }
 
 /* 弹窗的标题行：左边标题，右边关闭的叉。 */
@@ -1831,7 +1900,7 @@ button.row-title {
 .settings-nav {
   flex: none;
   width: 112px;
-  padding: 8px 6px;
+  padding: 18px 6px 8px;
   border-right: 1px solid var(--border);
   background: var(--bg);
 }
@@ -2174,6 +2243,7 @@ button.row-title {
   background: var(--panel);
   box-shadow: var(--shadow);
   overflow: auto;
+  animation: pop-in 0.1s ease-out;
 }
 
 .pop:focus {
@@ -2235,6 +2305,11 @@ button.row-title {
 
 .menu-item:hover:not(:disabled) {
   background: var(--panel-hover);
+}
+
+.menu-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .menu-item.danger {
@@ -2686,4 +2761,18 @@ img.auth-captcha-img {
 
 .account-service-row button {
   flex: none;
+}
+
+/* 系统要求减少动效时，弹窗和提示都不做进出动画。 */
+@media (prefers-reduced-motion: reduce) {
+  .modal-mask,
+  .modal,
+  .pop,
+  .toast-enter-active,
+  .toast-leave-active,
+  .filter-btn,
+  .filter-btn svg {
+    animation: none;
+    transition: none;
+  }
 }

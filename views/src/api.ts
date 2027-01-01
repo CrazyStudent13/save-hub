@@ -164,15 +164,34 @@ export const originLabel: Record<string, string> = {
 export const platformLabel: Record<string, string> = {
   steam: 'Steam',
   epic: 'Epic',
-  gog: 'GOG',
-  ea: 'EA',
+  wegame: 'WeGame',
   ubisoft: 'Ubisoft',
+  ea: 'EA',
+  gog: 'GOG',
   xbox: 'Xbox',
   battlenet: '战网',
+  rockstar: 'Rockstar',
+  hoyoplay: 'HoYoPlay',
+  amazon: 'Amazon Games',
+  itch: 'itch.io',
+  bethesda: 'Bethesda',
+  riot: 'Riot Games',
+}
+
+// 左侧来源筛选按钮很窄，选中后只放短名，避免截断；没列出的平台直接用显示名。
+export const platformShortLabel: Record<string, string> = {
+  wegame: '腾讯',
+  ubisoft: '育碧',
+  rockstar: 'R星',
+  hoyoplay: '米哈游',
+  amazon: '亚马逊',
+  itch: 'itch',
+  bethesda: 'B社',
+  riot: 'Riot',
 }
 
 // 资料可信来源的显示名，本地维护这份表。值和 Go 侧 store.InfoSource* 常量一致；
-// 以后新增可信来源只在这里加一项，徽标和左侧来源筛选都会跟着出现。
+// 以后新增可信来源只在这里加一项，徽标和详情页来源标签都会跟着出现。
 // Steam 和官方渠道的信息更可信，和个人库资料冲突时以它们为准。
 export const infoSourceLabel: Record<string, string> = {
   steam: 'Steam',

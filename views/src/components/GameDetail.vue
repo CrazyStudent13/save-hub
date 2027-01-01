@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { currentSnapshotIn, formatSize, gameInfoSourceLabel, originLabel, platformLabel } from '../api'
+import { useActionLock } from '../actionLock'
 import { copyText } from '../clipboard'
 import { gameDisplayName } from '../displayLanguage'
 import type { CategoryView, Game, LocationView, SaveFilesState, SaveLayoutState, SaveSlotView, SnapshotView } from '../api'
@@ -72,9 +73,12 @@ const emit = defineEmits<{
 
 // 「更多」收着低频的操作：重命名、推送到远端、安装目录、启动程序、进程名和移除。
 const moreMenu = ref<{ x: number; y: number } | null>(null)
+const { run: runOpenMore } = useActionLock({ minIntervalMs: 400 })
 function openMore(e: MouseEvent) {
-  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
-  moreMenu.value = { x: rect.left, y: rect.bottom + 4 }
+  void runOpenMore(() => {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    moreMenu.value = { x: rect.left, y: rect.bottom + 4 }
+  })
 }
 const moreItems = computed<MenuItem[]>(() => [
   { label: '重命名…', action: () => emit('renameGame') },
@@ -266,7 +270,7 @@ const infoTags = computed<InfoTag[]>(() => {
   } else {
     tags.push({
       label: '来源未识别',
-      title: '没有识别到官方平台的安装记录（Steam、Epic 等），可能来自其他渠道或独立安装包；清理前请确认',
+      title: '没有识别到官方平台的安装记录（Steam、Epic、WeGame、Ubisoft 等），可能来自其他渠道或独立安装包；清理前请确认',
       tone: 'warn',
     })
   }
@@ -353,14 +357,18 @@ const anyAnalyzing = computed(() => Object.values(props.analyzing).some(Boolean)
 const manualSlots = computed(() => props.slots.slots.filter((s) => !s.auto))
 const autoSlots = computed(() => props.slots.slots.filter((s) => s.auto))
 
+const { run: runCopyName } = useActionLock({ minIntervalMs: 400 })
+
 async function copyName() {
   const name = gameDisplayName(props.game)
   if (!name) return
-  if (await copyText(name)) {
-    emit('copied', name)
-  } else {
-    emit('error', '复制游戏名失败，请手动选中名字复制')
-  }
+  await runCopyName(async () => {
+    if (await copyText(name)) {
+      emit('copied', name)
+    } else {
+      emit('error', '复制游戏名失败，请手动选中名字复制')
+    }
+  })
 }
 </script>
 
