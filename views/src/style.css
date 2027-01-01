@@ -804,9 +804,10 @@ input::placeholder {
 }
 
 /* ---- 右侧详情 ---- */
+/* 详情跟着窗口撑满：内容不满一行时右边留一大块空白很扎眼，路径和列表也能多显示一些。
+   右边距为 0：.content 预留的滚动条槽位（约 15px）就是它到窗口边的距离，正好和顶栏图标对齐。 */
 .detail {
-  max-width: 920px;
-  padding: 16px 20px 28px;
+  padding: 16px 0 28px 20px;
 }
 
 .detail-head {
