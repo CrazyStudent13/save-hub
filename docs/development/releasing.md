@@ -85,7 +85,7 @@ wails3 task windows:package INSTALL_SCOPE=user
 
 产物是 `bin\save-hub-amd64-installer.exe`（每用户安装到 `%LOCALAPPDATA%\Programs\SaveHub`，不需要管理员权限）。要整台机器安装（Program Files、需要 UAC），把 `INSTALL_SCOPE` 换成 `machine`。
 
-发布前在真实系统上装一遍、用一遍、卸一遍：安装时不要把目录选到已有存档库的文件夹（程序文件会写进库里）；卸载会保留 `data` 并提示位置。安装包未签名，首次运行会有 SmartScreen 警告，消除它需要代码签名证书（`wails3 task windows:sign:installer`，目前没有证书）。
+发布前在真实系统上装一遍、用一遍、卸一遍：安装时不要把目录选到已有存档库的文件夹（程序文件会写进库里）；卸载时检测到 `data` 数据文件夹会询问：保留（弹窗告知位置）还是清空整个目录。安装包未签名，首次运行会有 SmartScreen 警告，消除它需要代码签名证书（`wails3 task windows:sign:installer`，目前没有证书）。
 
 ## 本地预览
 
