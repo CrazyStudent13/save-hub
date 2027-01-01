@@ -150,7 +150,13 @@ func main() {
 		if startDir != "" {
 			picker.SetDirectory(startDir)
 		}
-		return picker.PromptForSingleSelection()
+		path, err := picker.PromptForSingleSelection()
+		// 用户点「取消」时它会报错，而这个错误值没有公开出来，只能看文字。按约定换成空串：
+		// 取消不是出错，界面照旧什么都不显示。
+		if path == "" && err != nil && strings.Contains(strings.ToLower(err.Error()), "cancel") {
+			return "", nil
+		}
+		return path, err
 	})
 	svc.SetURLOpener(app.Browser.OpenURL)
 
