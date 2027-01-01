@@ -1819,8 +1819,9 @@ button.row-title {
   min-height: 0;
 }
 
-/* 同步页用折叠板，高度跟着展开的面板走，但至少保持和其它设置页一样高。 */
-.settings-body.sync-page {
+/* 同步页用折叠板、存储页列出多个存放位置：高度跟着内容走，但至少保持和其它设置页一样高。 */
+.settings-body.sync-page,
+.settings-body.storage-page {
   height: auto;
   min-height: 380px;
   max-height: 560px;
@@ -1906,6 +1907,43 @@ button.row-title {
 .setting-error {
   color: var(--danger);
   white-space: pre-line;
+}
+
+/* 存储页的存放位置列表：每个位置一块，路径、概况和它的按钮。 */
+.storage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.storage-row {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.storage-row > * + * {
+  margin-top: 4px;
+}
+
+.storage-row .setting-actions {
+  margin-top: 6px;
+}
+
+.storage-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.storage-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.storage-path.missing {
+  color: var(--danger);
 }
 
 /* 同步页：扁平折叠分组，和设置页其它地方共用同一套标签列、间距和提示样式。 */

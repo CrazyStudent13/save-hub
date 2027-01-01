@@ -1,10 +1,10 @@
 <script setup lang="ts">
 // 设置窗口：左边选页，右边是内容。「账号」和「设置」两个入口打开的都是它，只是落在不同的页上。
-// 更改存放位置的整个过程都做在「存储」页里：选文件夹、检查、问清楚、换，不再叠一层弹窗。
-import { computed, ref, watch } from 'vue'
+// 存放位置的增删改都做在「存储」页里：选文件夹、检查、问清楚、换，不再叠一层弹窗。
+import { computed, nextTick, ref, watch } from 'vue'
 import icon from '../../../build/appicon.svg'
 import { MODE_MIGRATE, MODE_SWITCH, Service, errText, formatSize } from '../api'
-import type { DataDirCheck, SettingsView } from '../api'
+import type { DataDirCheck, LocationView, SettingsView } from '../api'
 import { setTheme, THEME_OPTIONS, type ThemePref } from '../theme'
 import { nameLanguage, setNameLanguage } from '../displayLanguage'
 import DialogFrame from './DialogFrame.vue'
@@ -102,13 +102,24 @@ async function saveUploadRules() {
 }
 
 // ---- 存储页 ----
+// 存放位置可以有好几个：主位置（存档库所在的地方）加上添加的，每款游戏的备份放在其中一个里。
+// 这里只读 settings.storage，改动都交给 Go 侧，做完由 App 重新取设置。
 const storage = computed(() => props.settings?.storage)
-const storageSummary = computed(() => {
+const locations = computed<LocationView[]>(() => storage.value?.locations ?? [])
+
+function locationSummary(loc: LocationView): string {
+  // 打不开的位置报不了占用和剩余空间，只说有多少游戏的备份放在那儿。
+  if (loc.missing) return loc.games ? `${loc.games} 款游戏的备份存放在这里` : '还没有游戏的备份放在这里'
+  const free = loc.free >= 0 ? `所在磁盘剩余 ${formatSize(loc.free)}` : ''
+  if (!loc.count) return free ? `还没有备份存档，${free}` : '还没有备份存档'
+  const games = loc.games ? `${loc.games} 款游戏 · ` : ''
+  return [`${games}${loc.count} 份存档 · 占用 ${formatSize(loc.used)}`, free].filter(Boolean).join('，')
+}
+
+const totalSummary = computed(() => {
   const s = storage.value
   if (!s) return ''
-  const parts = [`${s.count} 份存档 · 占用 ${formatSize(s.used)}`]
-  if (s.free >= 0) parts.push(`所在磁盘剩余 ${formatSize(s.free)}`)
-  return parts.join('，')
+  return `所有位置共 ${s.count} 份存档 · 占用 ${formatSize(s.used)}`
 })
 
 // 位置能改的条件：不是启动时指定的，而且设置文件写得进去。
@@ -117,17 +128,27 @@ const canChangeDir = computed(() => !!props.settings && !props.settings.dataDirF
 const canMigrate = computed(() => !!storage.value)
 
 const working = ref(false)
-const picked = ref<DataDirCheck | null>(null) // 用户选了、还没确认的位置
+// 用户选了、还没确认的位置：换主位置（main）或添加新位置（add）。
+const picked = ref<{ kind: 'main' | 'add'; check: DataDirCheck } | null>(null)
+const removing = ref<LocationView | null>(null) // 要移除、还没确认的位置
 const choice = ref<string>(MODE_MIGRATE)
 const failure = ref('')
 const notice = ref('')
 
+// 确认区出现在内容最下面，位置多了会被挤出视野：出来时滚到能看见的地方。
+const choicePanel = ref<HTMLElement | null>(null)
+watch([picked, removing], () => {
+  if (!picked.value && !removing.value) return
+  nextTick(() => choicePanel.value?.scrollIntoView({ block: 'nearest' }))
+})
+
 function resetChoice() {
   picked.value = null
+  removing.value = null
   failure.value = ''
 }
 
-// 选文件夹，接着检查那个位置。合不合格由 Go 那边判断，这里只管把结果摆出来。
+// 换主位置：选文件夹，接着检查那个位置。合不合格由 Go 那边判断，这里只管把结果摆出来。
 async function pickDir() {
   resetChoice()
   notice.value = ''
@@ -135,7 +156,8 @@ async function pickDir() {
   try {
     const path = await Service.PickDataDir()
     if (!path) return
-    picked.value = await Service.CheckDataDir(path)
+    const check = await Service.CheckDataDir(path)
+    picked.value = { kind: 'main', check }
     // 有存档可搬时默认搬过去，否则默认从空开始。
     choice.value = canMigrate.value && storage.value?.count ? MODE_MIGRATE : MODE_SWITCH
   } catch (err) {
@@ -145,12 +167,29 @@ async function pickDir() {
   }
 }
 
+// 添加位置：同样选文件夹、检查，只是检查的是「能不能当别的存放位置」。
+async function pickLocation() {
+  resetChoice()
+  notice.value = ''
+  working.value = true
+  try {
+    const path = await Service.PickDataDir()
+    if (!path) return
+    picked.value = { kind: 'add', check: await Service.CheckLocation(path) }
+  } catch (err) {
+    failure.value = errText(err)
+  } finally {
+    working.value = false
+  }
+}
+
 async function confirmChange() {
-  if (!picked.value) return
+  const p = picked.value
+  if (!p) return
   working.value = true
   failure.value = ''
   try {
-    const result = await Service.ChangeDataDir(picked.value.path, choice.value)
+    const result = await Service.ChangeDataDir(p.check.path, choice.value)
     notice.value = result.moved ? '备份已经搬到新位置。' : '已经换到新的位置。'
     if (result.warning) notice.value += result.warning
     picked.value = null
@@ -162,9 +201,63 @@ async function confirmChange() {
   }
 }
 
-function openDir() {
-  const dir = props.settings?.dataDir
-  if (dir) Service.OpenPath(dir).catch((err: unknown) => emit('error', errText(err)))
+async function confirmAdd() {
+  const p = picked.value
+  if (!p) return
+  working.value = true
+  failure.value = ''
+  try {
+    await Service.AddLocation(p.check.path)
+    notice.value = '已添加。在游戏详情的「备份存档」里点「移动到…」，就能把它的备份存档挪过去。'
+    picked.value = null
+    emit('changed')
+  } catch (err) {
+    failure.value = errText(err)
+  } finally {
+    working.value = false
+  }
+}
+
+function startRemove(loc: LocationView) {
+  resetChoice()
+  notice.value = ''
+  removing.value = loc
+}
+
+async function confirmRemove() {
+  const loc = removing.value
+  if (!loc) return
+  working.value = true
+  failure.value = ''
+  try {
+    await Service.RemoveLocation(loc.id)
+    notice.value = '已从列表里移除，那儿的文件没有动。'
+    removing.value = null
+    emit('changed')
+  } catch (err) {
+    failure.value = errText(err)
+  } finally {
+    working.value = false
+  }
+}
+
+async function makeDefault(loc: LocationView) {
+  working.value = true
+  failure.value = ''
+  notice.value = ''
+  try {
+    await Service.SetDefaultLocation(loc.id)
+    notice.value = `之后新游戏的备份默认存到 ${loc.path}，已经存好的不动。`
+    emit('changed')
+  } catch (err) {
+    failure.value = errText(err)
+  } finally {
+    working.value = false
+  }
+}
+
+function openLocation(loc: LocationView) {
+  if (loc.path) Service.OpenPath(loc.path).catch((err: unknown) => emit('error', errText(err)))
 }
 
 // ---- 外观页 ----
@@ -216,7 +309,7 @@ const siteHost = computed(() => {
 
 <template>
   <DialogFrame title="设置" width="640px" @close="emit('close')">
-    <div class="settings-body" :class="{ 'sync-page': page === 'sync' }">
+    <div class="settings-body" :class="{ 'sync-page': page === 'sync', 'storage-page': page === 'storage' }">
       <nav class="settings-nav">
         <button
           v-for="p in pages"
@@ -237,76 +330,134 @@ const siteHost = computed(() => {
                     {{ settings.storageError }}
                   </div>
                   <template v-else>
-                    <div class="setting-path selectable">{{ settings?.dataDir }}</div>
-                    <div class="setting-hint">{{ storageSummary }}</div>
-                  </template>
-
-                  <div class="setting-actions">
-                    <button :disabled="working || !canChangeDir" @click="pickDir">更改位置…</button>
-                    <button :disabled="working || !settings?.dataDir" @click="openDir">打开文件夹</button>
-                  </div>
-                  <p v-if="settings?.dataDirFixed" class="setting-hint">
-                    这个位置是启动时指定的，不能在这里更改。
-                  </p>
-                  <p v-else-if="settings && !settings.settingsWritable" class="setting-hint">
-                    设置文件写不进去，换了位置下次启动也记不住，所以不能更改。
-                  </p>
-
-                  <p v-if="failure" class="setting-error">{{ failure }}</p>
-                  <p v-else-if="working" class="setting-hint">正在处理…</p>
-                  <p v-else-if="notice" class="setting-hint">{{ notice }}</p>
-
-                  <div v-if="picked" class="choice">
-                    <div class="choice-path selectable">{{ picked.path }}</div>
-
-                    <template v-if="picked.problems?.length">
-                      <p>这个位置不能用：</p>
-                      <ul class="choice-problems">
-                        <li v-for="problem in picked.problems" :key="problem">{{ problem }}</li>
-                      </ul>
-                      <div class="setting-actions">
-                        <button :disabled="working" @click="resetChoice">知道了</button>
-                      </div>
-                    </template>
-
-                    <template v-else-if="picked.hasLibrary">
-                      <p>
-                        那里已经有一个存档库：{{ picked.gameCount }} 款游戏，{{ picked.snapshotCount }}
-                        份存档。改用它之后，现在这个库里的东西原地留着，不会被删。
-                      </p>
-                      <div class="setting-actions">
-                        <button class="primary" :disabled="working" @click="confirmChange">改用这个库</button>
-                        <button :disabled="working" @click="resetChoice">取消</button>
-                      </div>
-                    </template>
-
-                    <template v-else>
-                      <p v-if="!picked.empty">
-                        那里已经有别的文件。存档库会和它们放在同一个文件夹里，不会动它们。
-                      </p>
-                      <div class="choice-options">
-                        <label v-if="canMigrate">
-                          <input v-model="choice" type="radio" :value="MODE_MIGRATE" />
-                          <span>{{
-                            storage?.count
-                              ? `把现有的 ${storage.count} 份存档搬过去`
-                              : '把现在的游戏列表带过去'
-                          }}</span>
-                        </label>
-                        <label>
-                          <input v-model="choice" type="radio" :value="MODE_SWITCH" />
-                          <span>
-                            新位置从空开始
-                            <template v-if="canMigrate">，现在的存档留在原处，不会被删</template>
+                    <!-- 每个存放位置一块：路径、概况和它的按钮。主位置排第一个。 -->
+                    <div class="storage-list">
+                      <div v-for="loc in locations" :key="loc.id || 'main'" class="storage-row">
+                        <div class="storage-head">
+                          <span class="storage-path selectable" :class="{ missing: loc.missing }" :title="loc.path">
+                            {{ loc.path }}
                           </span>
-                        </label>
+                          <span v-if="loc.default" class="badge">默认</span>
+                          <span v-if="loc.main" class="muted">存档库在这里</span>
+                        </div>
+                        <div class="setting-hint">{{ locationSummary(loc) }}</div>
+                        <div v-if="loc.missing" class="setting-error">
+                          这个位置现在打不开，可能盘没插上。放在这里的备份存档暂时用不了。
+                        </div>
+                        <div class="setting-actions">
+                          <button :disabled="working || !loc.path" @click="openLocation(loc)">打开文件夹</button>
+                          <button v-if="!loc.default" :disabled="working" @click="makeDefault(loc)">设为默认</button>
+                          <button v-if="loc.main" :disabled="working || !canChangeDir" @click="pickDir">更改位置…</button>
+                          <button v-else class="danger" :disabled="working" @click="startRemove(loc)">移除</button>
+                        </div>
                       </div>
+                    </div>
+                    <div class="setting-hint">{{ totalSummary }}</div>
+                    <div class="setting-actions">
+                      <button :disabled="working" @click="pickLocation">添加位置…</button>
+                    </div>
+                    <p v-if="settings?.dataDirFixed" class="setting-hint">
+                      这个位置是启动时指定的，不能在这里更改。
+                    </p>
+                    <p v-else-if="settings && !settings.settingsWritable" class="setting-hint">
+                      设置文件写不进去，换了位置下次启动也记不住，所以不能更改。
+                    </p>
+
+                    <p v-if="failure" class="setting-error">{{ failure }}</p>
+                    <p v-else-if="working" class="setting-hint">正在处理…</p>
+                    <p v-else-if="notice" class="setting-hint">{{ notice }}</p>
+
+                    <!-- 换主位置的确认区 -->
+                    <div v-if="picked?.kind === 'main'" ref="choicePanel" class="choice">
+                      <div class="choice-path selectable">{{ picked.check.path }}</div>
+
+                      <template v-if="picked.check.problems?.length">
+                        <p>这个位置不能用：</p>
+                        <ul class="choice-problems">
+                          <li v-for="problem in picked.check.problems" :key="problem">{{ problem }}</li>
+                        </ul>
+                        <div class="setting-actions">
+                          <button :disabled="working" @click="resetChoice">知道了</button>
+                        </div>
+                      </template>
+
+                      <template v-else-if="picked.check.hasLibrary">
+                        <p>
+                          那里已经有一个存档库：{{ picked.check.gameCount }} 款游戏，{{ picked.check.snapshotCount }}
+                          份存档。改用它之后，现在这个库里的东西原地留着，不会被删。
+                        </p>
+                        <div class="setting-actions">
+                          <button class="primary" :disabled="working" @click="confirmChange">改用这个库</button>
+                          <button :disabled="working" @click="resetChoice">取消</button>
+                        </div>
+                      </template>
+
+                      <template v-else>
+                        <p v-if="!picked.check.empty">
+                          那里已经有别的文件。存档库会和它们放在同一个文件夹里，不会动它们。
+                        </p>
+                        <div class="choice-options">
+                          <label v-if="canMigrate">
+                            <input v-model="choice" type="radio" :value="MODE_MIGRATE" />
+                            <span>{{
+                              storage?.count
+                                ? `把现有的 ${storage.count} 份存档搬过去`
+                                : '把现在的游戏列表带过去'
+                            }}</span>
+                          </label>
+                          <label>
+                            <input v-model="choice" type="radio" :value="MODE_SWITCH" />
+                            <span>
+                              新位置从空开始
+                              <template v-if="canMigrate">，现在的存档留在原处，不会被删</template>
+                            </span>
+                          </label>
+                        </div>
+                        <div class="setting-actions">
+                          <button class="primary" :disabled="working" @click="confirmChange">确定</button>
+                          <button :disabled="working" @click="resetChoice">取消</button>
+                        </div>
+                      </template>
+                    </div>
+
+                    <!-- 添加位置的确认区 -->
+                    <div v-else-if="picked?.kind === 'add'" ref="choicePanel" class="choice">
+                      <div class="choice-path selectable">{{ picked.check.path }}</div>
+                      <template v-if="picked.check.problems?.length">
+                        <p>这个位置不能用：</p>
+                        <ul class="choice-problems">
+                          <li v-for="problem in picked.check.problems" :key="problem">{{ problem }}</li>
+                        </ul>
+                        <div class="setting-actions">
+                          <button :disabled="working" @click="resetChoice">知道了</button>
+                        </div>
+                      </template>
+                      <template v-else>
+                        <p v-if="!picked.check.empty">
+                          那里已经有别的文件。游戏的备份存档会放在它的 snapshots
+                          文件夹里，按游戏分文件夹，不会动其他文件。
+                        </p>
+                        <p v-else>现在不会在那儿建任何东西，第一次有游戏的备份放进去时才建文件夹。</p>
+                        <div class="setting-actions">
+                          <button class="primary" :disabled="working" @click="confirmAdd">添加</button>
+                          <button :disabled="working" @click="resetChoice">取消</button>
+                        </div>
+                      </template>
+                    </div>
+
+                    <!-- 移除位置的确认区 -->
+                    <div v-else-if="removing" ref="choicePanel" class="choice">
+                      <div class="choice-path selectable">{{ removing.path }}</div>
+                      <p v-if="removing.default">
+                        只从这个列表里去掉，不删那儿的任何文件。之后新游戏的备份默认存到主位置。
+                      </p>
+                      <p v-else>只从这个列表里去掉，不删那儿的任何文件，以后还能再添加回来。</p>
                       <div class="setting-actions">
-                        <button class="primary" :disabled="working" @click="confirmChange">确定</button>
+                        <button class="primary" :disabled="working" @click="confirmRemove">移除</button>
                         <button :disabled="working" @click="resetChoice">取消</button>
                       </div>
-                    </template>
-                  </div>
+                    </div>
+                  </template>
                 </div>
               </div>
             </template>
