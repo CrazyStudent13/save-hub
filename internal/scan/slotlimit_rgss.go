@@ -19,7 +19,7 @@ const (
 )
 
 // rgssScriptArchive 找 Data 目录下的脚本存档（XP .rxdata / VX .rvdata / VX Ace .rvdata2）。
-// 只认 Data 里的标准文件；加密成 Game.rgss3a 的游戏没有明文脚本，返回空串。
+// 只认 Data 里的标准明文文件；加密归档由 rgssArchiveSlotLimit 处理。
 func rgssScriptArchive(installDir string) string {
 	dataDir := filepath.Join(installDir, "Data")
 	if !isDir(dataDir) {
@@ -60,12 +60,28 @@ func rgssSlotLimit(archive string) int {
 	return rgssSlotLimitFromSource(src)
 }
 
+func rgssArchiveSlotLimit(installDir string) int {
+	data := readRGSSEncryptedScripts(installDir)
+	if len(data) == 0 {
+		return 0
+	}
+	src, err := readRGSSCriptsBytes(data)
+	if err != nil {
+		return 0
+	}
+	return rgssSlotLimitFromSource(src)
+}
+
 // readRGSSCripts 解析 Ruby Marshal 格式的脚本存档，把每段 zlib 压缩的脚本按顺序解出来。
 func readRGSSCripts(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
+	return readRGSSCriptsBytes(data)
+}
+
+func readRGSSCriptsBytes(data []byte) (string, error) {
 	value, err := parseRubyMarshal(data)
 	if err != nil {
 		return "", err
