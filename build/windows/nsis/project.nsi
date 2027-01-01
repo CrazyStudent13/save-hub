@@ -1,4 +1,4 @@
-Unicode true
+﻿Unicode true
 
 ####
 ## Please note: Template replacements don't work in this file. They are provided with default defines like
@@ -65,7 +65,8 @@ ManifestDPIAware true
 
 !insertmacro MUI_UNPAGE_INSTFILES # Uninstalling page
 
-!insertmacro MUI_LANGUAGE "English" # Set the Language of the installer
+!insertmacro MUI_LANGUAGE "SimpChinese" # 简体中文放第一位：系统语言是中文时向导默认中文。
+!insertmacro MUI_LANGUAGE "English" # 英语兜底。
 
 ## The following two statements can be used to sign the installer and the uninstaller. The path to the binaries are provided in %1
 #!uninstfinalize 'signtool --file "%1"'
@@ -107,7 +108,23 @@ Section "uninstall"
 
     RMDir /r "$AppData\${PRODUCT_EXECUTABLE}" # Remove the WebView2 DataPath
 
-    RMDir /r $INSTDIR
+    # 只删程序本体和卸载器。存档数据默认就在旁边的 data 文件夹（便携模式）：
+    # 卸载时询问要保留还是连数据一起清空，删哪里都把路径写明白，不让用户一卸载就莫名丢存档库。
+    Delete "$INSTDIR\${PRODUCT_EXECUTABLE}"
+    Delete "$INSTDIR\uninstall.exe"
+    IfFileExists "$INSTDIR\data\*.*" askWipe removeEmptyDir
+    askWipe:
+        MessageBox MB_YESNO "检测到存档数据（data 文件夹）。$\r$\n$\r$\n选「是」会清空整个目录：$INSTDIR（含存档数据，不可恢复）。$\r$\n选「否」只卸载程序，存档数据原样保留。" IDYES wipeAll IDNO keepData
+    wipeAll:
+        RMDir /r "$INSTDIR"
+        Goto afterData
+    keepData:
+        MessageBox MB_OK "你的存档数据保存在：$\r$\n$INSTDIR\data$\r$\n卸载后已原样保留；确认不再需要时，可手动删除这个文件夹。"
+        RMDir "$INSTDIR"
+        Goto afterData
+    removeEmptyDir:
+        RMDir "$INSTDIR"
+    afterData:
 
     Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"
     Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"

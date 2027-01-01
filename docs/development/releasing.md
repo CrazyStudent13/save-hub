@@ -74,6 +74,19 @@ docs/releases/v0.1.0.md
 
 5. 在 `dev` 提交发版提交，首行 `release: vX.Y.Z（YYYY-MM-DD）`，详情分条放正文。需要发到主分支时，用 `--no-ff` 把 `dev` 合入 `master`，在合并提交上打 annotated tag `vX.Y.Z`，然后回到 `dev`。推送只在用户明确要求时执行；推送后的问题走下一个 patch，不改写历史。完整操作见 `.agents/skills/release/SKILL.md`。
 
+## 打安装包
+
+前置条件：开发机装有 NSIS（`winget install NSIS.NSIS`；`makensis` 默认不进 PATH，运行时要把 `C:\Program Files (x86)\NSIS` 加进 PATH）。每用户安装、简体中文向导、WebView2 缺失时静默安装、卸载保留 `data` 数据文件夹，这些都由 `build/windows/nsis/project.nsi` 和 `wails_tools.nsh` 负责；版本号来自 `config.yml` 的 `info`（改过就先跑 `wails3 task common:update:build-assets`）。
+
+```sh
+$env:Path = "C:\Program Files (x86)\NSIS;$env:Path"
+wails3 task windows:package INSTALL_SCOPE=user
+```
+
+产物是 `bin\save-hub-amd64-installer.exe`（每用户安装到 `%LOCALAPPDATA%\Programs\SaveHub`，不需要管理员权限）。要整台机器安装（Program Files、需要 UAC），把 `INSTALL_SCOPE` 换成 `machine`。
+
+发布前在真实系统上装一遍、用一遍、卸一遍：安装时不要把目录选到已有存档库的文件夹（程序文件会写进库里）；卸载时检测到 `data` 数据文件夹会询问：保留（弹窗告知位置）还是清空整个目录。安装包未签名，首次运行会有 SmartScreen 警告，消除它需要代码签名证书（`wails3 task windows:sign:installer`，目前没有证书）。
+
 ## 本地预览
 
 ```sh
