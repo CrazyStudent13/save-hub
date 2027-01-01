@@ -11,6 +11,7 @@ defineProps<{
     | 'folder'
     | 'folder-plus'
     | 'more'
+    | 'pencil'
     | 'restore'
     | 'restore-file'
     | 'sparkle'
@@ -58,6 +59,7 @@ defineProps<{
       <circle cx="8" cy="8" r="1" fill="currentColor" stroke="none" />
       <circle cx="12.6" cy="8" r="1" fill="currentColor" stroke="none" />
     </template>
+    <path v-else-if="name === 'pencil'" d="M11.3 2.6a2 2 0 0 1 2.8 2.8L5.6 13.9l-3.8 1 1-3.8z" />
     <template v-else-if="name === 'restore'">
       <path d="M2.8 6.6h6.6a3.3 3.3 0 0 1 0 6.6H6.4" />
       <path d="M5 4 2.6 6.6 5 9.2" />

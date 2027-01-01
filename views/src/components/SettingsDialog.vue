@@ -10,6 +10,7 @@ import { nameLanguage, setNameLanguage } from '../displayLanguage'
 import DialogFrame from './DialogFrame.vue'
 import FilterDropdown from './FilterDropdown.vue'
 import FoldPanel from './FoldPanel.vue'
+import UiIcon from './UiIcon.vue'
 import AccountPanel from '../auth/AccountPanel.vue'
 
 export type SettingsPage = 'storage' | 'appearance' | 'ai' | 'sync' | 'account' | 'about'
@@ -425,10 +426,26 @@ const siteHost = computed(() => {
                   <div class="setting-group">
                     <div class="setting-label">存放位置</div>
                     <div class="setting-value">
-                      <div class="setting-path selectable">{{ storage?.root }}</div>
-                      <div class="setting-actions">
-                        <button :disabled="working || !storage?.root" @click="openLibrary">打开文件夹</button>
-                        <button :disabled="working || !canChangeDir" @click="pickDir">更改位置…</button>
+                      <div class="path-line">
+                        <span class="setting-path selectable">{{ storage?.root }}</span>
+                        <button
+                          class="icon"
+                          :disabled="working || !storage?.root"
+                          title="打开文件夹"
+                          aria-label="打开文件夹"
+                          @click="openLibrary"
+                        >
+                          <UiIcon name="folder" />
+                        </button>
+                        <button
+                          class="icon"
+                          :disabled="working || !canChangeDir"
+                          title="更改位置…"
+                          aria-label="更改位置"
+                          @click="pickDir"
+                        >
+                          <UiIcon name="pencil" />
+                        </button>
                       </div>
                       <p v-if="settings?.dataDirFixed" class="setting-hint">
                         这个位置是启动时指定的，不能在这里更改。
@@ -508,8 +525,28 @@ const siteHost = computed(() => {
                     <div class="setting-label">存放位置</div>
                     <div class="setting-value">
                       <template v-if="gamesDir?.path">
-                        <div class="setting-path selectable" :class="{ missing: gamesDir.missing }">
-                          {{ gamesDir.path }}
+                        <div class="path-line">
+                          <span class="setting-path selectable" :class="{ missing: gamesDir.missing }">
+                            {{ gamesDir.path }}
+                          </span>
+                          <button
+                            class="icon"
+                            :disabled="working"
+                            title="打开文件夹"
+                            aria-label="打开文件夹"
+                            @click="openGamesDir"
+                          >
+                            <UiIcon name="folder" />
+                          </button>
+                          <button
+                            class="icon"
+                            :disabled="working"
+                            title="更改位置…"
+                            aria-label="更改位置"
+                            @click="pickGamesDir"
+                          >
+                            <UiIcon name="pencil" />
+                          </button>
                         </div>
                         <div class="setting-hint">
                           {{
@@ -520,13 +557,8 @@ const siteHost = computed(() => {
                                 : '还没有游戏放进来'
                           }}
                         </div>
-                        <div class="setting-actions">
-                          <button :disabled="working" @click="openGamesDir">打开文件夹</button>
-                          <button :disabled="working" @click="pickGamesDir">更改位置…</button>
-                        </div>
                       </template>
                       <template v-else>
-                        <div class="setting-hint">还没设置。</div>
                         <div class="setting-actions">
                           <button :disabled="working" @click="pickGamesDir">选择位置…</button>
                         </div>
@@ -558,14 +590,30 @@ const siteHost = computed(() => {
                               {{ loc.main ? mainLocationLabel : loc.path }}
                             </span>
                             <span v-if="loc.default" class="badge">默认</span>
+                            <button
+                              v-if="!loc.main"
+                              class="icon"
+                              :disabled="working || !loc.path"
+                              title="打开文件夹"
+                              aria-label="打开文件夹"
+                              @click="openLocation(loc)"
+                            >
+                              <UiIcon name="folder" />
+                            </button>
+                            <button
+                              v-if="loc.default"
+                              class="icon"
+                              :disabled="working"
+                              title="更改位置…"
+                              aria-label="更改位置"
+                              @click="pickSavesDir"
+                            >
+                              <UiIcon name="pencil" />
+                            </button>
                           </div>
                           <div class="setting-hint">{{ locationSummary(loc) }}</div>
                           <div v-if="loc.missing" class="setting-error">这个位置现在打不开，可能盘没插上。</div>
-                          <div class="setting-actions">
-                            <button v-if="!loc.main" :disabled="working || !loc.path" @click="openLocation(loc)">
-                              打开文件夹
-                            </button>
-                            <button v-if="loc.default" :disabled="working" @click="pickSavesDir">更改位置…</button>
+                          <div v-if="!loc.default || !loc.main" class="setting-actions">
                             <button v-if="!loc.default" :disabled="working" @click="makeDefault(loc)">设为默认</button>
                             <button v-if="!loc.main" class="danger" :disabled="working" @click="startRemove(loc)">
                               移除

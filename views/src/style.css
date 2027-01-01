@@ -1904,6 +1904,17 @@ button.row-title {
   color: var(--danger);
 }
 
+/* 路径和它自己的小动作（比如打开文件夹的图标）排一行；路径长了换行，图标跟着整块居中。 */
+.path-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.path-line .setting-path {
+  min-width: 0;
+}
+
 .setting-hint {
   color: var(--muted);
 }
