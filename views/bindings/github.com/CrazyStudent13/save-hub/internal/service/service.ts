@@ -262,6 +262,22 @@ export function MoveGame(gameID: string, locationID: string): $CancellablePromis
 }
 
 /**
+ * MoveInstallToGamesDir 把游戏 gameID 的本体文件夹搬进游戏位置。顺序固定，任何一步
+ * 失败原来的游戏都原封不动：
+ * 
+ *  1. 搬的期间不接备份、恢复和别的搬动（存档可能就在搬的文件夹里）。
+ *  2. 按规矩拒绝：没有安装目录、Steam 游戏、游戏在运行、已经在游戏位置里、安装目录
+ *     和游戏位置或任何存放位置互相包含、安装目录已经不在、目标盘放不下。
+ *  3. 复制到 <游戏位置>\<游戏名>，逐文件校验。
+ *  4. 记录改成新位置：安装目录、启动程序清单，装在旧安装目录里的存档路径一并改到新
+ *     前缀（槽位顺序不动，老备份照常恢复），旧路径记进 PrevPaths。
+ *  5. 记录写成功之后才删旧文件夹；删不干净只提醒。
+ */
+export function MoveInstallToGamesDir(gameID: string): $CancellablePromise<$models.MoveInstallResult> {
+    return $Call.ByID(198672400, gameID);
+}
+
+/**
  * OpenLink 用默认浏览器打开 links 里的一个网址。
  */
 export function OpenLink(key: string): $CancellablePromise<void> {

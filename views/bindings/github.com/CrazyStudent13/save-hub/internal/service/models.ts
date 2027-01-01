@@ -428,6 +428,11 @@ export interface GameView {
     "uploadable": boolean;
 
     /**
+     * 安装目录就在游戏位置里（默认 common），不用再搬
+     */
+    "inGamesDir": boolean;
+
+    /**
      * 不能同步资料的原因；能同步时为空
      */
     "uploadBlockReason": string;
@@ -594,6 +599,22 @@ export interface LocationView {
      * 所在磁盘的剩余字节数，查不到时为 -1
      */
     "free": number;
+}
+
+/**
+ * MoveInstallResult 是把一款游戏的本体搬进游戏位置之后的样子。
+ */
+export interface MoveInstallResult {
+    /**
+     * 搬过去之后的安装目录
+     */
+    "path": string;
+
+    /**
+     * 搬成功了，但旧文件夹没删干净之类的事
+     */
+    "warning": string;
+    "game": GameView;
 }
 
 /**

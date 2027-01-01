@@ -18,12 +18,22 @@ const props = defineProps<{
   slots: SaveLayoutState
   analyzing: Record<string, boolean>
   locations: LocationView[] // 所有存放位置，用来看这款游戏的位置现在打不打得开
+  moveProgress: number | null // 正在把游戏本体搬进游戏位置时的百分比，不搬时为 null
 }>()
 
 const isRegistry = computed(() => !!props.game.registryKey)
 const savePath = computed(() => (isRegistry.value ? `HKCU\\${props.game.registryKey}` : props.game.path))
 const extraSavePaths = computed(() => (isRegistry.value ? [] : props.game.extraPaths))
 const saveLocationLabel = computed(() => (isRegistry.value ? '注册表存档位置' : '原始存档位置'))
+// 能不能一键搬进游戏位置：有安装目录、不是 Steam 游戏、还没在里面、游戏没在运行、目录还在。
+const canMoveInstall = computed(
+  () =>
+    !!props.game.installDir &&
+    !props.game.steamAppId &&
+    !props.game.inGamesDir &&
+    props.game.running.length === 0 &&
+    props.game.installState !== 'uninstalled',
+)
 const rawSectionTitle = computed(() => (isRegistry.value ? '注册表存档' : '原始存档'))
 const localSummary = computed(() => {
   if (!props.game.present) return ''
@@ -51,6 +61,7 @@ const emit = defineEmits<{
   setLaunchExe: [] // 指定启动程序：记下以后点「启动」都运行哪个 exe
   setSaveDir: [] // 手动指定存档目录：嗅探按引擎猜的位置不对时，用户自己指一次
   moveBackup: [] // 把这款游戏的备份存档挪到别的存放位置
+  moveInstall: [] // 把这款游戏的本体一键搬进游戏位置（common）
   removeGame: []
   purgeGame: [] // 清空本地存档和备份，连同游戏记录一起删掉（不卸载游戏）
   clearKept: []
@@ -425,6 +436,15 @@ async function copyName() {
           >
             重新指定…
           </button>
+          <button
+            v-if="canMoveInstall"
+            :disabled="busy"
+            title="把整个游戏文件夹搬进游戏位置：先复制、逐文件校验，记录改好之后才删旧文件夹"
+            @click="emit('moveInstall')"
+          >
+            移到游戏位置…
+          </button>
+          <span v-if="moveProgress !== null" class="muted">正在搬动… {{ moveProgress }}%</span>
         </template>
         <span v-else-if="game.steamAppId" class="muted">通过 Steam 启动。</span>
         <template v-else>

@@ -371,12 +371,18 @@ function onKeydown(e: KeyboardEvent) {
 
 // 键盘监听挂在 window 上：点过的列表行不是可聚焦的元素，焦点还在 body 上，事件不会经过 .app。
 let offFileDrop: (() => void) | undefined
+let offInstallMove: (() => void) | undefined
+// 把游戏本体搬进游戏位置的进度百分比；不搬时为 null，详情页据此显示或隐藏。
+const moveProgress = ref<number | null>(null)
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('dragenter', onDragEnter)
   window.addEventListener('dragleave', onDragLeave)
   window.addEventListener('drop', onFileDragEnd)
   offFileDrop = Events.On('savehub:file-drop', onFileDrop)
+  offInstallMove = Events.On('savehub:install-move', (ev: { data?: unknown }) => {
+    moveProgress.value = typeof ev.data === 'number' ? ev.data : null
+  })
   initTheme()
   start()
   void initAuth()
@@ -391,6 +397,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('dragleave', onDragLeave)
   window.removeEventListener('drop', onFileDragEnd)
   offFileDrop?.()
+  offInstallMove?.()
   clearInterval(runningTimer)
 })
 
@@ -690,6 +697,31 @@ async function onSetSaveDir(game: Game) {
     await Service.SetGameSaveDir(game.id, path)
     return `已把「${gameDisplayName(game)}」的存档目录设为 ${path}`
   })
+}
+
+// 把游戏本体一键搬进游戏位置（common）：复制、逐文件校验、记录改好之后才删旧文件夹。
+// 搬动期间这款游戏不能备份、恢复；进度百分比由 Go 侧经事件推过来，详情页上显示。
+async function onMoveInstall(game: Game) {
+  const name = gameDisplayName(game)
+  if (!settings.value) settings.value = await Service.GetSettings().catch(() => null)
+  const target = settings.value?.gamesDir?.path || '游戏位置'
+  const answer = await ask({
+    title: `把「${name}」搬到游戏位置`,
+    message: `整个游戏文件夹会搬进游戏位置（${target}）：先复制、逐文件校验，记录改好之后才删旧文件夹。`,
+    note: '搬动期间这款游戏不能备份、恢复，不要关掉 SaveHub。桌面快捷方式会失效；个别游戏把安装路径写死在配置里，搬完可能要重装或修配置。大游戏可能要几分钟。',
+    confirmText: '搬过去',
+  })
+  if (answer === null) return
+  moveProgress.value = 0
+  try {
+    await run(async () => {
+      const result = await Service.MoveInstallToGamesDir(game.id)
+      const text = `已经把「${name}」搬到 ${result.path}`
+      return result.warning ? `${text}。${result.warning}` : `${text}。`
+    })
+  } finally {
+    moveProgress.value = null
+  }
 }
 
 // 把一款游戏的备份存档挪到别的存放位置。只有一个位置（或者别的都打不开）时，先引导去设置里添加。
@@ -1357,6 +1389,8 @@ async function onRestoreFile(file: string) {
           :slots="saveSlots"
           :analyzing="analyzing"
           :locations="locations"
+          :move-progress="moveProgress"
+          @move-install="selected && onMoveInstall(selected)"
           @sync="selected && onSync(selected)"
           @restore="(snap) => selected && onRestore(selected, snap)"
           @restore-file="(file) => selected && onRestoreSaveFile(selected, file)"
