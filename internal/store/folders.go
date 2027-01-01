@@ -30,6 +30,16 @@ func dataFolderName(g Game, taken map[string]bool) string {
 // folderKey 是比较文件夹名用的键：Windows 和 macOS 默认都不分大小写。
 func folderKey(name string) string { return strings.ToLower(name) }
 
+// CleanFolderName 把一个名字整理成能当文件夹用的名字：不许的字符换成空格、并掉连续空白、
+// 去掉两头的空白和点、超长截断。整理完不能用（空、Windows 保留名）返回空串，调用方自己换名字。
+func CleanFolderName(name string) string {
+	name = sanitizeFolderName(name)
+	if reservedName(name) {
+		return ""
+	}
+	return name
+}
+
 // sanitizeFolderName 把名字整理成 Windows 和 macOS 都能用的文件夹名。
 func sanitizeFolderName(name string) string {
 	name = strings.Map(func(r rune) rune {
