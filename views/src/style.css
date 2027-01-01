@@ -1900,6 +1900,10 @@ button.row-title {
   overflow-wrap: anywhere;
 }
 
+.setting-path.missing {
+  color: var(--danger);
+}
+
 .setting-hint {
   color: var(--muted);
 }

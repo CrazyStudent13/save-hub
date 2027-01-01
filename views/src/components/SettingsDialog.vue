@@ -103,17 +103,20 @@ async function saveUploadRules() {
 }
 
 // ---- 存储页 ----
-// 分两段折叠板：「游戏列表和记录」说的是存档库所在的位置（主位置），「备份存放位置」列出所有能放备份的位置。
-// 存放位置可以有好几个：主位置加上添加的，每款游戏的备份放在其中一个里。
-// 这里只读 settings.storage，改动都交给 Go 侧，做完由 App 重新取设置。
+// 分三段折叠板：「基础数据」是 SaveHub 自己的记录所在的位置，「游戏位置」是集中放游戏
+// 文件夹的地方（只认不搬），「存档位置」列出所有能放备份的位置。这里只读 settings，
+// 改动都交给 Go 侧，做完由 App 重新取设置（顺带嗅探一遍）。
 const storage = computed(() => props.settings?.storage)
 const locations = computed<LocationView[]>(() => storage.value?.locations ?? [])
+const gamesDir = computed(() => props.settings?.gamesDir)
 const libraryExpanded = ref(true)
+const gamesExpanded = ref(true)
 const locationsExpanded = ref(true)
 
 // 解释性的话放在折叠板标题旁的问号里（鼠标放上去才显示），页面本身只留要一眼看到的信息。
 const libraryHint = '游戏列表、备份记录、图标和 AI 解读缓存都放在这里。'
-const locationsHint = '新游戏的备份存到默认位置；要挪动某款游戏，在它的详情里点「移动到…」。'
+const gamesDirHint = '集中放游戏文件夹的地方，一个子文件夹算一款游戏。SaveHub 只认不搬：放进去的游戏下次嗅探时出现在列表里。'
+const savesHint = '所有游戏的备份集中放到这里；新游戏存到默认位置，要挪动某款游戏，在它的详情里点「移动到…」。'
 // 存档库所在的位置同时也是放备份的位置，列表里不再重复写它的路径（上面一段已经有）。
 const mainLocationLabel = '和游戏列表在同一个文件夹'
 
@@ -132,14 +135,14 @@ const canChangeDir = computed(() => !!props.settings && !props.settings.dataDirF
 const canMigrate = computed(() => !!storage.value)
 
 const working = ref(false)
-// 用户选了、还没确认的位置：换主位置（main）或添加新位置（add）。
-const picked = ref<{ kind: 'main' | 'add'; check: DataDirCheck } | null>(null)
+// 用户选了、还没确认的位置：换主位置（main）、添加新位置（add）或集中存档位置（saves）。
+const picked = ref<{ kind: 'main' | 'add' | 'saves'; check: DataDirCheck } | null>(null)
 const removing = ref<LocationView | null>(null) // 要移除、还没确认的位置
 const choice = ref<string>(MODE_MIGRATE)
 const failure = ref('')
 const notice = ref('')
-// 提示跟着动作所在的折叠板显示：换存档库位置的提示在上一段，位置列表的操作在下一段。
-type Fold = 'library' | 'locations'
+// 提示跟着动作所在的折叠板显示：三段各看各的，互不打扰。
+type Fold = 'library' | 'games' | 'locations'
 const statusFold = ref<Fold>('locations')
 
 function statusOf(fold: Fold): { error: boolean; text: string } {
@@ -149,6 +152,7 @@ function statusOf(fold: Fold): { error: boolean; text: string } {
   return { error: false, text: notice.value }
 }
 const libraryStatus = computed(() => statusOf('library'))
+const gamesStatus = computed(() => statusOf('games'))
 const locationsStatus = computed(() => statusOf('locations'))
 
 // 确认区出现在内容最下面，位置多了会被挤出视野：出来时滚到能看见的地方。
@@ -286,6 +290,69 @@ function openLibrary() {
   }
 }
 
+// 设游戏位置：选文件夹，合格就直接记下（Go 侧检查，不合格报原因）。
+// 设好之后 emit('changed')，App 会照新位置嗅探一遍，认出的游戏马上出现在列表里。
+async function pickGamesDir() {
+  resetChoice()
+  notice.value = ''
+  statusFold.value = 'games'
+  working.value = true
+  try {
+    const path = await Service.PickGamesDir()
+    if (!path) return
+    await Service.SetGamesDir(path)
+    notice.value = '游戏位置设好了，放进去的游戏马上会出现在列表里。'
+    emit('changed')
+  } catch (err) {
+    failure.value = errText(err)
+  } finally {
+    working.value = false
+  }
+}
+
+function openGamesDir() {
+  const dir = gamesDir.value?.path
+  if (dir) Service.OpenPath(dir).catch((err: unknown) => emit('error', errText(err)))
+}
+
+// 集中存档位置：选文件夹，接着检查那个位置，确认了才把所有备份搬过去。
+async function pickSavesDir() {
+  resetChoice()
+  notice.value = ''
+  statusFold.value = 'locations'
+  working.value = true
+  try {
+    const path = await Service.PickDataDir()
+    if (!path) return
+    picked.value = { kind: 'saves', check: await Service.CheckSavesDir(path) }
+  } catch (err) {
+    failure.value = errText(err)
+  } finally {
+    working.value = false
+  }
+}
+
+async function confirmSaves() {
+  const p = picked.value
+  if (!p) return
+  working.value = true
+  failure.value = ''
+  try {
+    const result = await Service.ChangeSavesDir(p.check.path)
+    notice.value = result.moved ? `备份已经集中到 ${p.check.path}。` : '存档位置没有变化。'
+    if (result.warning) notice.value += result.warning
+    picked.value = null
+    emit('changed')
+  } catch (err) {
+    // 中途停下时已经搬过去的部分也是新状态，界面照常刷新，原因摆在这一段里。
+    failure.value = errText(err)
+    picked.value = null
+    emit('changed')
+  } finally {
+    working.value = false
+  }
+}
+
 // ---- 外观页 ----
 // 单选框跟着设置走；设置还没取回来时不显示选中项，免得闪一个错的。
 const themePref = ref<ThemePref | ''>('')
@@ -354,7 +421,7 @@ const siteHost = computed(() => {
               </div>
               <template v-else>
                 <!-- 存档库所在的位置：游戏列表、备份记录、图标和 AI 解读缓存都在这里。 -->
-                <FoldPanel v-model:expanded="libraryExpanded" title="游戏列表和记录" :hint="libraryHint">
+                <FoldPanel v-model:expanded="libraryExpanded" title="基础数据" :hint="libraryHint">
                   <div class="setting-group">
                     <div class="setting-label">存放位置</div>
                     <div class="setting-value">
@@ -435,8 +502,48 @@ const siteHost = computed(() => {
                   </div>
                 </FoldPanel>
 
-                <!-- 备份存放位置：每个位置一段，路径、概况和它的按钮，不加框，和上面的设置项一个样子。主位置排第一个。 -->
-                <FoldPanel v-model:expanded="locationsExpanded" title="备份存放位置" :hint="locationsHint">
+                <!-- 游戏位置：集中放游戏文件夹的地方，只认不搬。 -->
+                <FoldPanel v-model:expanded="gamesExpanded" title="游戏位置" :hint="gamesDirHint">
+                  <div class="setting-group">
+                    <div class="setting-label">存放位置</div>
+                    <div class="setting-value">
+                      <template v-if="gamesDir?.path">
+                        <div class="setting-path selectable" :class="{ missing: gamesDir.missing }">
+                          {{ gamesDir.path }}
+                        </div>
+                        <div class="setting-hint">
+                          {{
+                            gamesDir.missing
+                              ? '这个文件夹现在打不开，可能盘没插上。'
+                              : gamesDir.games
+                                ? `${gamesDir.games} 款游戏`
+                                : '还没有游戏放进来'
+                          }}
+                        </div>
+                        <div class="setting-actions">
+                          <button :disabled="working" @click="openGamesDir">打开文件夹</button>
+                          <button :disabled="working" @click="pickGamesDir">更改位置…</button>
+                        </div>
+                      </template>
+                      <template v-else>
+                        <div class="setting-hint">还没设置。</div>
+                        <div class="setting-actions">
+                          <button :disabled="working" @click="pickGamesDir">选择位置…</button>
+                        </div>
+                      </template>
+                      <p
+                        v-if="gamesStatus.text"
+                        class="setting-hint"
+                        :class="{ 'setting-error': gamesStatus.error }"
+                      >
+                        {{ gamesStatus.text }}
+                      </p>
+                    </div>
+                  </div>
+                </FoldPanel>
+
+                <!-- 存档位置：每个位置一段，路径、概况和它的按钮，不加框，和上面的设置项一个样子。默认位置排第一个。 -->
+                <FoldPanel v-model:expanded="locationsExpanded" title="存档位置" :hint="savesHint">
                   <div class="setting-group">
                     <div class="setting-label">位置列表</div>
                     <div class="setting-value">
@@ -454,13 +561,11 @@ const siteHost = computed(() => {
                           </div>
                           <div class="setting-hint">{{ locationSummary(loc) }}</div>
                           <div v-if="loc.missing" class="setting-error">这个位置现在打不开，可能盘没插上。</div>
-                          <div
-                            v-if="!loc.main || !loc.default"
-                            class="setting-actions"
-                          >
+                          <div class="setting-actions">
                             <button v-if="!loc.main" :disabled="working || !loc.path" @click="openLocation(loc)">
                               打开文件夹
                             </button>
+                            <button v-if="loc.default" :disabled="working" @click="pickSavesDir">更改位置…</button>
                             <button v-if="!loc.default" :disabled="working" @click="makeDefault(loc)">设为默认</button>
                             <button v-if="!loc.main" class="danger" :disabled="working" @click="startRemove(loc)">
                               移除
@@ -499,6 +604,31 @@ const siteHost = computed(() => {
                           <p v-else>现在不会在那儿建任何东西，第一次有游戏的备份放进去时才建文件夹。</p>
                           <div class="setting-actions">
                             <button class="primary" :disabled="working" @click="confirmAdd">添加</button>
+                            <button :disabled="working" @click="resetChoice">取消</button>
+                          </div>
+                        </template>
+                      </div>
+
+                      <!-- 集中存档位置的确认区 -->
+                      <div v-else-if="picked?.kind === 'saves'" ref="choicePanel" class="choice">
+                        <div class="choice-path selectable">{{ picked.check.path }}</div>
+                        <template v-if="picked.check.problems?.length">
+                          <p>这个位置不能用：</p>
+                          <ul class="choice-problems">
+                            <li v-for="problem in picked.check.problems" :key="problem">{{ problem }}</li>
+                          </ul>
+                          <div class="setting-actions">
+                            <button :disabled="working" @click="resetChoice">知道了</button>
+                          </div>
+                        </template>
+                        <template v-else>
+                          <p>
+                            把所有游戏的备份集中到这个文件夹：每一份都复制过去并校验，记录改好之后才删旧文件，
+                            其他位置会从名单里去掉。搬的期间不要关闭 SaveHub。
+                          </p>
+                          <p v-if="picked.check.snapshotCount">现在有 {{ picked.check.snapshotCount }} 份存档要搬。</p>
+                          <div class="setting-actions">
+                            <button class="primary" :disabled="working" @click="confirmSaves">集中</button>
                             <button :disabled="working" @click="resetChoice">取消</button>
                           </div>
                         </template>
