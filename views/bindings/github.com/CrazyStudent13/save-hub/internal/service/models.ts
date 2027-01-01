@@ -448,6 +448,26 @@ export interface GameView {
      * gamemode 的判断：online=纯网游，hybrid=单机为主带在线模式，空=普通单机/未列入
      */
     "playMode": string;
+
+    /**
+     * 备份存放在哪个位置：空是主位置，否则是 Storage().Locations 里的 ID
+     */
+    "locationId": string;
+
+    /**
+     * 那个位置的路径；还没有备份的游戏显示的是下次备份默认去的位置
+     */
+    "locationPath": string;
+
+    /**
+     * 这个位置是不是默认位置（新游戏的备份都先存到那儿）
+     */
+    "locationDefault": boolean;
+
+    /**
+     * 这款游戏的备份文件夹：<位置>\snapshots\<游戏文件夹>；还没备份过时为空
+     */
+    "backupDir": string;
 }
 
 /**
@@ -511,6 +531,68 @@ export interface LaunchResult {
      * 安装目录顶层能选的程序，最像主程序的在前，给玩家挑
      */
     "exes": string[] | null;
+}
+
+/**
+ * LocationView 是一个存放位置的概况。
+ */
+export interface LocationView {
+    /**
+     * 空：主位置（存档库所在的地方）
+     */
+    "id": string;
+    "path": string;
+
+    /**
+     * 是不是主位置
+     */
+    "main": boolean;
+
+    /**
+     * 新游戏的备份默认存到这儿
+     */
+    "default": boolean;
+
+    /**
+     * 这个位置现在打不开（盘没插上之类），放在那儿的备份暂时用不了
+     */
+    "missing": boolean;
+
+    /**
+     * 把备份放在这里的游戏数
+     */
+    "games": number;
+
+    /**
+     * 备份份数
+     */
+    "count": number;
+
+    /**
+     * 备份文件占的字节
+     */
+    "used": number;
+
+    /**
+     * 所在磁盘的剩余字节数，查不到时为 -1
+     */
+    "free": number;
+}
+
+/**
+ * MoveResult 是把一款游戏的备份存档挪到别的存放位置之后的样子。
+ */
+export interface MoveResult {
+    /**
+     * 搬过去的备份份数；还没有备份的游戏是 0
+     */
+    "moved": number;
+
+    /**
+     * 挪成功了，但有旧位置的文件没删干净之类的事
+     */
+    "warning": string;
+    "storage": StorageInfo;
 }
 
 /**
@@ -782,23 +864,24 @@ export interface SteamLibraryPushResult {
 }
 
 /**
- * StorageInfo 是应用自己的存储目录的概况。
+ * StorageInfo 是应用自己的存储目录的概况。Count 和 Used 是所有存放位置加起来的；
+ * Root 和 Free 说的是主位置（索引所在的地方），每个位置各自的情况在 Locations 里。
  */
 export interface StorageInfo {
     "root": string;
 
     /**
-     * 快照份数
+     * 快照份数，所有位置加起来
      */
     "count": number;
 
     /**
-     * 快照文件总共占的字节
+     * 快照文件总共占的字节，所有位置加起来
      */
     "used": number;
 
     /**
-     * 所在磁盘的剩余字节数，查不到时为 -1
+     * 主位置所在磁盘的剩余字节数，查不到时为 -1
      */
     "free": number;
 
@@ -806,4 +889,9 @@ export interface StorageInfo {
      * 要一直挂着的提醒，比如库是更新版本建的、这次只能看；正常时为空
      */
     "notice": string;
+
+    /**
+     * 所有存放位置，主位置排第一个
+     */
+    "locations": LocationView[] | null;
 }

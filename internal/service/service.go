@@ -136,9 +136,13 @@ type GameView struct {
 	UploadBlockReason string            `json:"uploadBlockReason"` // 不能同步资料的原因；能同步时为空
 	LocalSize         int64             `json:"localSize"`
 	LocalFiles        int               `json:"localFiles"`
-	LocalTime         string            `json:"localTime"` // 最近一次改动的时间，目录里没有文件时为空
-	Running           []string          `json:"running"`   // 对得上的进程名；空表示没查到在运行
-	PlayMode          string            `json:"playMode"`  // gamemode 的判断：online=纯网游，hybrid=单机为主带在线模式，空=普通单机/未列入
+	LocalTime         string            `json:"localTime"`       // 最近一次改动的时间，目录里没有文件时为空
+	Running           []string          `json:"running"`         // 对得上的进程名；空表示没查到在运行
+	PlayMode          string            `json:"playMode"`        // gamemode 的判断：online=纯网游，hybrid=单机为主带在线模式，空=普通单机/未列入
+	LocationID        string            `json:"locationId"`      // 备份存放在哪个位置：空是主位置，否则是 Storage().Locations 里的 ID
+	LocationPath      string            `json:"locationPath"`    // 那个位置的路径；还没有备份的游戏显示的是下次备份默认去的位置
+	LocationDefault   bool              `json:"locationDefault"` // 这个位置是不是默认位置（新游戏的备份都先存到那儿）
+	BackupDir         string            `json:"backupDir"`       // 这款游戏的备份文件夹：<位置>\snapshots\<游戏文件夹>；还没备份过时为空
 }
 
 // SnapshotView 是给前端看的一份快照。
@@ -738,6 +742,7 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 	v.UploadBlockReason = s.uploadBlockReason(g)
 	v.Uploadable = v.UploadBlockReason == ""
 	v.Running = s.running(g, procs)
+	v.LocationID, v.LocationPath, v.LocationDefault, v.BackupDir = s.gameLocation(g)
 
 	snaps := slices.Clone(g.Snapshots)
 	slices.SortStableFunc(snaps, func(a, b store.Snapshot) int { return b.CreatedAt.Compare(a.CreatedAt) })
@@ -745,6 +750,24 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 		v.Snapshots = append(v.Snapshots, s.snapshotView(g, snap))
 	}
 	return v
+}
+
+// gameLocation 说清一款游戏的备份放在哪儿：位置 ID、路径、是不是默认位置，以及它的备份文件夹。
+// 还没有备份的游戏按「下次备份会去的位置」（默认位置）说。
+func (s *Service) gameLocation(g store.Game) (id, path string, isDefault bool, backupDir string) {
+	lib := s.store.Library()
+	id = g.Location
+	if id == "" && len(g.Snapshots) == 0 {
+		id = lib.DefaultLocation
+	}
+	path, _ = s.store.LocationPath(id)
+	isDefault = id == lib.DefaultLocation
+	if g.DataFolder != "" {
+		if root, ok := s.store.LocationPath(g.Location); ok {
+			backupDir = filepath.Join(root, "snapshots", g.DataFolder)
+		}
+	}
+	return id, path, isDefault, backupDir
 }
 
 func (s *Service) snapshotView(g store.Game, snap store.Snapshot) SnapshotView {
@@ -832,8 +855,10 @@ func (s *Service) checkSaveDir(dir string) error {
 	if filepath.Dir(dir) == dir {
 		return errors.New("不能把整个盘当成一款游戏的存档目录")
 	}
-	if overlaps(s.store.Root(), dir) {
-		return errors.New("存档目录不能和 SaveHub 自己的存储目录重叠")
+	for _, root := range s.storageRoots() {
+		if overlaps(root, dir) {
+			return errors.New("存档目录不能和 SaveHub 自己的存放位置重叠")
+		}
 	}
 	for _, root := range s.systemRoots() {
 		if root != "" && (scan.NormPath(dir) == scan.NormPath(root) || within(dir, root)) {

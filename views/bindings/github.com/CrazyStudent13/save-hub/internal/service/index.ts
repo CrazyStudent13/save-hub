@@ -29,6 +29,8 @@ export type {
     InfoPushResult,
     InfoPushView,
     LaunchResult,
+    LocationView,
+    MoveResult,
     PurgeGameResult,
     RefreshResult,
     RestoreResult,

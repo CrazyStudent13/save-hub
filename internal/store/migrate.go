@@ -181,7 +181,8 @@ func (s *Store) intoGameFolder(g Game, id string) {
 	if g.DataFolder == "" {
 		return
 	}
-	from, to := flatSnapshotPath(s.root, id), SnapshotPath(s.root, g, id)
+	root := s.rootOf(g)
+	from, to := flatSnapshotPath(root, id), SnapshotPath(root, g, id)
 	if !isDir(from) || isDir(to) {
 		return
 	}

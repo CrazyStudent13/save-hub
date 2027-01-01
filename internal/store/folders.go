@@ -27,17 +27,6 @@ func dataFolderName(g Game, taken map[string]bool) string {
 	return name
 }
 
-// takenFolders 列出 l 里已经有快照文件夹的游戏占用的名字；skip 那款游戏自己不算。
-func takenFolders(l *Library, skip string) map[string]bool {
-	taken := map[string]bool{}
-	for _, g := range l.Games {
-		if g.ID != skip && g.DataFolder != "" {
-			taken[folderKey(g.DataFolder)] = true
-		}
-	}
-	return taken
-}
-
 // folderKey 是比较文件夹名用的键：Windows 和 macOS 默认都不分大小写。
 func folderKey(name string) string { return strings.ToLower(name) }
 
@@ -107,14 +96,15 @@ func flatSnapshotPath(root, id string) string { return filepath.Join(root, snaps
 func flatZipPath(root, id string) string      { return flatSnapshotPath(root, id) + ".zip" }
 
 // SnapshotDir 返回一份快照的目录：里面的文件就是当时存档目录里的文件。
-// 新位置优先；还没挪进游戏文件夹的旧快照仍在平铺位置，就返回那里；两边都没有时返回新位置，
-// 调用方照旧按「丢失」处理。
+// 快照放在这款游戏自己的存放位置里；新位置优先，还没挪进游戏文件夹的旧快照仍在平铺位置，
+// 就返回那里；两边都没有时返回新位置，调用方照旧按「丢失」处理。
 func (s *Store) SnapshotDir(g Game, id string) string {
-	nested := SnapshotPath(s.root, g, id)
+	root := s.rootOf(g)
+	nested := SnapshotPath(root, g, id)
 	if g.DataFolder == "" || isDir(nested) {
 		return nested
 	}
-	flat := flatSnapshotPath(s.root, id)
+	flat := flatSnapshotPath(root, id)
 	if isDir(flat) {
 		return flat
 	}
@@ -122,8 +112,8 @@ func (s *Store) SnapshotDir(g Game, id string) string {
 }
 
 // TempDirFor 新建一个临时文件夹，用来接从游戏 g 的本地存档复制出来的东西。
-// 建在放 g 的快照的 snapshots 目录里：之后 AddSnapshot 把它改名换进正式位置时就不会跨盘
-// （跨盘改名会失败）。调用方负责删掉它。
+// 建在这款游戏下次备份要去的那个位置的 snapshots 目录里：之后 AddSnapshot 把它改名换进
+// 正式位置时就在同一个盘上（跨盘改名会失败）。调用方负责删掉它。
 func (s *Store) TempDirFor(g Game) (string, error) {
 	if s.err != nil {
 		return "", s.err
@@ -131,15 +121,37 @@ func (s *Store) TempDirFor(g Game) (string, error) {
 	if s.readOnly != nil {
 		return "", s.readOnly
 	}
-	return os.MkdirTemp(s.SnapshotsDir(), tempPrefix+"*")
+	s.mu.Lock()
+	root, err := targetRoot(&s.lib, s.root, g)
+	s.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(root, snapshotsDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("存放位置 %s 打不开：%w", root, err)
+	}
+	return os.MkdirTemp(dir, tempPrefix+"*")
 }
 
-// removeFiles 删掉一份快照的目录和元数据，新旧两处位置都清，顺带清掉旧版留下的 zip 包。
-// 删不掉的留着当孤儿文件，不影响索引。
+// RemoveSnapshotFiles 删掉 root 下一份快照的目录和元数据，新旧两处位置都清，
+// 顺带清掉旧版留下的 zip 包。返回第一处删不掉的地方；删不掉的留着当孤儿文件，不影响索引。
+func RemoveSnapshotFiles(root string, g Game, id string) error {
+	for _, p := range []string{
+		SnapshotPath(root, g, id),
+		MetaPath(root, g, id),
+		flatSnapshotPath(root, id),
+		flatSnapshotPath(root, id) + ".json",
+		flatZipPath(root, id),
+	} {
+		if err := os.RemoveAll(p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// removeFiles 删掉游戏 g 的一份快照在它自己存放位置里的文件。
 func (s *Store) removeFiles(g Game, id string) {
-	os.RemoveAll(SnapshotPath(s.root, g, id))
-	os.Remove(MetaPath(s.root, g, id))
-	os.RemoveAll(flatSnapshotPath(s.root, id))
-	os.Remove(flatSnapshotPath(s.root, id) + ".json")
-	os.Remove(flatZipPath(s.root, id))
+	_ = RemoveSnapshotFiles(s.rootOf(g), g, id)
 }

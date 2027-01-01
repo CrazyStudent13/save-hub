@@ -55,29 +55,58 @@ func (s *Service) PickDataDir() (string, error) {
 	return s.pickFolder("选择备份的存放位置", filepath.VolumeName(start)+string(filepath.Separator))
 }
 
-// CheckDataDir 检查 path 能不能当存放位置，顺带把它此刻的情况报给界面：
+// CheckDataDir 检查 path 能不能当主位置（「更改位置…」用），顺带把它此刻的情况报给界面：
 // 那里是不是已经有一个库、是不是空的、还剩多少空间。problems 里是拒绝的理由，界面照着提示就行。
 func (s *Service) CheckDataDir(path string) (DataDirCheck, error) {
+	c := s.checkStoragePath(path)
+	if info, err := os.Stat(c.Path); err != nil || !info.IsDir() {
+		return c, nil // 那儿没有文件夹，也就谈不上有没有库
+	}
+	if lib, err := store.ReadIndex(c.Path); err == nil {
+		c.HasLibrary = true
+		for _, g := range lib.Games {
+			c.GameCount++
+			c.SnapshotCount += len(g.Snapshots)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		c.Problems = append(c.Problems, "那里的存档库索引已经损坏，换个文件夹，或者先把 library.json 挪走")
+	} else if !c.Empty {
+		if _, err := os.Stat(store.SnapshotsPath(c.Path)); err == nil {
+			c.Problems = append(c.Problems, "那里已经有一个 snapshots 文件夹却没有存档库，换一个文件夹")
+		}
+	}
+	return c, nil
+}
+
+// checkStoragePath 做每个存放位置都要过的检查：路径完整、不是盘符根目录、不和别的存放位置
+// 或任何一款游戏的存档目录互相包含、不是系统文件夹、写得进去；顺带报上是否为空和剩余空间。
+// 拒绝的理由都收在 problems 里，不一个个提前返回，界面一次说清。
+func (s *Service) checkStoragePath(path string) DataDirCheck {
 	c := DataDirCheck{Free: -1, Problems: []string{}}
 	path = filepath.Clean(strings.TrimSpace(path))
 	c.Path = path
 	if path == "" || path == "." || !filepath.IsAbs(path) {
 		c.Problems = append(c.Problems, "请选择一个完整的路径")
-		return c, nil
+		return c
 	}
 	if filepath.Dir(path) == path {
 		// 盘符根目录直接拒绝，不去试它写不写得进去。
 		c.Problems = append(c.Problems, "不能直接放在盘符根目录下，选一个文件夹")
-		return c, nil
+		return c
 	}
 
-	cur := s.store.Root()
-	if cur != "" {
+	// 和现有的存放位置不能重合，也不能互相包含。
+	if cur := s.store.Root(); cur != "" {
 		if sameDir(path, cur) {
 			c.SameAsCurrent = true
 			c.Problems = append(c.Problems, "这里就是现在存放的位置")
 		} else if overlaps(path, cur) {
 			c.Problems = append(c.Problems, "它和现在存放的位置互相包含，换一个不相干的文件夹")
+		}
+	}
+	for _, loc := range s.store.Library().Locations {
+		if sameDir(path, loc.Path) || overlaps(path, loc.Path) {
+			c.Problems = append(c.Problems, fmt.Sprintf("它和添加过的存放位置 %s 互相包含，换一个不相干的文件夹", loc.Path))
 		}
 	}
 	for _, root := range s.systemRoots() {
@@ -89,6 +118,8 @@ func (s *Service) CheckDataDir(path string) (DataDirCheck, error) {
 	for _, g := range s.store.Library().Games {
 		for _, p := range g.SavePaths() {
 			switch {
+			case sameDir(path, p):
+				c.Problems = append(c.Problems, fmt.Sprintf("%s 的存档目录就在这里，备份会把备份自己也打进去", g.Name))
 			case within(path, p):
 				c.Problems = append(c.Problems, fmt.Sprintf("%s 的存档目录在它里面，备份会把备份自己也打进去", g.Name))
 			case within(p, path):
@@ -107,19 +138,6 @@ func (s *Service) CheckDataDir(path string) (DataDirCheck, error) {
 	case err == nil:
 		c.Empty = dirIsEmpty(path)
 		c.Free = diskFree(path)
-		if lib, err := store.ReadIndex(path); err == nil {
-			c.HasLibrary = true
-			for _, g := range lib.Games {
-				c.GameCount++
-				c.SnapshotCount += len(g.Snapshots)
-			}
-		} else if !errors.Is(err, os.ErrNotExist) {
-			c.Problems = append(c.Problems, "那里的存档库索引已经损坏，换个文件夹，或者先把 library.json 挪走")
-		} else if !c.Empty {
-			if _, err := os.Stat(store.SnapshotsPath(path)); err == nil {
-				c.Problems = append(c.Problems, "那里已经有一个 snapshots 文件夹却没有存档库，换一个文件夹")
-			}
-		}
 		if err := probeWritable(path); err != nil {
 			c.Problems = append(c.Problems, "这个位置写不进去，可能没有权限，或者磁盘写保护了")
 		}
@@ -134,7 +152,7 @@ func (s *Service) CheckDataDir(path string) (DataDirCheck, error) {
 	default:
 		c.Problems = append(c.Problems, fmt.Sprintf("打不开这个位置：%v", err))
 	}
-	return c, nil
+	return c
 }
 
 // ChangeDataDir 把备份的存放位置换到 path。
@@ -214,6 +232,7 @@ func (s *Service) ChangeDataDir(path string, mode string) (ChangeResult, error) 
 
 // migrate 把 old 里的快照和索引复制到 next，每一份备份都校验过才算搬完。
 // 返回写进 next 的路径，调用方失败时拿它收拾残局。old 一个字节都不动。
+// 只搬放在主位置的备份；添加过的别的存放位置里的东西原地不动，跟着索引走。
 // 索引最后写：它一到，这个文件夹才是一个完整的库。
 func (s *Service) migrate(old, next string, lib store.Library) ([]string, error) {
 	if err := os.MkdirAll(store.SnapshotsPath(next), 0o755); err != nil {
@@ -225,6 +244,9 @@ func (s *Service) migrate(old, next string, lib store.Library) ([]string, error)
 		return nil, err
 	}
 	for _, g := range lib.Games {
+		if g.Location != "" {
+			continue
+		}
 		gameDir := filepath.Join(store.SnapshotsPath(next), g.DataFolder)
 		for _, snap := range g.Snapshots {
 			srcSnap := s.store.SnapshotDir(g, snap.ID)

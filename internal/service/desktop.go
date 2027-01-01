@@ -13,13 +13,28 @@ import (
 	"github.com/CrazyStudent13/save-hub/internal/store"
 )
 
-// StorageInfo 是应用自己的存储目录的概况。
+// StorageInfo 是应用自己的存储目录的概况。Count 和 Used 是所有存放位置加起来的；
+// Root 和 Free 说的是主位置（索引所在的地方），每个位置各自的情况在 Locations 里。
 type StorageInfo struct {
-	Root   string `json:"root"`
-	Count  int    `json:"count"`  // 快照份数
-	Used   int64  `json:"used"`   // 快照文件总共占的字节
-	Free   int64  `json:"free"`   // 所在磁盘的剩余字节数，查不到时为 -1
-	Notice string `json:"notice"` // 要一直挂着的提醒，比如库是更新版本建的、这次只能看；正常时为空
+	Root      string         `json:"root"`
+	Count     int            `json:"count"`     // 快照份数，所有位置加起来
+	Used      int64          `json:"used"`      // 快照文件总共占的字节，所有位置加起来
+	Free      int64          `json:"free"`      // 主位置所在磁盘的剩余字节数，查不到时为 -1
+	Notice    string         `json:"notice"`    // 要一直挂着的提醒，比如库是更新版本建的、这次只能看；正常时为空
+	Locations []LocationView `json:"locations"` // 所有存放位置，主位置排第一个
+}
+
+// LocationView 是一个存放位置的概况。
+type LocationView struct {
+	ID      string `json:"id"` // 空：主位置（存档库所在的地方）
+	Path    string `json:"path"`
+	Main    bool   `json:"main"`    // 是不是主位置
+	Default bool   `json:"default"` // 新游戏的备份默认存到这儿
+	Missing bool   `json:"missing"` // 这个位置现在打不开（盘没插上之类），放在那儿的备份暂时用不了
+	Games   int    `json:"games"`   // 把备份放在这里的游戏数
+	Count   int    `json:"count"`   // 备份份数
+	Used    int64  `json:"used"`    // 备份文件占的字节
+	Free    int64  `json:"free"`    // 所在磁盘的剩余字节数，查不到时为 -1
 }
 
 // SetFolderPicker 接上系统的「选择文件夹」对话框，参数是对话框的标题和打开时所在的目录。
@@ -97,20 +112,59 @@ func (s *Service) OpenPath(path string) error {
 	return nil
 }
 
-// Storage 返回存储目录的位置、占用和所在磁盘的剩余空间。
+// Storage 返回所有存放位置的概况：每个位置各占多少、还剩多少，主位置排在第一个；
+// 总数和总占用是所有位置加起来的。别的位置打不开（盘没插上）只标出来，不报错。
 func (s *Service) Storage() (StorageInfo, error) {
 	if err := s.store.Err(); err != nil {
 		return StorageInfo{}, err
 	}
-	info := StorageInfo{Root: s.store.Root(), Free: diskFree(s.store.Root())}
+	lib := s.store.Library()
+	info := StorageInfo{Root: s.store.Root(), Free: diskFree(s.store.Root()), Locations: []LocationView{}}
 	if ro := s.store.ReadOnly(); ro != nil {
 		info.Notice = ro.Error()
 	}
+	main := LocationView{Path: info.Root, Main: true, Default: lib.DefaultLocation == "", Free: info.Free}
+	// 主位置的 snapshots 读不到是库本身出了问题，照旧报错。
 	count, used, err := countSnapshots(s.store.SnapshotsDir())
 	if err != nil {
 		return info, err
 	}
-	info.Count, info.Used = count, used
+	main.Count, main.Used = count, used
+	info.Locations = append(info.Locations, main)
+	for _, loc := range lib.Locations {
+		v := LocationView{ID: loc.ID, Path: loc.Path, Default: loc.ID == lib.DefaultLocation}
+		if count, used, err := countSnapshots(filepath.Join(loc.Path, "snapshots")); err == nil {
+			v.Count, v.Used = count, used
+		}
+		// 刚添加、还没用过的位置文件夹还不存在：剩余空间按它最近一级存在的上级算。
+		if v.Free = diskFree(loc.Path); v.Free < 0 {
+			v.Free = diskFree(nearestExisting(loc.Path))
+		}
+		info.Locations = append(info.Locations, v)
+	}
+	for _, g := range lib.Games {
+		if len(g.Snapshots) == 0 {
+			continue
+		}
+		for i := range info.Locations {
+			if info.Locations[i].ID == g.Location {
+				info.Locations[i].Games++
+			}
+		}
+	}
+	// 放着备份却找不到路径的位置（盘没插上之类）标出来：放在那儿的备份暂时用不了。
+	for i := range info.Locations {
+		loc := &info.Locations[i]
+		if !loc.Main && loc.Games > 0 {
+			if _, err := os.Stat(loc.Path); err != nil {
+				loc.Missing = true
+			}
+		}
+	}
+	for _, v := range info.Locations {
+		info.Count += v.Count
+		info.Used += v.Used
+	}
 	return info, nil
 }
 

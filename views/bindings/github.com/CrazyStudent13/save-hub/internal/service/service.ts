@@ -29,6 +29,14 @@ export function AddGameFromFolder(folder: string, launchExe: string, saveDir: st
 }
 
 /**
+ * AddLocation 把 path 添加成一个新的存放位置。只记进名单，不在那儿建任何东西，
+ * 第一次有游戏的备份放进去时才建 snapshots 文件夹。返回加了之后所有位置的概况。
+ */
+export function AddLocation(path: string): $CancellablePromise<$models.StorageInfo> {
+    return $Call.ByID(1090947875, path);
+}
+
+/**
  * AddSlot 给游戏加一个空插槽。
  */
 export function AddSlot(gameID: string): $CancellablePromise<void> {
@@ -112,11 +120,19 @@ export function ChangeDataDir(path: string, mode: string): $CancellablePromise<$
 }
 
 /**
- * CheckDataDir 检查 path 能不能当存放位置，顺带把它此刻的情况报给界面：
+ * CheckDataDir 检查 path 能不能当主位置（「更改位置…」用），顺带把它此刻的情况报给界面：
  * 那里是不是已经有一个库、是不是空的、还剩多少空间。problems 里是拒绝的理由，界面照着提示就行。
  */
 export function CheckDataDir(path: string): $CancellablePromise<$models.DataDirCheck> {
     return $Call.ByID(4195236078, path);
+}
+
+/**
+ * CheckLocation 检查 path 能不能添加成一个新的存放位置，顺带报上是否为空和剩余空间。
+ * problems 里是拒绝的理由，界面照着提示就行。
+ */
+export function CheckLocation(path: string): $CancellablePromise<$models.DataDirCheck> {
+    return $Call.ByID(1691858512, path);
 }
 
 /**
@@ -212,6 +228,21 @@ export function MoveCategory(name: string, up: boolean): $CancellablePromise<voi
 }
 
 /**
+ * MoveGame 把游戏 gameID 的备份存档挪到存放位置 locationID（空串是主位置）。顺序固定，
+ * 任何一步失败，原来的备份都照常可用：
+ * 
+ *  1. 挪的期间不接备份、恢复和别的挪动。
+ *  2. 目标位置要能用：盘没插上就在这一步报出来。
+ *  3. 每一份备份复制过去并校验。
+ *  4. 记录改成新位置。记录写成功之后，才删旧位置里的文件。
+ * 
+ * 还没有备份的游戏只记下以后存到哪儿。
+ */
+export function MoveGame(gameID: string, locationID: string): $CancellablePromise<$models.MoveResult> {
+    return $Call.ByID(1799265022, gameID, locationID);
+}
+
+/**
  * OpenLink 用默认浏览器打开 links 里的一个网址。
  */
 export function OpenLink(key: string): $CancellablePromise<void> {
@@ -292,6 +323,14 @@ export function Refresh(): $CancellablePromise<$models.RefreshResult> {
  */
 export function RemoveGame(gameID: string, deleteSnapshots: boolean): $CancellablePromise<void> {
     return $Call.ByID(3478118799, gameID, deleteSnapshots);
+}
+
+/**
+ * RemoveLocation 把一个存放位置从名单里去掉。不删那儿的任何文件，以后还能再添回来；
+ * 还有游戏的备份放在里面时不让移除。
+ */
+export function RemoveLocation(id: string): $CancellablePromise<$models.StorageInfo> {
+    return $Call.ByID(2198448782, id);
 }
 
 /**
@@ -386,6 +425,13 @@ export function SetAuthBaseURL(raw: string): $CancellablePromise<void> {
 }
 
 /**
+ * SetDefaultLocation 让新游戏的备份以后默认存到 id（空串是主位置）。已经存好的备份不动。
+ */
+export function SetDefaultLocation(id: string): $CancellablePromise<$models.StorageInfo> {
+    return $Call.ByID(2717002371, id);
+}
+
+/**
  * SetExeNames 设置用来判断游戏是否在运行的进程名。exeNames 是用户输入的一串，
  * 用逗号、分号或换行分开——不能按空格切，Stardew Valley.exe 这样的进程名自己就带空格。
  * 没写扩展名的按 .exe 补上。传空串就清空。
@@ -475,7 +521,8 @@ export function SnapshotSaves(gameID: string, snapshotID: string): $CancellableP
 }
 
 /**
- * Storage 返回存储目录的位置、占用和所在磁盘的剩余空间。
+ * Storage 返回所有存放位置的概况：每个位置各占多少、还剩多少，主位置排在第一个；
+ * 总数和总占用是所有位置加起来的。别的位置打不开（盘没插上）只标出来，不报错。
  */
 export function Storage(): $CancellablePromise<$models.StorageInfo> {
     return $Call.ByID(2203897126);

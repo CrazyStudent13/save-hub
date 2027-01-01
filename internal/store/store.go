@@ -8,6 +8,8 @@
 //
 // 游戏文件夹的名字来自游戏名，记在 Game.DataFolder。v5 及以前快照直接平铺在 snapshots 下，
 // 打开旧库时自动归进游戏文件夹（见 migrate.go）；没挪动的照样能读。
+// 主位置之外还能添加别的存放位置（Library.Locations），每款游戏的备份放在其中一个里，
+// 见 locations.go。
 //
 // 索引先写临时文件再改名；每次修改都在副本上做，写盘成功才生效。
 package store
@@ -107,7 +109,8 @@ type Game struct {
 	Platform       string            `json:"platform"`             // 安装来源平台：steam、epic 等；没识别出来为空
 	RegistryKey    string            `json:"registryKey"`          // 非空：进度在 HKCU 的这个注册表键里（Unity PlayerPrefs），不在文件里
 	Categories     []string          `json:"categories"`           // 挂着的分类名，按总名单的顺序排
-	DataFolder     string            `json:"dataFolder,omitempty"` // 在 snapshots 下放这款游戏快照的文件夹名，来自游戏名；还没存过备份时为空
+	Location       string            `json:"location,omitempty"`   // 备份存放在哪个位置：空是主位置，否则是 Library.Locations 里的 ID
+	DataFolder     string            `json:"dataFolder,omitempty"` // 在存放位置的 snapshots 下放这款游戏快照的文件夹名，来自游戏名；还没存过备份时为空
 	Slots          []Slot            `json:"slots"`
 	Snapshots      []Snapshot        `json:"snapshots"`
 	InfoPush       *InfoPushState    `json:"infoPush,omitempty"` // 最近一次向远端推送资料的结果与本地原版
@@ -134,10 +137,12 @@ type InfoPushState struct {
 
 // Library 是整个索引。
 type Library struct {
-	Version    int      `json:"version"`
-	Games      []Game   `json:"games"`
-	Categories []string `json:"categories"` // 分类的总名单，名字就是身份，顺序是界面显示的顺序
-	Ignored    []string `json:"ignored"`    // 用户移除过的存档目录（规范路径），嗅探时跳过
+	Version         int        `json:"version"`
+	Games           []Game     `json:"games"`
+	Categories      []string   `json:"categories"`                // 分类的总名单，名字就是身份，顺序是界面显示的顺序
+	Ignored         []string   `json:"ignored"`                   // 用户移除过的存档目录（规范路径），嗅探时跳过
+	Locations       []Location `json:"locations,omitempty"`       // 主位置之外添加的存放位置，只放游戏的备份文件夹
+	DefaultLocation string     `json:"defaultLocation,omitempty"` // 新游戏的备份默认存到哪个位置；空是主位置
 }
 
 // 资料字段的来源。按可信度排优先级：Steam 和官方渠道最可信，个人库（catalog）只在字段
@@ -446,7 +451,21 @@ func (s *Store) CleanTempDirs() int {
 	if s.err != nil {
 		return 0
 	}
-	dir := s.SnapshotsDir()
+	s.mu.Lock()
+	dirs := []string{filepath.Join(s.root, snapshotsDir)}
+	for _, loc := range s.lib.Locations {
+		dirs = append(dirs, filepath.Join(loc.Path, snapshotsDir))
+	}
+	s.mu.Unlock()
+	n := 0
+	for _, dir := range dirs {
+		n += cleanTempIn(dir)
+	}
+	return n
+}
+
+// cleanTempIn 删掉一个 snapshots 目录里的临时文件夹，返回删掉的个数。读不到就当没有。
+func cleanTempIn(dir string) int {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return 0
@@ -498,21 +517,29 @@ func (s *Store) AddSnapshot(gameID, slotID string, snap Snapshot, tmpDir string)
 				g.Snapshots[i].Origin = OriginReplaced
 			}
 		}
+		// 第一次给这款游戏存备份：定下它放在哪个位置（没定过就是默认位置）、文件夹叫什么。
+		if g.Location == "" && g.DataFolder == "" {
+			g.Location = l.DefaultLocation
+		}
+		root, err := locationRoot(l, s.root, *g)
+		if err != nil {
+			return err
+		}
 		if g.DataFolder == "" {
-			g.DataFolder = dataFolderName(*g, takenFolders(l, g.ID))
+			g.DataFolder = dataFolderName(*g, takenFoldersIn(l, g.Location, g.ID))
 		}
 		g.Snapshots = append(g.Snapshots, snap)
 		victims = pruneKept(g)
 		owner = *g
 
-		if err := os.MkdirAll(filepath.Join(s.root, snapshotsDir, g.DataFolder), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(root, snapshotsDir, g.DataFolder), 0o755); err != nil {
 			return fmt.Errorf("存入快照失败：%w", err)
 		}
-		if err := os.Rename(tmpDir, SnapshotPath(s.root, *g, snap.ID)); err != nil {
+		if err := os.Rename(tmpDir, SnapshotPath(root, *g, snap.ID)); err != nil {
 			return fmt.Errorf("存入快照失败：%w", err)
 		}
 		staged = true
-		if err := writeJSON(MetaPath(s.root, *g, snap.ID), newSidecar(g, slot, ok, snap)); err != nil {
+		if err := writeJSON(MetaPath(root, *g, snap.ID), newSidecar(g, slot, ok, snap)); err != nil {
 			return err
 		}
 		out = snap
@@ -631,10 +658,14 @@ func (s *Store) RenameGame(gameID, name string) error {
 			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
 		}
 		if g.DataFolder != "" {
-			next := dataFolderName(Game{ID: g.ID, Name: name}, takenFolders(l, g.ID))
-			from := filepath.Join(s.root, snapshotsDir, g.DataFolder)
+			next := dataFolderName(Game{ID: g.ID, Name: name}, takenFoldersIn(l, g.Location, g.ID))
 			if next != g.DataFolder {
-				if to := filepath.Join(s.root, snapshotsDir, next); !isDir(from) {
+				root, err := locationRoot(l, s.root, *g)
+				if err != nil {
+					return err
+				}
+				from, to := filepath.Join(root, snapshotsDir, g.DataFolder), filepath.Join(root, snapshotsDir, next)
+				if !isDir(from) {
 					g.DataFolder = next // 磁盘上还没有这个文件夹，只改记录
 				} else if renameErr := os.Rename(from, to); renameErr == nil {
 					moved = [2]string{from, to}
@@ -1054,6 +1085,7 @@ func normalize(l *Library) {
 	l.Games = filled(l.Games)
 	l.Categories = filled(l.Categories)
 	l.Ignored = filled(l.Ignored)
+	l.Locations = filled(l.Locations)
 	for i := range l.Games {
 		g := &l.Games[i]
 		g.Slots = filled(g.Slots)
