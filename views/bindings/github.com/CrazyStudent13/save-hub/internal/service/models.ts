@@ -403,6 +403,16 @@ export interface GameView {
     "snapshots": SnapshotView[] | null;
 
     /**
+     * 当前备份里的手动存档位数量；没备份或认不出为 0
+     */
+    "slotCount": number;
+
+    /**
+     * 游戏内手动存档位上限；认不出为 0
+     */
+    "slotLimit": number;
+
+    /**
      * 存档目录还在不在
      */
     "present": boolean;
@@ -866,6 +876,11 @@ export interface SnapshotFileText {
 export interface SnapshotSaveLayout {
     "slots": SaveSlotView[] | null;
     "other": SnapshotFile[] | null;
+
+    /**
+     * 游戏内手动存档位上限；认不出为 0
+     */
+    "slotLimit": number;
 }
 
 /**

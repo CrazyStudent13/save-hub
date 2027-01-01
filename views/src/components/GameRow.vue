@@ -14,10 +14,18 @@ defineEmits<{
 
 const infoSource = computed(() => gameInfoSourceLabel(props.game))
 
-// 列表行右边的小字：当前备份里存了几个文件；还没有备份就说未备份。
+// 认得出游戏内上限时把「已用/上限」跟在标题后面，写成「标题（5/20）」。
+function slotRatio(game: Game): string {
+  const snap = currentSnapshotIn(game)
+  if (!snap || snap.missing || game.playMode === 'online' || game.slotLimit <= 0) return ''
+  return `${game.slotCount}/${game.slotLimit}`
+}
+
+// 认不出上限时右边照旧显示当前备份里有几个文件，还没有备份就说未备份。
 function backupLabel(game: Game): string {
   const snap = currentSnapshotIn(game)
-  return snap ? `${snap.fileCount} 个文件` : '未备份'
+  if (!snap) return '未备份'
+  return `${snap.fileCount} 个文件`
 }
 
 // 安装状态的说法。没找到安装目录的不说死是没装：卸载游戏不会删存档，只是确实找不到它在哪。
@@ -95,6 +103,7 @@ function rowTitle(game: Game): string {
     <span v-else class="game-icon placeholder" aria-hidden="true">{{ gameDisplayName(game).slice(0, 1).toUpperCase() }}</span>
     <span class="game-title">
       <span class="game-name">{{ gameDisplayName(game) }}</span>
+      <span v-if="slotRatio(game)" class="game-slot-ratio">（{{ slotRatio(game) }}）</span>
       <!-- 照 Steam 的写法。名字和后缀分开放：名字再长也是它先截断，「正在运行」始终露出来。 -->
       <span v-if="game.running.length" class="running-suffix">- 正在运行</span>
     </span>
@@ -112,6 +121,6 @@ function rowTitle(game: Game): string {
     <span v-if="game.infoPush" class="uploaded-mark" :title="uploadTitle(game)">
       <UiIcon name="upload" />
     </span>
-    <span class="game-count">{{ backupLabel(game) }}</span>
+    <span v-if="!slotRatio(game)" class="game-count">{{ backupLabel(game) }}</span>
   </li>
 </template>

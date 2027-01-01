@@ -131,6 +131,8 @@ type GameView struct {
 	IconURL           string            `json:"iconUrl"`     // 图标的地址，提取不到时为空，界面显示占位符
 	Slots             []store.Slot      `json:"slots"`
 	Snapshots         []SnapshotView    `json:"snapshots"`         // 新的在前
+	SlotCount         int               `json:"slotCount"`         // 当前备份里的手动存档位数量；没备份或认不出为 0
+	SlotLimit         int               `json:"slotLimit"`         // 游戏内手动存档位上限；认不出为 0
 	Present           bool              `json:"present"`           // 存档目录还在不在
 	TooLarge          bool              `json:"tooLarge"`          // 超过单份上限，备份不了
 	InstallState      string            `json:"installState"`      // InstallYes、InstallNo 或 InstallUnknown
@@ -760,8 +762,18 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 
 	snaps := slices.Clone(g.Snapshots)
 	slices.SortStableFunc(snaps, func(a, b store.Snapshot) int { return b.CreatedAt.Compare(a.CreatedAt) })
-	for _, snap := range snaps {
+	currentIdx := -1
+	for i, snap := range snaps {
+		if currentIdx < 0 && snap.SlotID != "" {
+			currentIdx = i
+		}
 		v.Snapshots = append(v.Snapshots, s.snapshotView(g, snap))
+	}
+	if currentIdx >= 0 {
+		v.SlotLimit = scan.SaveSlotLimit(g.Kind, g.InstallDir)
+		if v.SlotLimit > 0 {
+			v.SlotCount = s.snapshotManualSlotCount(g, snaps[currentIdx])
+		}
 	}
 	return v
 }

@@ -344,7 +344,7 @@ const currentSummary = computed(() => {
   // 网游不按存档位统计本地设置/缓存，只报文件数和大小。
   if (props.game.playMode === 'online') return summary(c)
   if (props.slots.state === 'ready' && manualSlots.value.length) {
-    return `${manualSlots.value.length} 个存档位 · ${formatSize(c.size)}`
+    return `${manualSlotCount.value} 个存档位 · ${formatSize(c.size)}`
   }
   if (props.slots.state === 'ready' && autoSlots.value.length) {
     return `${autoSlots.value.length} 个自动存档 · ${formatSize(c.size)}`
@@ -356,6 +356,11 @@ const anyAnalyzing = computed(() => Object.values(props.analyzing).some(Boolean)
 // 手动存档位和自动存档分开：自动存档是游戏自己轮换保存的，不占玩家看到的存档位数量。
 const manualSlots = computed(() => props.slots.slots.filter((s) => !s.auto))
 const autoSlots = computed(() => props.slots.slots.filter((s) => s.auto))
+// 认得出游戏内上限时显示「已用/上限」，认不出就只显示已用数量。
+const manualSlotCount = computed(() => {
+  const limit = props.slots.slotLimit ?? 0
+  return limit > 0 ? `${manualSlots.value.length}/${limit}` : `${manualSlots.value.length}`
+})
 
 const { run: runCopyName } = useActionLock({ minIntervalMs: 400 })
 
@@ -618,8 +623,11 @@ async function copyName() {
         <p v-else-if="slots.state === 'error'" class="save-file-note error">{{ slots.error }}</p>
         <template v-else>
           <div v-if="manualSlots.length || autoSlots.length" class="slots-headline">
-            <span class="muted">
-              {{ manualSlots.length }} 个存档位
+            <span
+              class="muted"
+              :title="slots.slotLimit > 0 ? `已用 ${manualSlots.length} 个，游戏内共 ${slots.slotLimit} 个存档位` : undefined"
+            >
+              {{ manualSlotCount }} 个存档位
               <template v-if="autoSlots.length"> · {{ autoSlots.length }} 个自动存档</template>
             </span>
             <button

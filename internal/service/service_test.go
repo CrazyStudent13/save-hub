@@ -1490,3 +1490,44 @@ func TestRefreshMarksSteamPlatform(t *testing.T) {
 		t.Errorf("a manually added game without install info should have no platform, got %q", manual.Platform)
 	}
 }
+
+func TestListGamesIncludesSlotCountAndLimit(t *testing.T) {
+	f := newFixture(t)
+	install := filepath.Join(f.home, "Princess")
+	f.write(filepath.Join(install, "package.json"), `{"main":"www/index.html"}`)
+	f.write(filepath.Join(install, "www", "js", "rpg_core.js"), "x")
+	f.write(filepath.Join(install, "www", "js", "rpg_managers.js"), "DataManager.maxSavefiles = function() {\n    return 20;\n};")
+	save := filepath.Join(install, "www", "save")
+	f.write(filepath.Join(save, "file1.rpgsave"), "one")
+	f.write(filepath.Join(save, "file6.rpgsave"), "six")
+	f.write(filepath.Join(save, "global.rpgsave"), "global")
+	f.write(filepath.Join(save, "config.rpgsave"), "config")
+	g := f.add(save)
+	if err := f.svc.store.Update(func(l *store.Library) error {
+		for i := range l.Games {
+			if l.Games[i].ID == g.ID {
+				l.Games[i].Kind = scan.KindRPGMaker
+				l.Games[i].InstallDir = install
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SyncBackup(g.ID); err != nil {
+		t.Fatal(err)
+	}
+	v := f.get(g.ID)
+	if v.SlotCount != 2 || v.SlotLimit != 20 {
+		t.Errorf("slotCount=%d slotLimit=%d, want 2 and 20", v.SlotCount, v.SlotLimit)
+	}
+
+	other := f.add(f.newSaveDir("Knight", `{"progress":5}`))
+	if _, err := f.svc.SyncBackup(other.ID); err != nil {
+		t.Fatal(err)
+	}
+	ov := f.get(other.ID)
+	if ov.SlotCount != 0 || ov.SlotLimit != 0 {
+		t.Errorf("unknown limit game slotCount=%d slotLimit=%d, want 0 and 0", ov.SlotCount, ov.SlotLimit)
+	}
+}

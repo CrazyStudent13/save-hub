@@ -251,4 +251,5 @@ export interface SaveLayoutState {
   error: string
   slots: SaveSlotView[]
   other: SnapshotFile[]
+  slotLimit: number
 }

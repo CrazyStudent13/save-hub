@@ -628,7 +628,8 @@ input::placeholder {
   background: var(--selected);
 }
 
-.game-item.selected .game-name {
+.game-item.selected .game-name,
+.game-item.selected .game-slot-ratio {
   font-weight: 600;
 }
 
@@ -681,6 +682,11 @@ input::placeholder {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.game-slot-ratio {
+  flex: none;
+  white-space: nowrap;
 }
 
 .running-suffix {

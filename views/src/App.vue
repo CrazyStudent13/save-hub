@@ -1016,7 +1016,7 @@ const saveFiles = reactive<SaveFilesState>({
   view: emptyFileView(),
 })
 // 当前备份按「游戏里的存档位」整理后的样子，以及每个存档位的 AI 解读状态。
-const saveSlots = reactive<SaveLayoutState>({ state: 'idle', error: '', slots: [], other: [] })
+const saveSlots = reactive<SaveLayoutState>({ state: 'idle', error: '', slots: [], other: [], slotLimit: 0 })
 const analyzing = reactive<Record<string, boolean>>({})
 let saveFilesSeq = 0
 let saveViewSeq = 0
@@ -1037,6 +1037,7 @@ async function loadCurrentFiles() {
   saveSlots.error = ''
   saveSlots.slots = []
   saveSlots.other = []
+  saveSlots.slotLimit = 0
   for (const k of Object.keys(analyzing)) delete analyzing[k]
   clearFileView()
   if (!game || !snap) {
@@ -1053,7 +1054,7 @@ async function loadCurrentFiles() {
   saveFiles.listState = 'loading'
   saveSlots.state = 'loading'
   try {
-    const layout = (await Service.SnapshotSaves(game.id, snap.id)) ?? { slots: [], other: [] }
+    const layout = (await Service.SnapshotSaves(game.id, snap.id)) ?? { slots: [], other: [], slotLimit: 0 }
     if (seq !== saveFilesSeq) return
     saveSlots.slots = (layout.slots ?? []).map((slot) => ({
       ...slot,
@@ -1061,6 +1062,7 @@ async function loadCurrentFiles() {
       analysis: slot.analysis ? { ...slot.analysis, items: slot.analysis.items ?? [] } : null,
     }))
     saveSlots.other = layout.other ?? []
+    saveSlots.slotLimit = layout.slotLimit ?? 0
     saveSlots.state = 'ready'
   } catch (err) {
     if (seq !== saveFilesSeq) return

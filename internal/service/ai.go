@@ -18,6 +18,7 @@ import (
 	"github.com/CrazyStudent13/save-hub/internal/archive"
 	"github.com/CrazyStudent13/save-hub/internal/config"
 	"github.com/CrazyStudent13/save-hub/internal/saves"
+	"github.com/CrazyStudent13/save-hub/internal/scan"
 	"github.com/CrazyStudent13/save-hub/internal/store"
 	"github.com/CrazyStudent13/save-hub/internal/summary"
 )
@@ -55,8 +56,9 @@ type SaveSlotView struct {
 
 // SnapshotSaveLayout 是一份快照整理后的存档位和其余文件（配置、日志等）。
 type SnapshotSaveLayout struct {
-	Slots []SaveSlotView `json:"slots"`
-	Other []SnapshotFile `json:"other"`
+	Slots     []SaveSlotView `json:"slots"`
+	Other     []SnapshotFile `json:"other"`
+	SlotLimit int            `json:"slotLimit"` // 游戏内手动存档位上限；认不出为 0
 }
 
 // SnapshotSaves 把一份备份里的文件整理成「游戏里的存档位」：一个存档位可能包含多个文件（比如觅长生），
@@ -87,7 +89,11 @@ func (s *Service) SnapshotSaves(gameID string, snapshotID string) (SnapshotSaveL
 	for _, f := range files {
 		byName[f.Name] = f
 	}
-	out := SnapshotSaveLayout{Slots: make([]SaveSlotView, 0, len(layout.Slots)), Other: make([]SnapshotFile, 0, len(layout.Other))}
+	out := SnapshotSaveLayout{
+		Slots:     make([]SaveSlotView, 0, len(layout.Slots)),
+		Other:     make([]SnapshotFile, 0, len(layout.Other)),
+		SlotLimit: scan.SaveSlotLimit(g.Kind, g.InstallDir),
+	}
 	for _, o := range layout.Other {
 		if f, ok := byName[o.Name]; ok {
 			out.Other = append(out.Other, f)
@@ -107,6 +113,23 @@ func (s *Service) SnapshotSaves(gameID string, snapshotID string) (SnapshotSaveL
 	}
 	sort.SliceStable(out.Other, func(i, j int) bool { return out.Other[i].Name < out.Other[j].Name })
 	return out, nil
+}
+
+// snapshotManualSlotCount 数一份快照里整理出了多少个手动存档位（不含自动存档）。
+func (s *Service) snapshotManualSlotCount(g store.Game, snap store.Snapshot) int {
+	dir := s.store.SnapshotDir(g, snap.ID)
+	entries, err := archive.List(dir)
+	if err != nil {
+		return 0
+	}
+	layout := saves.Analyze(saveInputs(dir, entries))
+	count := 0
+	for _, sl := range layout.Slots {
+		if !sl.Auto {
+			count++
+		}
+	}
+	return count
 }
 
 // saveInputs 把快照文件清单交给 saves.Analyze；图片文件顺带检查后面有没有附带存档数据。

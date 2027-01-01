@@ -96,6 +96,29 @@ func detectRPGMaker(installDir string) string {
 // detectModernRPGMaker 处理 MV / MZ。存档目录是 package.json 里 main 所在目录下的 save：
 // main=www/index.html → www\save；main=index.html → save；data\www\index.html → data\www\save。
 func detectModernRPGMaker(installDir string) string {
+	for _, base := range modernRPGMakerBases(installDir) {
+		if dir := rpgSaveDir(base); dir != "" {
+			return dir
+		}
+	}
+	return ""
+}
+
+// modernRPGMakerBases 按优先级列出有 MV / MZ 核心脚本的目录。
+func modernRPGMakerBases(installDir string) []string {
+	var bases []string
+	seen := map[string]bool{}
+	add := func(base string) {
+		if !isModernRPGMakerBase(base) {
+			return
+		}
+		key := NormPath(base)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		bases = append(bases, base)
+	}
 	for _, pkgDir := range []string{installDir, filepath.Join(installDir, "data"), filepath.Join(installDir, "www")} {
 		pkg := filepath.Join(pkgDir, "package.json")
 		data, err := os.ReadFile(pkg)
@@ -108,24 +131,15 @@ func detectModernRPGMaker(installDir string) string {
 		if json.Unmarshal(data, &info) != nil || info.Main == "" {
 			continue
 		}
-		base := filepath.Dir(filepath.Join(pkgDir, filepath.FromSlash(info.Main)))
-		if isModernRPGMakerBase(base) {
-			if dir := rpgSaveDir(base); dir != "" {
-				return dir
-			}
-		}
+		add(filepath.Dir(filepath.Join(pkgDir, filepath.FromSlash(info.Main))))
 	}
 	for _, base := range []string{
 		installDir, filepath.Join(installDir, "www"),
 		filepath.Join(installDir, "data"), filepath.Join(installDir, "data", "www"),
 	} {
-		if isModernRPGMakerBase(base) {
-			if dir := rpgSaveDir(base); dir != "" {
-				return dir
-			}
-		}
+		add(base)
 	}
-	return ""
+	return bases
 }
 
 // isModernRPGMakerBase 看 core 脚本：MV 是 js/rpg_core.js，MZ 是 js/rmmz_core.js。
