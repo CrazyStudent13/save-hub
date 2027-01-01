@@ -44,7 +44,7 @@ type Candidate struct {
 	Name        string
 	Path        string
 	ExtraPaths  []string // 同一款游戏的其他存档目录，主目录在前
-	Kind        string   // 引擎线索：unity、unreal、renpy、godot、rpgmaker、rage、steam-emu
+	Kind        string   // 引擎线索：unity、unreal、renpy、godot、rpgmaker、ai6win、nscripter、rage、steam-emu
 	Trusted     bool     // 有预设或引擎特征做依据；否则只是像存档目录
 	ExeNames    []string // 预设或引擎特征给出的进程名，全小写带 .exe：名字对上就算游戏在运行；不含通用程序名
 	InstallDir  string   // 游戏安装目录

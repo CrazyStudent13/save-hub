@@ -247,6 +247,7 @@ const engineLabel: Record<string, string> = {
   'steam-emu': 'Steam 模拟器',
   rpgmaker: 'RPG Maker',
   ai6win: 'AI6WIN',
+  nscripter: 'NScripter',
   rage: 'RAGE 引擎',
 }
 

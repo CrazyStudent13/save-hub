@@ -19,6 +19,8 @@ func TestKindFromInstallDir(t *testing.T) {
 	f.put("ai6winInfo/data.arc")
 	writeText(t, f.at("ai6winInfo/FileInfo.xml"), `<GameFile><ScriptArchive>script.arc</ScriptArchive></GameFile>`)
 	f.put("ai6winBareInfo/FileInfo.xml")
+	writeText(t, f.at("nscripter/0.txt"), "*define\nsavenumber 10\ngame\n*start\nend\n")
+	writeText(t, f.at("nscripterBad/nscript.dat"), "not a script")
 	f.put("rpgmaker/RPG_RT.ini")
 	f.put("rpgmaker/Save01.lsd")
 	f.put("plain/readme.txt")
@@ -42,6 +44,8 @@ func TestKindFromInstallDir(t *testing.T) {
 		{"ai6winDriver", "ai6win"},
 		{"ai6winInfo", "ai6win"},
 		{"ai6winBareInfo", ""},
+		{"nscripter", "nscripter"},
+		{"nscripterBad", ""},
 		{"rpgmaker", "rpgmaker"},
 		{"plain", ""},
 		{"empty", ""},

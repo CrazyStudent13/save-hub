@@ -5,10 +5,11 @@ import (
 	"strings"
 )
 
-// KindRPGMaker 和 KindAI6Win 是引擎标识，scan 和 service 共用。
+// KindRPGMaker、KindAI6Win 和 KindNScripter 是引擎标识，scan 和 service 共用。
 const (
-	KindRPGMaker = "rpgmaker"
-	KindAI6Win   = "ai6win"
+	KindRPGMaker  = "rpgmaker"
+	KindAI6Win    = "ai6win"
+	KindNScripter = "nscripter"
 )
 
 // KindFromInstallDir 从安装目录里的文件再看一眼引擎，作为存档目录特征的补充。
@@ -73,6 +74,11 @@ func KindFromInstallDir(dir string) string {
 	// AI6WIN：有 emotedriver.dll，或有 AI6WIN 的 FileInfo.xml 和 .arc 资源包。
 	if isAI6WinInstall(dir) {
 		return KindAI6Win
+	}
+
+	// NScripter / ONScripter：顶层有能读出定义区的脚本。
+	if isNScripterInstall(dir) {
+		return KindNScripter
 	}
 
 	// RPG Maker：看 package.json / core 脚本、Game.ini 的 RGSS 或 RPG_RT 标记，
