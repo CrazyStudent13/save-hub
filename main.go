@@ -159,6 +159,12 @@ func main() {
 		return path, err
 	})
 	svc.SetURLOpener(app.Browser.OpenURL)
+	// 搬游戏本体这类长操作的进度：百分比发给界面，详情页上显示。
+	svc.SetProgressEmitter(func(name string, copied, total int64) {
+		if total > 0 {
+			app.Event.Emit(name, int(copied*100/total))
+		}
+	})
 
 	// 背景色跟着主题走，免得深色下窗口边缘和启动的一瞬间露出白底。
 	svc.SetThemeHooks(

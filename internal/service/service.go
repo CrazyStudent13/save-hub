@@ -74,6 +74,7 @@ type Service struct {
 	rename       func(oldpath, newpath string) error
 	pickFolder   func(title, startDir string) (string, error)
 	openURL      func(url string) error
+	progress     func(name string, copied, total int64)     // 长时间操作的进度报给界面；测试里不接
 	startProc    func(exePath, dir string) error            // 拉起一个游戏的 exe；测试里换成只记录的桩
 	extractIcon  func(exePath, dest string, size int) error // 从 exe 里抠图标；测试里换成写假文件的桩
 	systemDark   func() bool                                // 系统此刻是不是深色
@@ -135,6 +136,7 @@ type GameView struct {
 	InstallState      string            `json:"installState"`      // InstallYes、InstallNo 或 InstallUnknown
 	CanLaunch         bool              `json:"canLaunch"`         // 知不知道怎么启动这款游戏
 	Uploadable        bool              `json:"uploadable"`        // 按同步规则（来源、已安装）能不能同步游戏资料到远端；资料完整性在推送时检查
+	InGamesDir        bool              `json:"inGamesDir"`        // 安装目录就在游戏位置里（默认 common），不用再搬
 	UploadBlockReason string            `json:"uploadBlockReason"` // 不能同步资料的原因；能同步时为空
 	LocalSize         int64             `json:"localSize"`
 	LocalFiles        int               `json:"localFiles"`
@@ -752,6 +754,9 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 	v.Uploadable = v.UploadBlockReason == ""
 	v.Running = s.running(g, procs)
 	v.LocationID, v.LocationPath, v.LocationDefault, v.BackupDir = s.gameLocation(g)
+	if games := s.gamesDir(); games != "" && g.InstallDir != "" {
+		v.InGamesDir = sameDir(g.InstallDir, games) || within(games, g.InstallDir)
+	}
 
 	snaps := slices.Clone(g.Snapshots)
 	slices.SortStableFunc(snaps, func(a, b store.Snapshot) int { return b.CreatedAt.Compare(a.CreatedAt) })
