@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/CrazyStudent13/save-hub/internal/archive"
 )
@@ -16,20 +17,25 @@ import (
 //     当前备份里的每个文件。
 //   - v4 → v5：只是游戏多了个 launchExe 字段（玩家指定的启动程序）。旧内容原样保留，不用搬，
 //     也不用重写快照侧车，只把索引版本号写上去。
+//   - v5 → v6：快照按游戏分文件夹。每款有备份的游戏按游戏名定一个文件夹（Game.DataFolder），
+//     把 snapshots/<id>/ 挪进 snapshots/<游戏文件夹>/<id>/。只是同一个盘里改名，很快。
+//     挪不动的（被别的程序占着）先留在平铺位置，照样能读，下次打开再补挪。
 //
-// 顺序：先把磁盘上的快照准备好（解旧包），再整理存档位；侧车元数据和新索引都写成功之后，
-// 才删旧 zip。中途停下来不丢：旧 zip 还在、索引还是旧的，下次打开会重来。
-// oldVersion 是打开时索引里记的版本。已经是当前版本的库只顺手清掉上次没删掉的旧 zip。
+// 顺序：先把磁盘上的快照准备好（解旧包、归进游戏文件夹），再整理存档位；侧车元数据和新索引
+// 都写成功之后，才删旧 zip。中途停下来不丢：旧 zip 还在、索引还是旧的，下次打开会重来；
+// 归文件夹也是按索引里的顺序起名，重跑时名字不变，接着挪就是。
+// oldVersion 是打开时索引里记的版本。已经是当前版本的库只顺手清掉上次没删掉的旧 zip、
+// 补挪上次没挪动的快照。
 func (s *Store) migrate(oldVersion int) error {
 	if oldVersion > libraryVersion {
 		return nil
 	}
 	if oldVersion >= libraryVersion {
-		// 迁移早就完成了：旧 zip 和文件夹都在的，说明上次索引写完后没来得及删，补删一下。
 		for _, g := range s.lib.Games {
 			for _, snap := range g.Snapshots {
-				zipPath := s.legacyZipPath(snap.ID)
-				if isRegularFile(zipPath) && isDir(s.SnapshotDir(snap.ID)) {
+				s.intoGameFolder(g, snap.ID)
+				zipPath := flatZipPath(s.root, snap.ID)
+				if isRegularFile(zipPath) && isDir(s.SnapshotDir(g, snap.ID)) {
 					os.Remove(zipPath)
 				}
 			}
@@ -44,12 +50,13 @@ func (s *Store) migrate(oldVersion int) error {
 	var zipsToDelete []string
 	if oldVersion < 3 {
 		// 旧版一份备份是一个 zip 包：解成文件夹，并按新格式重算内容哈希。
+		// 这时快照还在平铺位置，下面 v5 → v6 那一步再归进游戏文件夹。
 		for gi := range next.Games {
 			g := &next.Games[gi]
 			for si := range g.Snapshots {
 				snap := &g.Snapshots[si]
-				zipPath := s.legacyZipPath(snap.ID)
-				dirPath := s.SnapshotDir(snap.ID)
+				zipPath := flatZipPath(s.root, snap.ID)
+				dirPath := flatSnapshotPath(s.root, snap.ID)
 				zipThere := isRegularFile(zipPath)
 				dirThere := isDir(dirPath)
 				if !dirThere && zipThere {
@@ -112,9 +119,12 @@ func (s *Store) migrate(oldVersion int) error {
 			}
 		}
 	}
+	if oldVersion < 6 {
+		// v5 → v6：快照归进各自游戏的文件夹，见 sortIntoFolders。
+		s.sortIntoFolders(&next)
+	}
 	if oldVersion >= 4 {
-		// v4 → v5 只是游戏新增了 launchExe 字段：旧内容原样保留，快照侧车也不用重写，
-		// 只把版本号写进索引。
+		// v4 以后游戏只是多了字段：旧内容原样保留，快照侧车也不用重写，只把版本号写进索引。
 		next.Version = libraryVersion
 		if err := writeJSON(IndexPath(s.root), next); err != nil {
 			return err
@@ -128,11 +138,11 @@ func (s *Store) migrate(oldVersion int) error {
 		g := &next.Games[gi]
 		for si := range g.Snapshots {
 			snap := g.Snapshots[si]
-			if !isDir(s.SnapshotDir(snap.ID)) {
+			if !isDir(s.SnapshotDir(*g, snap.ID)) {
 				continue
 			}
 			slot, hasSlot := g.Slot(snap.SlotID)
-			if err := writeJSON(s.metaPath(snap.ID), newSidecar(g, slot, hasSlot, snap)); err != nil {
+			if err := writeJSON(MetaPath(s.root, *g, snap.ID), newSidecar(g, slot, hasSlot, snap)); err != nil {
 				return err
 			}
 		}
@@ -145,6 +155,43 @@ func (s *Store) migrate(oldVersion int) error {
 		os.Remove(p)
 	}
 	return nil
+}
+
+// sortIntoFolders 给每款有备份的游戏定下快照文件夹的名字，把它的快照挪进去。
+// 按索引里的顺序一个个起名，中断后重跑得到的名字和上次一样，接着挪就是。
+func (s *Store) sortIntoFolders(l *Library) {
+	taken := map[string]bool{}
+	for i := range l.Games {
+		g := &l.Games[i]
+		if len(g.Snapshots) == 0 {
+			continue // 还没存过备份的游戏，第一次存时再起名
+		}
+		g.DataFolder = dataFolderName(*g, taken)
+		taken[folderKey(g.DataFolder)] = true
+		for _, snap := range g.Snapshots {
+			s.intoGameFolder(*g, snap.ID)
+		}
+	}
+}
+
+// intoGameFolder 把还平铺在 snapshots 下的快照挪进游戏文件夹，目录和元数据一起。
+// 已经在游戏文件夹里、或者两边都没有的，什么都不做。挪不动也不报错：留在平铺位置照样能读，
+// 下次打开再试。
+func (s *Store) intoGameFolder(g Game, id string) {
+	if g.DataFolder == "" {
+		return
+	}
+	from, to := flatSnapshotPath(s.root, id), SnapshotPath(s.root, g, id)
+	if !isDir(from) || isDir(to) {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+		return
+	}
+	if err := os.Rename(from, to); err != nil {
+		return
+	}
+	os.Rename(from+".json", to+".json")
 }
 
 func isDir(p string) bool {

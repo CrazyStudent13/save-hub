@@ -125,17 +125,17 @@ func TestOpenMigratesLegacyZipSnapshots(t *testing.T) {
 	if !ok {
 		t.Fatal("snapshot snap1 is missing")
 	}
-	stats, err := archive.InspectDir(s.SnapshotDir("snap1"))
+	stats, err := archive.InspectDir(s.SnapshotDir(g, "snap1"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if snap.Hash != stats.Hash || snap.Size != stats.Size || snap.FileCount != stats.FileCount {
 		t.Errorf("snapshot = %+v, want content stats %+v", snap, stats)
 	}
-	if data, err := os.ReadFile(filepath.Join(s.SnapshotDir("snap1"), "slot1.dat")); err != nil || string(data) != "v1" {
+	if data, err := os.ReadFile(filepath.Join(s.SnapshotDir(g, "snap1"), "slot1.dat")); err != nil || string(data) != "v1" {
 		t.Errorf("migrated folder holds %q, err %v", data, err)
 	}
-	if data, err := os.ReadFile(filepath.Join(s.SnapshotDir("snap1"), "sub", "config.ini")); err != nil || string(data) != "[a]" {
+	if data, err := os.ReadFile(filepath.Join(s.SnapshotDir(g, "snap1"), "sub", "config.ini")); err != nil || string(data) != "[a]" {
 		t.Errorf("migrated sub file holds %q, err %v", data, err)
 	}
 	if _, err := os.Stat(zipPath); !os.IsNotExist(err) {
@@ -143,7 +143,7 @@ func TestOpenMigratesLegacyZipSnapshots(t *testing.T) {
 	}
 
 	// 侧车元数据跟着换成新哈希，旧版的 archiveSize 不再出现。
-	data, err := os.ReadFile(filepath.Join(root, "snapshots", "snap1.json"))
+	data, err := os.ReadFile(MetaPath(root, g, "snap1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,13 +210,13 @@ func TestOpenKeepsAnUnreadableLegacyZip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a broken old backup must not stop the app from opening: %v", err)
 	}
-	if _, err := os.Stat(s.SnapshotDir("snap1")); !os.IsNotExist(err) {
+	g, _ := s.Library().Find("g1")
+	if _, err := os.Stat(s.SnapshotDir(g, "snap1")); !os.IsNotExist(err) {
 		t.Errorf("a broken zip must not produce a snapshot folder, stat err = %v", err)
 	}
 	if _, err := os.Stat(zipPath); err != nil {
 		t.Errorf("the old zip must be kept when it cannot be read: %v", err)
 	}
-	g, _ := s.Library().Find("g1")
 	snap, _ := g.Snapshot("snap1")
 	if snap.Hash != hash {
 		t.Errorf("the broken snapshot's hash changed to %q", snap.Hash)
@@ -245,7 +245,7 @@ func TestOpenRecoversAfterExtractBeforeIndexWrite(t *testing.T) {
 	}
 	g, _ := s.Library().Find("g1")
 	snap, _ := g.Snapshot("snap1")
-	stats, err := archive.InspectDir(s.SnapshotDir("snap1"))
+	stats, err := archive.InspectDir(s.SnapshotDir(g, "snap1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +341,7 @@ func TestOpenCollapsesSlotsToCurrentAndKept(t *testing.T) {
 	}
 	// 文档文件都还在，没有被迁移删掉。
 	for _, id := range []string{"snapA", "snapB", "snapK"} {
-		if _, err := os.Stat(s.SnapshotDir(id)); err != nil {
+		if _, err := os.Stat(s.SnapshotDir(g, id)); err != nil {
 			t.Errorf("snapshot %s disappeared: %v", id, err)
 		}
 	}
@@ -359,7 +359,7 @@ func TestOpenCollapsesSlotsToCurrentAndKept(t *testing.T) {
 	if onDisk.Version != libraryVersion {
 		t.Errorf("index on disk version = %d, want %d", onDisk.Version, libraryVersion)
 	}
-	sidecarData, err := os.ReadFile(filepath.Join(snapsDir, "snapA.json"))
+	sidecarData, err := os.ReadFile(MetaPath(root, g, "snapA")) // 迁完侧车在游戏文件夹里
 	if err != nil {
 		t.Fatal(err)
 	}

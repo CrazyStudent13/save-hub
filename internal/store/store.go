@@ -1,10 +1,13 @@
 // Package store 管理应用自己的存储：存档库索引和快照。
 //
-// 存储根目录下是一个索引加一堆快照：
+// 存储根目录下是一个索引和按游戏分好的快照：
 //
-//	<root>/library.json          游戏、存档位、留底记录、忽略列表
-//	<root>/snapshots/<id>/       一份快照：当时存档目录里的文件原样放在里面
-//	<root>/snapshots/<id>.json   这份快照的元数据，和快照目录成对
+//	<root>/library.json                      游戏、存档位、留底记录、忽略列表
+//	<root>/snapshots/<游戏文件夹>/<id>/       一份快照：当时存档目录里的文件原样放在里面
+//	<root>/snapshots/<游戏文件夹>/<id>.json   这份快照的元数据，和快照目录成对
+//
+// 游戏文件夹的名字来自游戏名，记在 Game.DataFolder。v5 及以前快照直接平铺在 snapshots 下，
+// 打开旧库时自动归进游戏文件夹（见 migrate.go）；没挪动的照样能读。
 //
 // 索引先写临时文件再改名；每次修改都在副本上做，写盘成功才生效。
 package store
@@ -50,7 +53,7 @@ const (
 )
 
 // libraryVersion 是索引的格式版本。升版本时在 migrate.go 里写怎么迁。
-const libraryVersion = 5
+const libraryVersion = 6
 
 // ErrNotFound 表示要找的游戏、存档位或快照不在库里。
 var ErrNotFound = errors.New("记录不存在")
@@ -104,6 +107,7 @@ type Game struct {
 	Platform       string            `json:"platform"`             // 安装来源平台：steam、epic 等；没识别出来为空
 	RegistryKey    string            `json:"registryKey"`          // 非空：进度在 HKCU 的这个注册表键里（Unity PlayerPrefs），不在文件里
 	Categories     []string          `json:"categories"`           // 挂着的分类名，按总名单的顺序排
+	DataFolder     string            `json:"dataFolder,omitempty"` // 在 snapshots 下放这款游戏快照的文件夹名，来自游戏名；还没存过备份时为空
 	Slots          []Slot            `json:"slots"`
 	Snapshots      []Snapshot        `json:"snapshots"`
 	InfoPush       *InfoPushState    `json:"infoPush,omitempty"` // 最近一次向远端推送资料的结果与本地原版
@@ -435,17 +439,6 @@ func (s *Store) Update(fn func(*Library) error) error {
 	return nil
 }
 
-// TempDir 在快照目录里新建一个临时文件夹，用来接复制出来的存档。调用方负责删掉它。
-func (s *Store) TempDir() (string, error) {
-	if s.err != nil {
-		return "", s.err
-	}
-	if s.readOnly != nil {
-		return "", s.readOnly
-	}
-	return os.MkdirTemp(s.SnapshotsDir(), tempPrefix+"*")
-}
-
 // CleanTempDirs 删掉快照目录里上次没来得及收拾的临时文件夹，返回删掉的个数。
 // 程序在备份、恢复前留底或迁移旧库做到一半时被杀掉，复制到一半的文件夹会留在那儿；
 // 它们只是存档的副本，删掉不丢东西。调用方保证此刻没有备份、恢复或迁移在进行。
@@ -473,7 +466,7 @@ func (s *Store) CleanTempDirs() int {
 
 // AddSnapshot 把已经复制到 tmpDir 的快照目录存进游戏 gameID 的存档位 slotID；
 // slotID 为空表示直接进留底。返回带上了 ID 和时间的快照。
-// 存档位里原有的快照不删，转为留底。
+// 存档位里原有的快照不删，转为留底。游戏第一次存备份时顺手定下它的快照文件夹。
 func (s *Store) AddSnapshot(gameID, slotID string, snap Snapshot, tmpDir string) (Snapshot, error) {
 	if snap.ID == "" {
 		snap.ID = NewID()
@@ -486,6 +479,7 @@ func (s *Store) AddSnapshot(gameID, slotID string, snap Snapshot, tmpDir string)
 
 	var (
 		out     Snapshot
+		owner   Game // 快照存进去之后游戏的样子，之后删文件要靠它找位置
 		victims []string
 		staged  bool
 	)
@@ -504,14 +498,21 @@ func (s *Store) AddSnapshot(gameID, slotID string, snap Snapshot, tmpDir string)
 				g.Snapshots[i].Origin = OriginReplaced
 			}
 		}
+		if g.DataFolder == "" {
+			g.DataFolder = dataFolderName(*g, takenFolders(l, g.ID))
+		}
 		g.Snapshots = append(g.Snapshots, snap)
 		victims = pruneKept(g)
+		owner = *g
 
-		if err := os.Rename(tmpDir, s.SnapshotDir(snap.ID)); err != nil {
+		if err := os.MkdirAll(filepath.Join(s.root, snapshotsDir, g.DataFolder), 0o755); err != nil {
+			return fmt.Errorf("存入快照失败：%w", err)
+		}
+		if err := os.Rename(tmpDir, SnapshotPath(s.root, *g, snap.ID)); err != nil {
 			return fmt.Errorf("存入快照失败：%w", err)
 		}
 		staged = true
-		if err := writeJSON(s.metaPath(snap.ID), newSidecar(g, slot, ok, snap)); err != nil {
+		if err := writeJSON(MetaPath(s.root, *g, snap.ID), newSidecar(g, slot, ok, snap)); err != nil {
 			return err
 		}
 		out = snap
@@ -520,18 +521,19 @@ func (s *Store) AddSnapshot(gameID, slotID string, snap Snapshot, tmpDir string)
 	if err != nil {
 		if staged {
 			// 回调做完了但索引没写成：这份快照没生效，把文件收走。
-			s.removeFiles(snap.ID)
+			s.removeFiles(owner, snap.ID)
 		}
 		return Snapshot{}, err
 	}
 	for _, id := range victims {
-		s.removeFiles(id)
+		s.removeFiles(owner, id)
 	}
 	return out, nil
 }
 
 // DeleteSnapshot 删除一份快照（连同它的文件）。插槽里的和留底的都可以删。
 func (s *Store) DeleteSnapshot(gameID, snapshotID string) error {
+	var owner Game
 	if err := s.Update(func(l *Library) error {
 		g := l.game(gameID)
 		if g == nil {
@@ -539,6 +541,7 @@ func (s *Store) DeleteSnapshot(gameID, snapshotID string) error {
 		}
 		for i := range g.Snapshots {
 			if g.Snapshots[i].ID == snapshotID {
+				owner = *g
 				g.Snapshots = append(g.Snapshots[:i], g.Snapshots[i+1:]...)
 				return nil
 			}
@@ -547,13 +550,16 @@ func (s *Store) DeleteSnapshot(gameID, snapshotID string) error {
 	}); err != nil {
 		return err
 	}
-	s.removeFiles(snapshotID)
+	s.removeFiles(owner, snapshotID)
 	return nil
 }
 
 // ClearKept 删掉一款游戏的全部留底，返回删掉的份数。
 func (s *Store) ClearKept(gameID string) (int, error) {
-	var files []string
+	var (
+		owner Game
+		files []string
+	)
 	err := s.Update(func(l *Library) error {
 		g := l.game(gameID)
 		if g == nil {
@@ -564,6 +570,7 @@ func (s *Store) ClearKept(gameID string) (int, error) {
 				files = append(files, snap.ID)
 			}
 		}
+		owner = *g
 		g.Snapshots = slices.DeleteFunc(g.Snapshots, func(snap Snapshot) bool { return snap.SlotID == "" })
 		return nil
 	})
@@ -571,7 +578,7 @@ func (s *Store) ClearKept(gameID string) (int, error) {
 		return 0, err
 	}
 	for _, id := range files {
-		s.removeFiles(id)
+		s.removeFiles(owner, id)
 	}
 	return len(files), nil
 }
@@ -610,22 +617,40 @@ func (s *Store) AddGame(g Game) (Game, error) {
 	return g, err
 }
 
-// RenameGame 改游戏名。
+// RenameGame 改游戏名。放它快照的文件夹跟着名字改；改不动（被别的程序占着）就算了，
+// 文件夹名落后一点不影响使用。
 func (s *Store) RenameGame(gameID, name string) error {
 	name, err := CleanName(name)
 	if err != nil {
 		return err
 	}
-	return s.Update(func(l *Library) error {
+	var moved [2]string // 改名前后游戏文件夹的路径；索引没写成时要改回去
+	err = s.Update(func(l *Library) error {
 		g := l.game(gameID)
 		if g == nil {
 			return fmt.Errorf("%w：游戏 %s", ErrNotFound, gameID)
+		}
+		if g.DataFolder != "" {
+			next := dataFolderName(Game{ID: g.ID, Name: name}, takenFolders(l, g.ID))
+			from := filepath.Join(s.root, snapshotsDir, g.DataFolder)
+			if next != g.DataFolder {
+				if to := filepath.Join(s.root, snapshotsDir, next); !isDir(from) {
+					g.DataFolder = next // 磁盘上还没有这个文件夹，只改记录
+				} else if renameErr := os.Rename(from, to); renameErr == nil {
+					moved = [2]string{from, to}
+					g.DataFolder = next
+				}
+			}
 		}
 		g.Name = name
 		g.NameEdited = true
 		g.SetInfoSource(InfoFieldName, InfoSourceManual)
 		return nil
 	})
+	if err != nil && moved[0] != "" {
+		os.Rename(moved[1], moved[0])
+	}
+	return err
 }
 
 // SetExeNames 设置用来判断游戏是否在运行的进程名。
@@ -801,7 +826,7 @@ func (s *Store) SetGameCategories(gameID string, names []string) error {
 // RemoveGame 把游戏移出库，并把它的存档目录记入忽略列表。
 // 游戏还有快照时必须令 deleteSnapshots 为 true 一并删掉。
 func (s *Store) RemoveGame(gameID string, deleteSnapshots bool) error {
-	var files []string
+	var owner Game
 	err := s.Update(func(l *Library) error {
 		for i := range l.Games {
 			if l.Games[i].ID != gameID {
@@ -812,9 +837,7 @@ func (s *Store) RemoveGame(gameID string, deleteSnapshots bool) error {
 				if !deleteSnapshots {
 					return fmt.Errorf("游戏还有 %d 份存档", len(g.Snapshots))
 				}
-				for _, snap := range g.Snapshots {
-					files = append(files, snap.ID)
-				}
+				owner = *g
 			}
 			l.Games = slices.Delete(l.Games, i, i+1)
 			return nil
@@ -824,8 +847,8 @@ func (s *Store) RemoveGame(gameID string, deleteSnapshots bool) error {
 	if err != nil {
 		return err
 	}
-	for _, id := range files {
-		s.removeFiles(id)
+	for _, snap := range owner.Snapshots {
+		s.removeFiles(owner, snap.ID)
 	}
 	return nil
 }
@@ -997,25 +1020,6 @@ func byAge(snaps []Snapshot) {
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-}
-
-// SnapshotDir 返回一份快照的目录：里面的文件就是当时存档目录里的文件。
-func (s *Store) SnapshotDir(id string) string {
-	return filepath.Join(s.SnapshotsDir(), id)
-}
-
-func (s *Store) metaPath(id string) string { return filepath.Join(s.SnapshotsDir(), id+".json") }
-
-// legacyZipPath 是旧版快照的 zip 包位置，只给迁移旧库和清理用。
-func (s *Store) legacyZipPath(id string) string {
-	return filepath.Join(s.SnapshotsDir(), id+".zip")
-}
-
-// removeFiles 删掉一份快照的目录、元数据和旧版留下的 zip 包；删不掉的留着当孤儿文件，不影响索引。
-func (s *Store) removeFiles(id string) {
-	os.RemoveAll(s.SnapshotDir(id))
-	os.Remove(s.metaPath(id))
-	os.Remove(s.legacyZipPath(id))
 }
 
 type ref struct {

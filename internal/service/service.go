@@ -742,13 +742,13 @@ func (s *Service) view(g store.Game, procs procTable) GameView {
 	snaps := slices.Clone(g.Snapshots)
 	slices.SortStableFunc(snaps, func(a, b store.Snapshot) int { return b.CreatedAt.Compare(a.CreatedAt) })
 	for _, snap := range snaps {
-		v.Snapshots = append(v.Snapshots, s.snapshotView(snap))
+		v.Snapshots = append(v.Snapshots, s.snapshotView(g, snap))
 	}
 	return v
 }
 
-func (s *Service) snapshotView(snap store.Snapshot) SnapshotView {
-	info, err := os.Stat(s.store.SnapshotDir(snap.ID))
+func (s *Service) snapshotView(g store.Game, snap store.Snapshot) SnapshotView {
+	info, err := os.Stat(s.store.SnapshotDir(g, snap.ID))
 	return SnapshotView{
 		ID:        snap.ID,
 		SlotID:    snap.SlotID,

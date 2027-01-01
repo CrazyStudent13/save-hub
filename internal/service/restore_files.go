@@ -30,7 +30,7 @@ func (s *Service) SnapshotFiles(gameID string, snapshotID string) ([]SnapshotFil
 	if !ok {
 		return nil, fmt.Errorf("%w：快照 %s", store.ErrNotFound, snapshotID)
 	}
-	entries, err := archive.List(s.store.SnapshotDir(snap.ID))
+	entries, err := archive.List(s.store.SnapshotDir(g, snap.ID))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, errors.New("备份文件不见了，列不出里面有什么")
 	}
@@ -104,10 +104,10 @@ func (s *Service) RestoreFiles(gameID string, snapshotID string, files []string)
 	}
 
 	// 2. 校验备份，认文件。
-	if err := s.checkSnapshot(snap); err != nil {
+	if err := s.checkSnapshot(g, snap); err != nil {
 		return res, err
 	}
-	snapDir := s.store.SnapshotDir(snap.ID)
+	snapDir := s.store.SnapshotDir(g, snap.ID)
 	entries, err := archive.List(snapDir)
 	if err != nil {
 		return res, err

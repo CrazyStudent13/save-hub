@@ -70,7 +70,7 @@ func (s *Service) SnapshotSaves(gameID string, snapshotID string) (SnapshotSaveL
 	if !ok {
 		return SnapshotSaveLayout{}, fmt.Errorf("%w：快照 %s", store.ErrNotFound, snapshotID)
 	}
-	dir := s.store.SnapshotDir(snap.ID)
+	dir := s.store.SnapshotDir(g, snap.ID)
 	entries, err := archive.List(dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -184,7 +184,7 @@ func (s *Service) AnalyzeSlot(gameID string, snapshotID string, slotKey string) 
 	if !ok {
 		return AIProgress{}, fmt.Errorf("%w：快照 %s", store.ErrNotFound, snapshotID)
 	}
-	dir := s.store.SnapshotDir(snap.ID)
+	dir := s.store.SnapshotDir(g, snap.ID)
 	entries, err := archive.List(dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {

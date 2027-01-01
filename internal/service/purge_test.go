@@ -64,6 +64,7 @@ func TestPurgeGameClearsLocalDirsSnapshotsAndArtifacts(t *testing.T) {
 	f := newFixture(t)
 	g := f.newUnityGame("Pikmin", "v1")
 	backup := f.backup(g)
+	owner := f.owner(backup.SnapshotID) // 游戏清掉之后就查不到它的文件夹了，先记下
 	saveDir := g.Path
 	vendorDir := filepath.Dir(saveDir)
 	iconPath := filepath.Join(f.svc.store.IconsDir(), g.ID+".png")
@@ -84,7 +85,7 @@ func TestPurgeGameClearsLocalDirsSnapshotsAndArtifacts(t *testing.T) {
 	if !slices.Contains(res.CleanedParents, vendorDir) {
 		t.Errorf("CleanedParents = %v, want it to contain %s", res.CleanedParents, vendorDir)
 	}
-	for _, p := range []string{saveDir, vendorDir, f.svc.store.SnapshotDir(backup.SnapshotID), iconPath, aiDir} {
+	for _, p := range []string{saveDir, vendorDir, f.svc.store.SnapshotDir(owner, backup.SnapshotID), iconPath, aiDir} {
 		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s should be deleted, stat err = %v", p, err)
 		}
@@ -119,7 +120,7 @@ func TestPurgeGameRefusesWhileRunning(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(g.Path, "slot1.dat")); err != nil {
 		t.Errorf("local save should survive a refused purge: %v", err)
 	}
-	if _, err := os.Stat(f.svc.store.SnapshotDir(backup.SnapshotID)); err != nil {
+	if _, err := os.Stat(f.snapDir(backup.SnapshotID)); err != nil {
 		t.Errorf("snapshot should survive a refused purge: %v", err)
 	}
 	if got := f.get(g.ID); len(got.Snapshots) != 1 {
@@ -193,13 +194,14 @@ func TestPurgeGameRecyclesLocalDirs(t *testing.T) {
 	f := newFixture(t)
 	g := f.newUnityGame("Pikmin", "v1")
 	backup := f.backup(g)
+	owner := f.owner(backup.SnapshotID) // 游戏清掉之后就查不到它的文件夹了，先记下
 	if _, err := f.svc.PurgeGame(g.ID); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(f.bin.dirs, []string{g.Path}) {
 		t.Errorf("recycled = %v, want [%s]", f.bin.dirs, g.Path)
 	}
-	if _, err := os.Stat(f.svc.store.SnapshotDir(backup.SnapshotID)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(f.svc.store.SnapshotDir(owner, backup.SnapshotID)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("SaveHub's own snapshot should be deleted outright: %v", err)
 	}
 }
@@ -220,7 +222,7 @@ func TestPurgeGameRefusesWithoutRecycleBin(t *testing.T) {
 	if _, err := os.Stat(g.Path); err != nil {
 		t.Errorf("the save dir should be untouched: %v", err)
 	}
-	if _, err := os.Stat(f.svc.store.SnapshotDir(backup.SnapshotID)); err != nil {
+	if _, err := os.Stat(f.snapDir(backup.SnapshotID)); err != nil {
 		t.Errorf("the snapshot should be untouched too: %v", err)
 	}
 	if got := f.get(g.ID); got.ID != g.ID {

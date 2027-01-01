@@ -44,9 +44,9 @@ func (f fixture) get(gameID string) Game {
 }
 
 // stage 造一份已经复制好的临时快照目录，里面放一个文件，返回目录路径。
-func (f fixture) stage(content string) string {
+func (f fixture) stage(g Game, content string) string {
 	f.t.Helper()
-	dir, err := f.s.TempDir()
+	dir, err := f.s.TempDirFor(g)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -58,17 +58,19 @@ func (f fixture) stage(content string) string {
 
 func (f fixture) add(g Game, slotID, origin, content string, at time.Time) Snapshot {
 	f.t.Helper()
-	snap, err := f.s.AddSnapshot(g.ID, slotID, Snapshot{Origin: origin, CreatedAt: at}, f.stage(content))
+	snap, err := f.s.AddSnapshot(g.ID, slotID, Snapshot{Origin: origin, CreatedAt: at}, f.stage(g, content))
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	return snap
 }
 
-func (f fixture) files(id string) (dir, meta bool) {
+// files 看一份快照的目录和元数据在不在磁盘上。g 要是这款游戏在库里时的样子：
+// 快照放在它的文件夹下面。游戏已经移出库的，拿移出之前取到的副本。
+func (f fixture) files(g Game, id string) (dir, meta bool) {
 	f.t.Helper()
-	info, errDir := os.Stat(f.s.SnapshotDir(id))
-	_, errMeta := os.Stat(filepath.Join(f.s.SnapshotsDir(), id+".json"))
+	info, errDir := os.Stat(f.s.SnapshotDir(g, id))
+	_, errMeta := os.Stat(MetaPath(f.s.root, g, id))
 	return errDir == nil && info.IsDir(), errMeta == nil
 }
 
@@ -152,7 +154,7 @@ func TestOneSlotOneSnapshot(t *testing.T) {
 		t.Errorf("first snapshot should be kept with origin replaced, got %+v ok=%v", old, ok)
 	}
 	for _, id := range []string{first.ID, second.ID} {
-		if dir, m := f.files(id); !dir || !m {
+		if dir, m := f.files(got, id); !dir || !m {
 			t.Errorf("snapshot %s should have both its folder and metadata on disk (dir=%v meta=%v)", id, dir, m)
 		}
 	}
@@ -166,7 +168,7 @@ func TestOneSlotOneSnapshot(t *testing.T) {
 	}
 
 	// 元数据要自足：不查索引也能知道这是哪个游戏、哪个插槽。
-	data, err := os.ReadFile(filepath.Join(f.s.SnapshotsDir(), second.ID+".json"))
+	data, err := os.ReadFile(MetaPath(f.s.root, got, second.ID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +199,7 @@ func TestKeptIsCapped(t *testing.T) {
 	}
 	for i, snap := range kept {
 		_, stillThere := got.Snapshot(snap.ID)
-		dir, meta := f.files(snap.ID)
+		dir, meta := f.files(got, snap.ID)
 		wantThere := i >= 3 // 最旧的三份被淘汰
 		if stillThere != wantThere {
 			t.Errorf("kept snapshot %d: in index = %v, want %v", i, stillThere, wantThere)
@@ -214,10 +216,10 @@ func TestKeptIsCapped(t *testing.T) {
 func TestAddSnapshotRejectsUnknownTargets(t *testing.T) {
 	f := open(t)
 	g := f.game("X")
-	if _, err := f.s.AddSnapshot("nope", "", Snapshot{}, f.stage("x")); !errors.Is(err, ErrNotFound) {
+	if _, err := f.s.AddSnapshot("nope", "", Snapshot{}, f.stage(g, "x")); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown game: err = %v, want ErrNotFound", err)
 	}
-	if _, err := f.s.AddSnapshot(g.ID, "nope", Snapshot{}, f.stage("x")); !errors.Is(err, ErrNotFound) {
+	if _, err := f.s.AddSnapshot(g.ID, "nope", Snapshot{}, f.stage(g, "x")); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown slot: err = %v, want ErrNotFound", err)
 	}
 }
@@ -233,7 +235,7 @@ func TestDeleteSnapshot(t *testing.T) {
 	if _, ok := f.get(g.ID).Snapshot(snap.ID); ok {
 		t.Error("snapshot still in index")
 	}
-	if dir, m := f.files(snap.ID); dir || m {
+	if dir, m := f.files(f.get(g.ID), snap.ID); dir || m {
 		t.Error("snapshot files still on disk")
 	}
 	if err := f.s.DeleteSnapshot(g.ID, snap.ID); !errors.Is(err, ErrNotFound) {
@@ -374,13 +376,14 @@ func TestRemoveGame(t *testing.T) {
 	if _, ok := f.s.Library().Find(g.ID); !ok {
 		t.Fatal("game was removed although the call failed")
 	}
+	before := f.get(g.ID)
 	if err := f.s.RemoveGame(g.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := f.s.Library().Find(g.ID); ok {
 		t.Error("game still in index")
 	}
-	if dir, _ := f.files(snap.ID); dir {
+	if dir, _ := f.files(before, snap.ID); dir {
 		t.Error("snapshot folder still on disk")
 	}
 	if err := f.s.RemoveGame(g.ID, true); !errors.Is(err, ErrNotFound) {
@@ -510,8 +513,8 @@ func TestBrokenStoreRefusesEverything(t *testing.T) {
 	if !errors.Is(s.Err(), cause) {
 		t.Errorf("Err() = %v, want the cause", s.Err())
 	}
-	if _, err := s.TempDir(); !errors.Is(err, cause) {
-		t.Errorf("TempDir: %v", err)
+	if _, err := s.TempDirFor(g); !errors.Is(err, cause) {
+		t.Errorf("TempDirFor: %v", err)
 	}
 	if err := s.Update(func(*Library) error {
 		t.Error("the callback must not run on a broken store")
@@ -614,7 +617,7 @@ func TestCleanTempDirsRemovesOnlyTempFolders(t *testing.T) {
 			t.Errorf("%s should stay: %v", p, err)
 		}
 	}
-	if dirThere, metaThere := f.files(snap.ID); !dirThere || !metaThere {
+	if dirThere, metaThere := f.files(f.get(g.ID), snap.ID); !dirThere || !metaThere {
 		t.Errorf("the real snapshot must stay: dir=%v meta=%v", dirThere, metaThere)
 	}
 	if got := f.s.CleanTempDirs(); got != 0 {
@@ -669,8 +672,8 @@ func TestOpenNewerLibraryIsReadOnly(t *testing.T) {
 	}); !errors.Is(err, ErrNewerLibrary) {
 		t.Errorf("Update on a newer library: %v", err)
 	}
-	if _, err := s.TempDir(); !errors.Is(err, ErrNewerLibrary) {
-		t.Errorf("TempDir on a newer library: %v", err)
+	if _, err := s.TempDirFor(Game{}); !errors.Is(err, ErrNewerLibrary) {
+		t.Errorf("TempDirFor on a newer library: %v", err)
 	}
 	for name, call := range map[string]func() error{
 		"AddGame":        func() error { _, err := s.AddGame(Game{Name: "x"}); return err },

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/CrazyStudent13/save-hub/internal/store"
 )
 
 // StorageInfo 是应用自己的存储目录的概况。
@@ -104,19 +106,45 @@ func (s *Service) Storage() (StorageInfo, error) {
 	if ro := s.store.ReadOnly(); ro != nil {
 		info.Notice = ro.Error()
 	}
-	entries, err := os.ReadDir(s.store.SnapshotsDir())
+	count, used, err := countSnapshots(s.store.SnapshotsDir())
 	if err != nil {
 		return info, err
 	}
+	info.Count, info.Used = count, used
+	return info, nil
+}
+
+// countSnapshots 数一个 snapshots 目录里的快照和它们占用的字节数。快照按游戏分文件夹放，
+// 数的是每个游戏文件夹下面的；还平铺在外面的旧快照（名字就是 16 位十六进制的编号）也算。
+// tmp- 开头的是复制到一半的临时文件夹，不算。
+func countSnapshots(dir string) (int, int64, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0, 0, err
+	}
+	count, used := 0, int64(0)
 	for _, e := range entries {
-		// tmp- 开头的是复制到一半的临时文件夹，不算快照。
 		if !e.IsDir() || strings.HasPrefix(e.Name(), "tmp-") {
 			continue
 		}
-		info.Count++
-		info.Used += dirBytes(filepath.Join(s.store.SnapshotsDir(), e.Name()))
+		if store.IsID(e.Name()) {
+			count++
+			used += dirBytes(filepath.Join(dir, e.Name()))
+			continue
+		}
+		gameDir := filepath.Join(dir, e.Name())
+		inner, err := os.ReadDir(gameDir)
+		if err != nil {
+			continue
+		}
+		for _, snap := range inner {
+			if snap.IsDir() && store.IsID(snap.Name()) {
+				count++
+				used += dirBytes(filepath.Join(gameDir, snap.Name()))
+			}
+		}
 	}
-	return info, nil
+	return count, used, nil
 }
 
 // dirBytes 算一个文件夹里全部文件的总字节数。读不到的条目跳过。

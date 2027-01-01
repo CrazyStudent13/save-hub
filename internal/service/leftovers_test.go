@@ -32,7 +32,7 @@ func TestCleanLeftoversRemovesOnlyTempFilesAndStaleCaches(t *testing.T) {
 	f.write(filepath.Join(f.svc.store.IconsDir(), "0123456789abcdef.png"), "icon")
 	// 不该碰的：索引里没有记录的备份文件夹（索引出过岔子时它可能就是仅剩的一份），
 	// 以及不按游戏 ID 命名的东西。
-	f.write(filepath.Join(f.svc.store.SnapshotDir("ffffffffffffffff"), "save.dat"), "save")
+	f.write(filepath.Join(f.svc.store.SnapshotDir(store.Game{}, "ffffffffffffffff"), "save.dat"), "save")
 	f.write(filepath.Join(aiDir, "notes.txt"), "n")
 	f.write(filepath.Join(f.svc.store.IconsDir(), "desktop.ini"), "x")
 
@@ -44,9 +44,9 @@ func TestCleanLeftoversRemovesOnlyTempFilesAndStaleCaches(t *testing.T) {
 		"icons/" + g.ID + ".png",
 		"icons/desktop.ini",
 		"library.json",
-		"snapshots/" + current.SnapshotID + ".json",
-		"snapshots/" + current.SnapshotID + "/Player.log",
-		"snapshots/" + current.SnapshotID + "/slot1.dat",
+		"snapshots/Pikmin/" + current.SnapshotID + ".json",
+		"snapshots/Pikmin/" + current.SnapshotID + "/Player.log",
+		"snapshots/Pikmin/" + current.SnapshotID + "/slot1.dat",
 		"snapshots/ffffffffffffffff/save.dat",
 	}
 	slices.Sort(want)
@@ -155,14 +155,15 @@ func TestRotatedOutKeptLoseTheirAICache(t *testing.T) {
 	}
 
 	// 再备份 KeptLimit + 1 份，留底超出上限，最早那份被淘汰。
+	var last BackupResult
 	for i := range store.KeptLimit + 1 {
 		f.write(filepath.Join(g.Path, "slot1.dat"), fmt.Sprintf("v%d", i+2))
-		f.backup(g)
+		last = f.backup(g)
 	}
 	if got := len(f.get(g.ID).Snapshots); got != store.KeptLimit+1 {
 		t.Fatalf("snapshots = %d, want %d kept + 1 current", got, store.KeptLimit)
 	}
-	if _, err := os.Stat(f.svc.store.SnapshotDir(oldest)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(f.svc.store.SnapshotDir(f.owner(last.SnapshotID), oldest)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the oldest snapshot should have been rotated out, stat err = %v", err)
 	}
 	if _, err := os.Stat(f.svc.aiCachePath(g.ID, oldest)); !errors.Is(err, os.ErrNotExist) {

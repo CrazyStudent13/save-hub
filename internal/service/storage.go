@@ -224,15 +224,21 @@ func (s *Service) migrate(old, next string, lib store.Library) ([]string, error)
 		removeAll(written)
 		return nil, err
 	}
-	srcDir, dstDir := store.SnapshotsPath(old), store.SnapshotsPath(next)
 	for _, g := range lib.Games {
+		gameDir := filepath.Join(store.SnapshotsPath(next), g.DataFolder)
 		for _, snap := range g.Snapshots {
-			srcSnap := filepath.Join(srcDir, snap.ID)
+			srcSnap := s.store.SnapshotDir(g, snap.ID)
 			if _, err := os.Stat(srcSnap); errors.Is(err, os.ErrNotExist) {
 				// 备份早就不在了，界面上本来就标着「丢失」。索引照搬，不替用户做决定。
 				continue
 			}
-			dstSnap := filepath.Join(dstDir, snap.ID)
+			dstSnap := store.SnapshotPath(next, g, snap.ID)
+			if err := os.MkdirAll(gameDir, 0o755); err != nil {
+				return fail(fmt.Errorf("在新位置建不了文件夹：%w", err))
+			}
+			if len(written) == 0 || written[len(written)-1] != gameDir {
+				written = append(written, gameDir) // 失败时连游戏文件夹一起收走，别留空壳
+			}
 			written = append(written, dstSnap)
 			stats, err := archive.CopyDir(srcSnap, dstSnap, MaxSourceBytes)
 			if err != nil {
@@ -241,14 +247,18 @@ func (s *Service) migrate(old, next string, lib store.Library) ([]string, error)
 			if stats.Hash != snap.Hash {
 				return fail(fmt.Errorf("%s 复制过去之后校验对不上，没有搬", snap.ID))
 			}
-			meta := filepath.Join(srcDir, snap.ID+".json")
-			if _, err := os.Stat(meta); err == nil {
-				dstMeta := filepath.Join(dstDir, snap.ID+".json")
-				if err := copyFile(meta, dstMeta); err != nil {
-					return fail(fmt.Errorf("复制 %s 失败：%w", filepath.Base(meta), err))
+			srcMeta := store.MetaPath(old, g, snap.ID)
+			if _, err := os.Stat(srcMeta); err != nil {
+				srcMeta = filepath.Join(store.SnapshotsPath(old), snap.ID+".json") // 还没挪进游戏文件夹的旧布局
+				if _, err := os.Stat(srcMeta); err != nil {
+					continue
 				}
-				written = append(written, dstMeta)
 			}
+			dstMeta := store.MetaPath(next, g, snap.ID)
+			if err := copyFile(srcMeta, dstMeta); err != nil {
+				return fail(fmt.Errorf("复制 %s 失败：%w", filepath.Base(srcMeta), err))
+			}
+			written = append(written, dstMeta)
 		}
 	}
 	index := store.IndexPath(next)

@@ -96,7 +96,7 @@ func (s *Service) backupInto(g store.Game, slot store.Slot, runningHits []string
 	if err != nil {
 		return BackupResult{}, err
 	}
-	if cur, ok := g.SnapshotInSlot(slot.ID); ok && cur.Hash == copied.stats.Hash && s.snapshotPresent(cur.ID) {
+	if cur, ok := g.SnapshotInSlot(slot.ID); ok && cur.Hash == copied.stats.Hash && s.snapshotPresent(g, cur.ID) {
 		os.RemoveAll(copied.dir)
 		res.Status, res.SnapshotID = StatusUnchanged, cur.ID
 		return res, nil
@@ -112,9 +112,9 @@ func (s *Service) backupInto(g store.Game, slot store.Slot, runningHits []string
 	return res, nil
 }
 
-// snapshotPresent 判断一份快照的文件夹还在不在。
-func (s *Service) snapshotPresent(id string) bool {
-	info, err := os.Stat(s.store.SnapshotDir(id))
+// snapshotPresent 判断一款游戏的一份快照的文件夹还在不在。
+func (s *Service) snapshotPresent(g store.Game, id string) bool {
+	info, err := os.Stat(s.store.SnapshotDir(g, id))
 	return err == nil && info.IsDir()
 }
 
@@ -124,11 +124,11 @@ type copiedSave struct {
 	roots []store.SnapshotRoot
 }
 
-// copySave 把游戏的本地存档复制到一个临时快照目录，放在存储目录里。调用方负责删掉它。
+// copySave 把游戏的本地存档复制到一个临时快照目录，放在存这款游戏快照的目录里。调用方负责删掉它。
 // 单目录游戏保持扁平布局；多目录游戏把每个存在的目录放进以目录名命名的子文件夹，
 // 并记下索引映射，恢复时再放回对应的存档目录。
 func (s *Service) copySave(g store.Game) (copiedSave, error) {
-	dir, err := s.store.TempDir()
+	dir, err := s.store.TempDirFor(g)
 	if err != nil {
 		return copiedSave{}, err
 	}

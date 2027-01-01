@@ -64,7 +64,7 @@ func TestNewerLibraryIsReadOnly(t *testing.T) {
 	}
 
 	// 会动到游戏存档的几件事：都带着同一句提醒被拒。
-	saveDir, snapDir := g.Path, f.svc.store.SnapshotDir(backup.SnapshotID)
+	saveDir, snapDir := g.Path, f.snapDir(backup.SnapshotID)
 	before := tree(t, saveDir)
 	for name, call := range map[string]func() error{
 		"SyncBackup":   func() error { _, err := f.svc.SyncBackup(g.ID); return err },
