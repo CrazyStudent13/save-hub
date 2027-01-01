@@ -72,11 +72,12 @@ func main() {
 					}
 					name := strings.TrimPrefix(r.URL.Path, "/icons/")
 					// 只认「16 位十六进制 + .png」，别的一律 404，免得被拼出路径穿越。
-					if !isIconName(name) {
+					if !isIconName(name) || svc.IconsDir() == "" {
 						http.NotFound(w, r)
 						return
 					}
-					p := filepath.Join(dataDir, "icons", name)
+					// 每次都问当前存档库在哪：换了存放位置之后，图标要从新位置读。
+					p := filepath.Join(svc.IconsDir(), name)
 					if _, err := os.Stat(p); err != nil {
 						http.NotFound(w, r)
 						return

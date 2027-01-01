@@ -14,6 +14,17 @@ import (
 // iconSize 是想要的图标边长（像素）。列表里显示的是缩略图，存大图是为了以后看着清楚。
 const iconSize = 256
 
+// IconsDir 返回游戏图标缓存现在所在的目录，给 main.go 的图标路由读文件用。
+// 每次都问一遍：换了存放位置之后，图标要从新位置读，而不是启动时的那个目录。库打不开时返回空串。
+//
+//wails:ignore
+func (s *Service) IconsDir() string {
+	if s.store.Err() != nil {
+		return ""
+	}
+	return s.store.IconsDir()
+}
+
 // hasIcon 返回一款游戏有没有提取好的图标缓存。
 func (s *Service) hasIcon(gameID string) bool {
 	if s.store.Err() != nil {

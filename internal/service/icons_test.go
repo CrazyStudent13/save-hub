@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -267,5 +268,24 @@ func TestMainExeSkipsInstallersAndPicksTheLargest(t *testing.T) {
 	}
 	if got := icon.MainExe(nested); got != filepath.Join(nested, "bin", "real.exe") {
 		t.Errorf("MainExe = %q, want the exe in the subdirectory", got)
+	}
+}
+
+// 图标路由每次都问当前存档库在哪：换了存放位置之后图标要从新位置读；库打不开时给空串。
+func TestIconsDirFollowsTheStore(t *testing.T) {
+	f := newFixture(t)
+	if got := f.svc.IconsDir(); got != f.svc.store.IconsDir() {
+		t.Errorf("IconsDir() = %q, want %q", got, f.svc.store.IconsDir())
+	}
+	target := filepath.Join(f.home, "elsewhere", "SaveHub")
+	if _, err := f.svc.ChangeDataDir(target, ModeSwitch); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.svc.IconsDir(); got != filepath.Join(target, "icons") {
+		t.Errorf("IconsDir() after switching = %q, want it under %s", got, target)
+	}
+	f.svc.store.Adopt(store.Broken(errors.New("disk on fire")))
+	if got := f.svc.IconsDir(); got != "" {
+		t.Errorf("IconsDir() on a broken store = %q, want an empty string", got)
 	}
 }
