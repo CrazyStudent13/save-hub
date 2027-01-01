@@ -12,11 +12,18 @@ import (
 const (
 	PlatformSteam     = "steam"
 	PlatformEpic      = "epic"
+	PlatformWeGame    = "wegame"
 	PlatformGOG       = "gog"
 	PlatformEA        = "ea"
 	PlatformUbisoft   = "ubisoft"
 	PlatformXbox      = "xbox"
 	PlatformBattleNet = "battlenet"
+	PlatformRockstar  = "rockstar"
+	PlatformHoYoPlay  = "hoyoplay"
+	PlatformAmazon    = "amazon"
+	PlatformItch      = "itch"
+	PlatformBethesda  = "bethesda"
+	PlatformRiot      = "riot"
 )
 
 // platformDirPatterns 按安装目录里连续的目录名识别平台。Steam 另有安装清单确认，
@@ -27,14 +34,29 @@ var platformDirPatterns = []struct {
 	dirs     []string
 }{
 	{PlatformEpic, []string{"epic games"}},
+	{PlatformWeGame, []string{"wegameapps"}},
+	{PlatformWeGame, []string{"tgpapps"}},
+	{PlatformWeGame, []string{"wegame", "rail_apps"}},
+	{PlatformWeGame, []string{"wegame", "games"}},
+	{PlatformWeGame, []string{"wegame", "apps"}},
 	{PlatformGOG, []string{"gog games"}},
 	{PlatformGOG, []string{"gog galaxy"}},
 	{PlatformEA, []string{"ea games"}},
 	{PlatformEA, []string{"origin games"}},
 	{PlatformUbisoft, []string{"ubisoft game launcher"}},
 	{PlatformUbisoft, []string{"ubisoft connect"}},
+	{PlatformUbisoft, []string{"ubisoft", "games"}},
 	{PlatformXbox, []string{"xboxgames"}},
 	{PlatformBattleNet, []string{"battle.net"}},
+	{PlatformBattleNet, []string{"battlenet"}},
+	{PlatformRockstar, []string{"rockstar games"}},
+	{PlatformHoYoPlay, []string{"hoyoplay"}},
+	{PlatformHoYoPlay, []string{"mihoyo launcher"}},
+	{PlatformAmazon, []string{"amazon games"}},
+	{PlatformItch, []string{"itch", "apps"}},
+	{PlatformItch, []string{"itch.io"}},
+	{PlatformBethesda, []string{"bethesda.net launcher"}},
+	{PlatformRiot, []string{"riot games"}},
 }
 
 // PlatformFromInstallDir 按安装目录推断游戏来自哪个平台；认不出来返回空串。
