@@ -131,6 +131,12 @@ func (s *Service) checkStoragePathAs(path string, role int) DataDirCheck {
 			c.Problems = append(c.Problems, fmt.Sprintf("它和添加过的存放位置 %s 互相包含，换一个不相干的文件夹", loc.Path))
 		}
 	}
+	// 和游戏位置也不能互相包含：备份放进游戏文件夹里，挪动、删除游戏时都会出乱子。
+	if dir := s.gamesDir(); dir != "" {
+		if sameDir(path, dir) || overlaps(path, dir) {
+			c.Problems = append(c.Problems, "它和游戏位置互相包含，换一个不相干的文件夹")
+		}
+	}
 	for _, root := range s.systemRoots() {
 		if sameDir(path, root) {
 			c.Problems = append(c.Problems, "这是系统的文件夹，不适合放备份，选一个自己的文件夹")

@@ -471,6 +471,26 @@ export interface GameView {
 }
 
 /**
+ * GamesDirView 是游戏位置此刻的情况：设没设、还在不在、里面认出了几款游戏。
+ */
+export interface GamesDirView {
+    /**
+     * 空表示还没设置
+     */
+    "path": string;
+
+    /**
+     * 文件夹现在打不开（盘没插上、删掉了）
+     */
+    "missing": boolean;
+
+    /**
+     * 安装目录就在这里的游戏数
+     */
+    "games": number;
+}
+
+/**
  * InfoPushResult 是一次资料推送的结果。
  */
 export interface InfoPushResult {
@@ -730,6 +750,11 @@ export interface SettingsView {
      * 游戏信息同步允许的来源类别
      */
     "uploadSources": string[] | null;
+
+    /**
+     * 游戏位置：集中放游戏文件夹的地方
+     */
+    "gamesDir": GamesDirView;
     "storage": StorageInfo;
 
     /**

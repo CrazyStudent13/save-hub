@@ -284,6 +284,9 @@ func (s *Service) Refresh() (RefreshResult, error) {
 	if err != nil {
 		return RefreshResult{}, err
 	}
+	// 游戏位置里的游戏也认一遍（只认不搬）：玩家自己集中放游戏文件夹的地方，一个子文件夹
+	// 算一款游戏，规矩和「添加游戏」一致。放进去或者搬进来的游戏从这里进列表。
+	added += s.scanGamesDir()
 	// 图标是提取出来缓存住的，缺谁的补谁的，有缓存的不重复提。
 	// 列表前端随后会调 ListGames 另取，这里不重复算。
 	s.extractIcons(s.store.Library(), guesses)
@@ -602,7 +605,11 @@ func (s *Service) PickInstallDir() (string, error) {
 	if s.pickFolder == nil {
 		return "", errors.New("没有接上文件夹选择对话框")
 	}
-	return s.pickFolder("选择游戏安装目录", s.roots.Home)
+	start := s.gamesDir()
+	if start == "" {
+		start = s.roots.Home
+	}
+	return s.pickFolder("选择游戏安装目录", start)
 }
 
 // SetGameSaveDir 手动指定游戏的存档目录。嗅探按引擎猜的位置不对时（比如 Unity 游戏把

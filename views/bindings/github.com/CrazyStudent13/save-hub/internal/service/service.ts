@@ -120,6 +120,16 @@ export function ChangeDataDir(path: string, mode: string): $CancellablePromise<$
 }
 
 /**
+ * ChangeSavesDir 把所有游戏的备份集中到 path：path 成为默认的存档位置，其他位置搬空之后
+ * 从名单里去掉，顺手删掉空掉的 snapshots 文件夹。目标文件夹是基础数据自己或者已添加的
+ * 存放位置就直接用，否则新加一个。每款游戏单独搬（复制、校验、改记录，然后才删旧文件），
+ * 中途失败就停：已经搬过去的照常可用，再试一次接着搬。
+ */
+export function ChangeSavesDir(path: string): $CancellablePromise<$models.ChangeResult> {
+    return $Call.ByID(1557296152, path);
+}
+
+/**
  * CheckDataDir 检查 path 能不能当主位置（「更改位置…」用），顺带把它此刻的情况报给界面：
  * 那里是不是已经有一个库、是不是空的、还剩多少空间。problems 里是拒绝的理由，界面照着提示就行。
  */
@@ -133,6 +143,15 @@ export function CheckDataDir(path: string): $CancellablePromise<$models.DataDirC
  */
 export function CheckLocation(path: string): $CancellablePromise<$models.DataDirCheck> {
     return $Call.ByID(1691858512, path);
+}
+
+/**
+ * CheckSavesDir 检查 path 能不能当「存档位置」：所有游戏的备份集中放到这一个文件夹里。
+ * 通用检查和添加存放位置一致；基础数据自己的文件夹和已经添加过的存放位置也可以选，
+ * 选了就是把散在各处的备份集中过去。备份已经都集中在这一个位置时提示不用改。
+ */
+export function CheckSavesDir(path: string): $CancellablePromise<$models.DataDirCheck> {
+    return $Call.ByID(1635819314, path);
 }
 
 /**
@@ -272,10 +291,18 @@ export function PickFolder(): $CancellablePromise<string> {
 
 /**
  * PickGameFolder 弹出系统的「选择文件夹」对话框，让用户挑游戏自己的文件夹（「添加游戏」用）。
- * startDir 是打开时所在的目录，空串就从用户目录开始。用户取消时返回空串。
+ * startDir 是打开时所在的目录，空串就从游戏位置开始（没设置游戏位置时从用户目录开始）。
+ * 用户取消时返回空串。
  */
 export function PickGameFolder(startDir: string): $CancellablePromise<string> {
     return $Call.ByID(1109606770, startDir);
+}
+
+/**
+ * PickGamesDir 弹出系统的「选择文件夹」对话框，让用户挑游戏位置。用户取消时返回空串。
+ */
+export function PickGamesDir(): $CancellablePromise<string> {
+    return $Call.ByID(4256255386);
 }
 
 /**
@@ -454,6 +481,14 @@ export function SetGameCategories(gameID: string, names: string[] | null): $Canc
  */
 export function SetGameSaveDir(gameID: string, dir: string): $CancellablePromise<void> {
     return $Call.ByID(2985500315, gameID, dir);
+}
+
+/**
+ * SetGamesDir 设置游戏位置，空串是取消设置。文件夹不存在不要紧：放进去游戏之后
+ * 下次嗅探就认出来。设置不能落盘时只在本次运行内有效（和主题一样）。
+ */
+export function SetGamesDir(path: string): $CancellablePromise<$models.GamesDirView> {
+    return $Call.ByID(614584669, path);
 }
 
 /**

@@ -54,13 +54,18 @@ func (s *Service) PickFolder() (string, error) {
 }
 
 // PickGameFolder 弹出系统的「选择文件夹」对话框，让用户挑游戏自己的文件夹（「添加游戏」用）。
-// startDir 是打开时所在的目录，空串就从用户目录开始。用户取消时返回空串。
+// startDir 是打开时所在的目录，空串就从游戏位置开始（没设置游戏位置时从用户目录开始）。
+// 用户取消时返回空串。
 func (s *Service) PickGameFolder(startDir string) (string, error) {
 	if s.pickFolder == nil {
 		return "", errors.New("没有接上文件夹选择对话框")
 	}
 	if strings.TrimSpace(startDir) == "" {
-		startDir = s.roots.Home
+		if dir := s.gamesDir(); dir != "" {
+			startDir = dir
+		} else {
+			startDir = s.roots.Home
+		}
 	}
 	return s.pickFolder("选择游戏文件夹", startDir)
 }

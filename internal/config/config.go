@@ -47,11 +47,12 @@ const (
 
 // Settings 是设置文件的内容。字段都允许为空，空就是默认值。
 type Settings struct {
-	DataDir string      `json:"dataDir"`         // 存档库的位置；空表示默认位置
-	Theme   string      `json:"theme"`           // ThemeSystem、ThemeLight、ThemeDark；空或认不出的按 ThemeSystem
-	AI      AI          `json:"ai"`              // 内置 AI 解读用的接口配置
-	Auth    Auth        `json:"auth,omitzero"`   // 账号登录的服务地址和会话凭证
-	Upload  UploadRules `json:"upload,omitzero"` // 游戏信息同步规则里可配置的部分
+	DataDir  string      `json:"dataDir"`         // 存档库的位置；空表示默认位置
+	GamesDir string      `json:"gamesDir"`        // 游戏位置：集中放游戏文件夹的地方；空表示还没设置
+	Theme    string      `json:"theme"`           // ThemeSystem、ThemeLight、ThemeDark；空或认不出的按 ThemeSystem
+	AI       AI          `json:"ai"`              // 内置 AI 解读用的接口配置
+	Auth     Auth        `json:"auth,omitzero"`   // 账号登录的服务地址和会话凭证
+	Upload   UploadRules `json:"upload,omitzero"` // 游戏信息同步规则里可配置的部分
 }
 
 // 游戏信息同步允许的来源类别。目前只有 Steam 游戏，以后要放开别的来源时在这里加常量。

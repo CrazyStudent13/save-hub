@@ -26,6 +26,7 @@ export type {
     DataDirCheck,
     GameFolderInfo,
     GameView,
+    GamesDirView,
     InfoPushResult,
     InfoPushView,
     LaunchResult,
