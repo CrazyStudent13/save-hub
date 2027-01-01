@@ -246,6 +246,7 @@ const engineLabel: Record<string, string> = {
   godot: 'Godot',
   'steam-emu': 'Steam 模拟器',
   rpgmaker: 'RPG Maker',
+  ai6win: 'AI6WIN',
   rage: 'RAGE 引擎',
 }
 

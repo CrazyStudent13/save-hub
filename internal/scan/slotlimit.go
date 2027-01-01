@@ -11,16 +11,50 @@ import (
 )
 
 // SaveSlotLimit 尝试从游戏安装目录读出游戏内手动存档位上限；认不出返回 0。
-// 目前支持 RPG Maker MV/MZ：读核心脚本和已启用插件里的 DataManager.maxSavefiles。
+// 支持 RPG Maker（MV/MZ 读核心脚本和插件、XP/VX/VX Ace 读 Data 里的脚本、2000/2003 取固定值）
+// 和 AI6WIN。老存档库里可能还没记引擎标识，kind 为空时按安装目录补认。
 func SaveSlotLimit(kind, installDir string) int {
-	if kind != KindRPGMaker || installDir == "" {
+	if installDir == "" {
 		return 0
 	}
-	return rpgMakerSlotLimit(installDir)
+	switch kind {
+	case KindRPGMaker:
+		return rpgMakerSlotLimit(installDir)
+	case KindAI6Win:
+		return ai6WinSlotLimit(installDir)
+	case "":
+		if limit := ai6WinSlotLimit(installDir); limit > 0 {
+			return limit
+		}
+		if detectRPGMaker(installDir) != "" {
+			return rpgMakerSlotLimit(installDir)
+		}
+	}
+	return 0
+}
+
+const rpg2000SlotLimit = 15
+
+func isRPG2000Install(installDir string) bool {
+	return fileExists(filepath.Join(installDir, "RPG_RT.exe")) ||
+		fileExists(filepath.Join(installDir, "RPG_RT.ini"))
 }
 
 func rpgMakerSlotLimit(installDir string) int {
-	for _, base := range modernRPGMakerBases(installDir) {
+	if bases := modernRPGMakerBases(installDir); len(bases) > 0 {
+		return modernRPGMakerSlotLimit(bases)
+	}
+	if archive := rgssScriptArchive(installDir); archive != "" {
+		return rgssSlotLimit(archive)
+	}
+	if isRPG2000Install(installDir) {
+		return rpg2000SlotLimit
+	}
+	return 0
+}
+
+func modernRPGMakerSlotLimit(bases []string) int {
+	for _, base := range bases {
 		jsDir := filepath.Join(base, "js")
 		core := ""
 		for _, name := range []string{"rpg_managers.js", "rmmz_managers.js"} {

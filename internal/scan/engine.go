@@ -5,8 +5,11 @@ import (
 	"strings"
 )
 
-// KindRPGMaker 是 RPG Maker 游戏的引擎标识，scan 和 service 共用。
-const KindRPGMaker = "rpgmaker"
+// KindRPGMaker 和 KindAI6Win 是引擎标识，scan 和 service 共用。
+const (
+	KindRPGMaker = "rpgmaker"
+	KindAI6Win   = "ai6win"
+)
 
 // KindFromInstallDir 从安装目录里的文件再看一眼引擎，作为存档目录特征的补充。
 // 只认有代表性的文件或目录，认不出来返回空串，不硬猜。
@@ -64,6 +67,11 @@ func KindFromInstallDir(dir string) string {
 		if strings.HasSuffix(strings.ToLower(f), ".rpf") {
 			return "rage"
 		}
+	}
+
+	// AI6WIN：有 emotedriver.dll，或有 AI6WIN 的 FileInfo.xml 和 .arc 资源包。
+	if isAI6WinInstall(dir) {
+		return KindAI6Win
 	}
 
 	// RPG Maker：看 package.json / core 脚本、Game.ini 的 RGSS 或 RPG_RT 标记，

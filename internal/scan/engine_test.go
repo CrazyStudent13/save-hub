@@ -14,6 +14,10 @@ func TestKindFromInstallDir(t *testing.T) {
 	f.put("rageRpf/common.rpf")
 	f.put("rageGta/GTA5.exe")
 	f.put("rageRdr2/RDR2.exe")
+	f.put("ai6winDriver/emotedriver.dll")
+	f.put("ai6winInfo/data.arc")
+	writeText(t, f.at("ai6winInfo/FileInfo.xml"), `<GameFile><ScriptArchive>script.arc</ScriptArchive></GameFile>`)
+	f.put("ai6winBareInfo/FileInfo.xml")
 	f.put("rpgmaker/RPG_RT.ini")
 	f.put("rpgmaker/Save01.lsd")
 	f.put("plain/readme.txt")
@@ -33,6 +37,9 @@ func TestKindFromInstallDir(t *testing.T) {
 		{"rageRpf", "rage"},
 		{"rageGta", "rage"},
 		{"rageRdr2", "rage"},
+		{"ai6winDriver", "ai6win"},
+		{"ai6winInfo", "ai6win"},
+		{"ai6winBareInfo", ""},
 		{"rpgmaker", "rpgmaker"},
 		{"plain", ""},
 		{"empty", ""},
