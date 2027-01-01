@@ -17,6 +17,7 @@ function toggle() {
     <button type="button" class="settings-fold-head" :aria-expanded="expanded" @click="toggle">
       <span class="settings-fold-title">{{ title }}</span>
       <slot name="badge" />
+      <span v-if="$slots.summary" class="settings-fold-summary"><slot name="summary" /></span>
       <span v-if="hint" class="settings-fold-hint" :title="hint" @click.stop>?</span>
       <svg
         class="settings-fold-arrow"

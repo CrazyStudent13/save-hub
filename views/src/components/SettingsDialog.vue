@@ -121,6 +121,30 @@ const savesHint = '所有游戏的备份集中放到这里；新游戏存到默�
 // 存档库所在的位置同时也是放备份的位置，列表里不再重复写它的路径（上面一段已经有）。
 const mainLocationLabel = '和游戏列表在同一个文件夹'
 
+// 折叠板标题右边的灰色小字：游戏款数、占用和磁盘剩余，收起时也看得到，页面上不再单独占行。
+const gamesDirSummary = computed(() => {
+  const gd = gamesDir.value
+  if (!gd) return ''
+  if (gd.missing) return '位置打不开'
+  const games = gd.games ? `${gd.games} 款游戏` : '还没有游戏放进来'
+  const parts = [games]
+  if (gd.used > 0) parts.push(`占用 ${formatSize(gd.used)}`)
+  if (gd.free >= 0) parts.push(`剩余 ${formatSize(gd.free)}`)
+  return parts.join(' · ')
+})
+
+const savesSummary = computed(() => {
+  const def = locations.value.find((loc) => loc.default)
+  return def ? locationSummary(def) : ''
+})
+
+// 基础数据自己的情况：库里的游戏总数和记录（索引、图标、AI 缓存）占的大小，不含存档和游戏本体。
+const baseSummary = computed(() => {
+  const st = storage.value
+  if (!st) return ''
+  return `${st.games} 款游戏 · 占用 ${formatSize(st.baseUsed)}`
+})
+
 function locationSummary(loc: LocationView): string {
   // 打不开的位置报不了占用和剩余空间，只说有多少游戏的备份放在那儿。
   if (loc.missing) return loc.games ? `${loc.games} 款游戏的备份放在这里` : '还没有游戏的备份放在这里'
@@ -423,6 +447,7 @@ const siteHost = computed(() => {
               <template v-else>
                 <!-- 存档库所在的位置：游戏列表、备份记录、图标和 AI 解读缓存都在这里。 -->
                 <FoldPanel v-model:expanded="libraryExpanded" title="基础数据" :hint="libraryHint">
+                  <template #summary>{{ baseSummary }}</template>
                   <div class="setting-group">
                     <div class="setting-label">存放位置</div>
                     <div class="setting-value">
@@ -521,6 +546,7 @@ const siteHost = computed(() => {
 
                 <!-- 游戏位置：集中放游戏文件夹的地方，只认不搬。默认在基础数据旁边的 common，永远有值。 -->
                 <FoldPanel v-model:expanded="gamesExpanded" title="游戏位置" :hint="gamesDirHint">
+                  <template #summary>{{ gamesDirSummary }}</template>
                   <div class="setting-group">
                     <div class="setting-label">存放位置</div>
                     <div class="setting-value">
@@ -547,14 +573,8 @@ const siteHost = computed(() => {
                           <UiIcon name="pencil" />
                         </button>
                       </div>
-                      <div class="setting-hint">
-                        {{
-                          gamesDir?.missing
-                            ? '这个文件夹现在打不开，可能盘没插上。'
-                            : gamesDir?.games
-                              ? `${gamesDir.games} 款游戏`
-                              : '还没有游戏放进来'
-                        }}
+                      <div v-if="gamesDir?.missing" class="setting-error">
+                        这个文件夹现在打不开，可能盘没插上。
                       </div>
                       <p
                         v-if="gamesStatus.text"
@@ -569,6 +589,7 @@ const siteHost = computed(() => {
 
                 <!-- 存档位置：每个位置一段，路径、概况和它的按钮，不加框，和上面的设置项一个样子。默认位置排第一个。 -->
                 <FoldPanel v-model:expanded="locationsExpanded" title="存档位置" :hint="savesHint">
+                  <template #summary>{{ savesSummary }}</template>
                   <div class="setting-group">
                     <div class="setting-label">位置列表</div>
                     <div class="setting-value">
@@ -604,7 +625,7 @@ const siteHost = computed(() => {
                               <UiIcon name="pencil" />
                             </button>
                           </div>
-                          <div class="setting-hint">{{ locationSummary(loc) }}</div>
+                          <div v-if="!loc.default" class="setting-hint">{{ locationSummary(loc) }}</div>
                           <div v-if="loc.missing" class="setting-error">这个位置现在打不开，可能盘没插上。</div>
                           <div v-if="!loc.default || !loc.main" class="setting-actions">
                             <button v-if="!loc.default" :disabled="working" @click="makeDefault(loc)">设为默认</button>

@@ -2013,6 +2013,18 @@ button.row-title {
   color: var(--text);
 }
 
+/* 标题右边的灰色小字：放这一段的关键信息（款数、占用），收起时也看得到。 */
+.settings-fold-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
 .settings-fold-arrow {
   flex: none;
   margin-left: auto;
