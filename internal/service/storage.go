@@ -55,6 +55,13 @@ func (s *Service) PickDataDir() (string, error) {
 	return s.pickFolder("选择备份的存放位置", filepath.VolumeName(start)+string(filepath.Separator))
 }
 
+// 存放位置检查的两种角色。基础数据的候选（「更改位置…」）必须是个不相干的文件夹；
+// 「存档位置」的候选允许就是基础数据自己或者已添加的某个存放位置，选了就是把备份集中过去。
+const (
+	checkAsDataDir = iota
+	checkAsSavesDir
+)
+
 // CheckDataDir 检查 path 能不能当主位置（「更改位置…」用），顺带把它此刻的情况报给界面：
 // 那里是不是已经有一个库、是不是空的、还剩多少空间。problems 里是拒绝的理由，界面照着提示就行。
 func (s *Service) CheckDataDir(path string) (DataDirCheck, error) {
@@ -78,10 +85,16 @@ func (s *Service) CheckDataDir(path string) (DataDirCheck, error) {
 	return c, nil
 }
 
-// checkStoragePath 做每个存放位置都要过的检查：路径完整、不是盘符根目录、不和别的存放位置
-// 或任何一款游戏的存档目录互相包含、不是系统文件夹、写得进去；顺带报上是否为空和剩余空间。
-// 拒绝的理由都收在 problems 里，不一个个提前返回，界面一次说清。
+// checkStoragePath 做每个存放位置都要过的检查（按基础数据的候选从严）。
 func (s *Service) checkStoragePath(path string) DataDirCheck {
+	return s.checkStoragePathAs(path, checkAsDataDir)
+}
+
+// checkStoragePathAs 做每个存放位置都要过的检查：路径完整、不是盘符根目录、不和别的存放位置
+// 或任何一款游戏的存档目录互相包含、不是系统文件夹、写得进去；顺带报上是否为空和剩余空间。
+// role 决定对「就是现有目录之一」的宽严。拒绝的理由都收在 problems 里，不一个个提前返回，
+// 界面一次说清。
+func (s *Service) checkStoragePathAs(path string, role int) DataDirCheck {
 	c := DataDirCheck{Free: -1, Problems: []string{}}
 	path = filepath.Clean(strings.TrimSpace(path))
 	c.Path = path
@@ -95,17 +108,26 @@ func (s *Service) checkStoragePath(path string) DataDirCheck {
 		return c
 	}
 
-	// 和现有的存放位置不能重合，也不能互相包含。
+	// 和现有的存放位置不能重合，也不能互相包含。存档位置的角色放宽两条：
+	// 基础数据自己和已添加的位置都可以选（选了就是把备份集中过去）。
 	if cur := s.store.Root(); cur != "" {
 		if sameDir(path, cur) {
 			c.SameAsCurrent = true
-			c.Problems = append(c.Problems, "这里就是现在存放的位置")
+			if role == checkAsDataDir {
+				c.Problems = append(c.Problems, "这里就是现在存放的位置")
+			}
 		} else if overlaps(path, cur) {
 			c.Problems = append(c.Problems, "它和现在存放的位置互相包含，换一个不相干的文件夹")
 		}
 	}
 	for _, loc := range s.store.Library().Locations {
-		if sameDir(path, loc.Path) || overlaps(path, loc.Path) {
+		if sameDir(path, loc.Path) {
+			if role == checkAsDataDir {
+				c.Problems = append(c.Problems, fmt.Sprintf("它和添加过的存放位置 %s 互相包含，换一个不相干的文件夹", loc.Path))
+			}
+			continue
+		}
+		if overlaps(path, loc.Path) {
 			c.Problems = append(c.Problems, fmt.Sprintf("它和添加过的存放位置 %s 互相包含，换一个不相干的文件夹", loc.Path))
 		}
 	}

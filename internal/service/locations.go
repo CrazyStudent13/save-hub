@@ -87,6 +87,43 @@ func (s *Service) SetDefaultLocation(id string) (StorageInfo, error) {
 	return s.Storage()
 }
 
+// CheckSavesDir 检查 path 能不能当「存档位置」：所有游戏的备份集中放到这一个文件夹里。
+// 通用检查和添加存放位置一致；基础数据自己的文件夹和已经添加过的存放位置也可以选，
+// 选了就是把散在各处的备份集中过去。备份已经都集中在这一个位置时提示不用改。
+func (s *Service) CheckSavesDir(path string) (DataDirCheck, error) {
+	c := s.checkStoragePathAs(path, checkAsSavesDir)
+	if info, err := os.Stat(c.Path); err != nil || !info.IsDir() {
+		return c, nil
+	}
+	// 里面已经有另一个存档库的不能选；基础数据自己的库不算（那个文件夹就是为此放行的）。
+	if !sameDir(c.Path, s.store.Root()) {
+		if _, err := store.ReadIndex(c.Path); err == nil {
+			c.Problems = append(c.Problems, "这里面已经有一个存档库，不能再当存档位置用")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			c.Problems = append(c.Problems, "那里的存档库索引已经损坏，换个文件夹，或者先把 library.json 挪走")
+		}
+	}
+	// 已经集中在这一个位置（它就是默认位置，也没有游戏把备份放在别处）：没什么可改的。
+	lib := s.store.Library()
+	here := lib.DefaultLocation == "" && sameDir(c.Path, s.store.Root())
+	for _, loc := range lib.Locations {
+		if loc.ID == lib.DefaultLocation && sameDir(c.Path, loc.Path) {
+			here = true
+			break
+		}
+	}
+	if here {
+		for _, g := range lib.Games {
+			if len(g.Snapshots) > 0 && g.Location != lib.DefaultLocation {
+				return c, nil // 还有备份散在别处，选它就是把那些集中过来，不提示
+			}
+		}
+		c.SameAsCurrent = true
+		c.Problems = append(c.Problems, "这里就是现在的存档位置，备份已经都集中在这儿")
+	}
+	return c, nil
+}
+
 // MoveResult 是把一款游戏的备份存档挪到别的存放位置之后的样子。
 type MoveResult struct {
 	Moved   int         `json:"moved"`   // 搬过去的备份份数；还没有备份的游戏是 0
@@ -112,6 +149,12 @@ func (s *Service) MoveGame(gameID, locationID string) (MoveResult, error) {
 	if err := s.store.ReadOnly(); err != nil {
 		return res, err
 	}
+	return s.moveGame(gameID, locationID)
+}
+
+// moveGame 是 MoveGame 的实体，不加锁：调用方先 beginChange 和 ReadOnly。
+func (s *Service) moveGame(gameID, locationID string) (MoveResult, error) {
+	res := MoveResult{}
 	g, ok := s.store.Library().Find(gameID)
 	if !ok {
 		return res, fmt.Errorf("%w：游戏 %s", store.ErrNotFound, gameID)
@@ -195,6 +238,96 @@ func (s *Service) MoveGame(gameID, locationID string) (MoveResult, error) {
 	if left != nil {
 		res.Warning = fmt.Sprintf("备份已经挪到新位置，旧位置 %s 里的文件没删干净，可以手动删除：%v", from, left)
 	}
+	res.Storage, _ = s.Storage()
+	return res, nil
+}
+
+// ChangeSavesDir 把所有游戏的备份集中到 path：path 成为默认的存档位置，其他位置搬空之后
+// 从名单里去掉，顺手删掉空掉的 snapshots 文件夹。目标文件夹是基础数据自己或者已添加的
+// 存放位置就直接用，否则新加一个。每款游戏单独搬（复制、校验、改记录，然后才删旧文件），
+// 中途失败就停：已经搬过去的照常可用，再试一次接着搬。
+func (s *Service) ChangeSavesDir(path string) (ChangeResult, error) {
+	res := ChangeResult{}
+	if err := s.beginChange(); err != nil {
+		return res, err
+	}
+	defer s.endChange()
+	if err := s.store.ReadOnly(); err != nil {
+		return res, err
+	}
+	check, err := s.CheckSavesDir(path)
+	if err != nil {
+		return res, err
+	}
+	if len(check.Problems) > 0 {
+		return res, errors.New(strings.Join(check.Problems, "；"))
+	}
+	target := check.Path
+
+	// 目标文件夹是基础数据就用主位置，是已添加的位置就用它，否则新加一个存放位置。
+	locationID := ""
+	added := false
+	if !sameDir(target, s.store.Root()) {
+		for _, loc := range s.store.Library().Locations {
+			if sameDir(target, loc.Path) {
+				locationID = loc.ID
+				break
+			}
+		}
+		if locationID == "" {
+			loc, err := s.store.AddLocation(target)
+			if err != nil {
+				return res, err
+			}
+			locationID, added = loc.ID, true
+		}
+	}
+	// 让以后的新游戏也存到这儿。
+	if err := s.store.SetDefaultLocation(locationID); err != nil {
+		return res, err
+	}
+
+	// 逐款搬过去；还没有备份的游戏只记下以后存到哪儿。
+	moved := 0
+	for _, g := range s.store.Library().Games {
+		if g.Location == locationID {
+			continue
+		}
+		if len(g.Snapshots) == 0 {
+			if err := s.store.SetGameLocation(g.ID, locationID, ""); err != nil {
+				return res, err
+			}
+			continue
+		}
+		if _, err := s.moveGame(g.ID, locationID); err != nil {
+			if moved == 0 {
+				// 一款都没搬成：把刚加的位置收走（默认位置随移除回到主位置），一切照旧。
+				if added {
+					s.store.RemoveLocation(locationID)
+				}
+				return res, err
+			}
+			res.Storage, _ = s.Storage()
+			return res, fmt.Errorf("已经搬了 %d 款游戏，在「%s」停下：%v。已搬的照常可用，再试一次接着搬", moved, g.Name, err)
+		}
+		moved++
+	}
+
+	// 其他位置都搬空了：从名单里去掉。文件在每款搬完时已经删了，这里只收空壳文件夹；
+	// 删不掉或者去不掉就留着，不影响使用。
+	for _, loc := range s.store.Library().Locations {
+		if loc.ID == locationID {
+			continue
+		}
+		if err := s.store.RemoveLocation(loc.ID); err != nil {
+			if res.Warning == "" {
+				res.Warning = fmt.Sprintf("备份已经集中到 %s，但位置 %s 没能从名单里去掉：%v", target, loc.Path, err)
+			}
+			continue
+		}
+		os.Remove(filepath.Join(loc.Path, "snapshots"))
+	}
+	res.Moved = moved > 0
 	res.Storage, _ = s.Storage()
 	return res, nil
 }
