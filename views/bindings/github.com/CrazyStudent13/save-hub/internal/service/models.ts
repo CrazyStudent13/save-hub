@@ -476,7 +476,7 @@ export interface GameView {
 }
 
 /**
- * GamesDirView 是游戏位置此刻的情况：还在不在、里面认出了几款游戏。
+ * GamesDirView 是游戏位置此刻的情况：还在不在、里面认出了几款游戏、占了多少、盘上还剩多少。
  */
 export interface GamesDirView {
     "path": string;
@@ -490,6 +490,16 @@ export interface GamesDirView {
      * 安装目录就在这里的游戏数
      */
     "games": number;
+
+    /**
+     * 游戏文件夹总共占的字节数
+     */
+    "used": number;
+
+    /**
+     * 所在磁盘的剩余字节数，查不到时为 -1
+     */
+    "free": number;
 }
 
 /**
@@ -909,6 +919,8 @@ export interface SteamLibraryPushResult {
 /**
  * StorageInfo 是应用自己的存储目录的概况。Count 和 Used 是所有存放位置加起来的；
  * Root 和 Free 说的是主位置（索引所在的地方），每个位置各自的情况在 Locations 里。
+ * Games 是库里的游戏总数；BaseUsed 是基础数据自己的大小（索引、图标、AI 缓存），
+ * 不含存档和游戏本体。
  */
 export interface StorageInfo {
     "root": string;
@@ -932,6 +944,16 @@ export interface StorageInfo {
      * 要一直挂着的提醒，比如库是更新版本建的、这次只能看；正常时为空
      */
     "notice": string;
+
+    /**
+     * 库里的游戏总数
+     */
+    "games": number;
+
+    /**
+     * 基础数据自己的字节数，不含存档和游戏本体
+     */
+    "baseUsed": number;
 
     /**
      * 所有存放位置，主位置排第一个

@@ -15,12 +15,16 @@ import (
 
 // StorageInfo 是应用自己的存储目录的概况。Count 和 Used 是所有存放位置加起来的；
 // Root 和 Free 说的是主位置（索引所在的地方），每个位置各自的情况在 Locations 里。
+// Games 是库里的游戏总数；BaseUsed 是基础数据自己的大小（索引、图标、AI 缓存），
+// 不含存档和游戏本体。
 type StorageInfo struct {
 	Root      string         `json:"root"`
 	Count     int            `json:"count"`     // 快照份数，所有位置加起来
 	Used      int64          `json:"used"`      // 快照文件总共占的字节，所有位置加起来
 	Free      int64          `json:"free"`      // 主位置所在磁盘的剩余字节数，查不到时为 -1
 	Notice    string         `json:"notice"`    // 要一直挂着的提醒，比如库是更新版本建的、这次只能看；正常时为空
+	Games     int            `json:"games"`     // 库里的游戏总数
+	BaseUsed  int64          `json:"baseUsed"`  // 基础数据自己的字节数，不含存档和游戏本体
 	Locations []LocationView `json:"locations"` // 所有存放位置，主位置排第一个
 }
 
@@ -124,10 +128,16 @@ func (s *Service) Storage() (StorageInfo, error) {
 		return StorageInfo{}, err
 	}
 	lib := s.store.Library()
-	info := StorageInfo{Root: s.store.Root(), Free: diskFree(s.store.Root()), Locations: []LocationView{}}
+	info := StorageInfo{Root: s.store.Root(), Free: diskFree(s.store.Root()), Games: len(lib.Games), Locations: []LocationView{}}
 	if ro := s.store.ReadOnly(); ro != nil {
 		info.Notice = ro.Error()
 	}
+	// 基础数据自己的大小：主位置里除存档和游戏本体（默认的 common）之外的部分。
+	skip := []string{store.SnapshotsPath(s.store.Root())}
+	if games := s.gamesDir(); games != "" && within(s.store.Root(), games) {
+		skip = append(skip, games)
+	}
+	info.BaseUsed = dirBytesSkipping(s.store.Root(), skip...)
 	main := LocationView{Path: info.Root, Main: true, Default: lib.DefaultLocation == "", Free: info.Free}
 	// 主位置的 snapshots 读不到是库本身出了问题，照旧报错。
 	count, used, err := countSnapshots(s.store.SnapshotsDir())
@@ -211,6 +221,30 @@ func dirBytes(dir string) int64 {
 	var total int64
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
+			return nil
+		}
+		if info, err := d.Info(); err == nil {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total
+}
+
+// dirBytesSkipping 算一个文件夹里全部文件的总字节数，skip 里列出的子目录整个不算。
+// 读不到的条目跳过。
+func dirBytesSkipping(dir string, skip ...string) int64 {
+	var total int64
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			for _, s := range skip {
+				if s != "" && sameDir(p, s) {
+					return fs.SkipDir
+				}
+			}
 			return nil
 		}
 		if info, err := d.Info(); err == nil {

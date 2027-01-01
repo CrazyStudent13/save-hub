@@ -19,11 +19,13 @@ import (
 // GamesDirName 是主位置里游戏位置默认文件夹的名字。
 const GamesDirName = "common"
 
-// GamesDirView 是游戏位置此刻的情况：还在不在、里面认出了几款游戏。
+// GamesDirView 是游戏位置此刻的情况：还在不在、里面认出了几款游戏、占了多少、盘上还剩多少。
 type GamesDirView struct {
 	Path    string `json:"path"`
 	Missing bool   `json:"missing"` // 文件夹现在打不开（盘没插上、删掉了）
 	Games   int    `json:"games"`   // 安装目录就在这里的游戏数
+	Used    int64  `json:"used"`    // 游戏文件夹总共占的字节数
+	Free    int64  `json:"free"`    // 所在磁盘的剩余字节数，查不到时为 -1
 }
 
 // explicitGamesDir 返回设置里记的游戏位置；没记过（用默认 common）时为空串。
@@ -122,6 +124,7 @@ func (s *Service) gamesDirView() GamesDirView {
 	v.Path = dir
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		v.Missing = true
+		v.Free = -1
 		return v
 	}
 	key := scan.NormPath(dir)
@@ -130,6 +133,8 @@ func (s *Service) gamesDirView() GamesDirView {
 			v.Games++
 		}
 	}
+	v.Used = dirBytes(dir)
+	v.Free = diskFree(dir)
 	return v
 }
 
