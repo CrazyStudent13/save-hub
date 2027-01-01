@@ -1531,3 +1531,48 @@ func TestListGamesIncludesSlotCountAndLimit(t *testing.T) {
 		t.Errorf("unknown limit game slotCount=%d slotLimit=%d, want 0 and 0", ov.SlotCount, ov.SlotLimit)
 	}
 }
+
+// 逸剑风云决：Unreal 游戏，SaveGames 下 0.sav 到 59.sav 是手动存档位，JHSaveConfig.sav 是存档列表配置。
+func TestWanderingSwordSlotCountAndLimit(t *testing.T) {
+	f := newFixture(t)
+	install := filepath.Join(f.home, "Wandering Sword")
+	f.write(filepath.Join(install, "JH.exe"), "exe")
+	save := filepath.Join(f.home, "saves", "Wandering_Sword", "Saved")
+	steamID := filepath.Join(save, "76561198000000000", "SaveGames")
+	f.write(filepath.Join(steamID, "0.sav"), "one")
+	f.write(filepath.Join(steamID, "1.sav"), "two")
+	f.write(filepath.Join(steamID, "59.sav"), "last")
+	f.write(filepath.Join(steamID, "JHSaveConfig.sav"), "config")
+	f.write(filepath.Join(steamID, "steam_autocloud.vdf"), "cloud")
+	f.write(filepath.Join(save, "Config", "WindowsNoEditor", "Engine.ini"), "[Core]")
+
+	g := f.add(save)
+	if err := f.svc.store.Update(func(l *store.Library) error {
+		for i := range l.Games {
+			if l.Games[i].ID == g.ID {
+				l.Games[i].Kind = "unreal"
+				l.Games[i].InstallDir = install
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SyncBackup(g.ID); err != nil {
+		t.Fatal(err)
+	}
+	v := f.get(g.ID)
+	if v.SlotCount != 3 || v.SlotLimit != 60 {
+		t.Errorf("slotCount=%d slotLimit=%d, want 3 and 60", v.SlotCount, v.SlotLimit)
+	}
+	if len(v.Snapshots) != 1 {
+		t.Fatalf("snapshots = %d, want 1", len(v.Snapshots))
+	}
+	layout, err := f.svc.SnapshotSaves(g.ID, v.Snapshots[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if layout.SlotLimit != 60 || len(layout.Slots) != 3 {
+		t.Errorf("layout slotLimit=%d slots=%d, want 60 and 3", layout.SlotLimit, len(layout.Slots))
+	}
+}
